@@ -7,22 +7,17 @@ import {
   Lock,
   LogIn,
   Network,
-  Megaphone,
   Server,
   Shield,
   User,
-  X,
 } from "lucide-react";
 
 import { LoginLogoShowcase } from "@/components/login/LoginLogoShowcase";
 import { GlassFilterDefs } from "@/components/liquid-glass/GlassFilterDefs";
 import { SceneBackdrop } from "@/components/liquid-glass/SceneBackdrop";
 import GlassSurface from "@/components/react-bits/GlassSurface";
-import GradientWaves from "@/components/react-bits/GradientWaves";
 import { api, apiData } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
-import { GLASS_QUALITY_PROFILES, normalizeGlassQuality } from "@/lib/glass-quality";
-import { DEFAULT_SKIN, isSkinId, type SkinId } from "@/lib/skin";
 
 import "./login.css";
 
@@ -31,49 +26,6 @@ const features = [
   { icon: Shield, label: "代理管理" },
   { icon: Network, label: "网络优化" },
 ];
-
-const loginWaveFallbacks = {
-  light: {
-    horizon: "#f3fbff",
-    wave: "#00366f",
-    crest: "#24d7ee",
-  },
-  dark: {
-    horizon: "#0d0f11",
-    wave: "#243241",
-    crest: "#126b9e",
-  },
-} as const;
-
-type LoginWavePalette = {
-  horizon: string;
-  wave: string;
-  crest: string;
-};
-
-function readLoginWavePalette(root: HTMLElement): LoginWavePalette {
-  const fallback = root.classList.contains("dark") ? loginWaveFallbacks.dark : loginWaveFallbacks.light;
-  const style = window.getComputedStyle(root);
-  return {
-    horizon: style.getPropertyValue("--gary-scene-wave-horizon").trim() || fallback.horizon,
-    wave: style.getPropertyValue("--gary-scene-wave").trim() || fallback.wave,
-    crest: style.getPropertyValue("--gary-scene-wave-crest").trim() || fallback.crest,
-  };
-}
-
-const LOGIN_ANNOUNCEMENT_ID = "2026-11-v0.6.7.2-proxy-upstreams";
-const LOGIN_ANNOUNCEMENT_HIDDEN_KEY = `msf-login-announcement:${LOGIN_ANNOUNCEMENT_ID}:hidden`;
-const LOGIN_ANNOUNCEMENT_SESSION_KEY = `msf-login-announcement:${LOGIN_ANNOUNCEMENT_ID}:session`;
-
-function readLoginAnnouncementVisible() {
-  if (typeof window === "undefined") return true;
-  try {
-    return window.localStorage.getItem(LOGIN_ANNOUNCEMENT_HIDDEN_KEY) !== "1" &&
-      window.sessionStorage.getItem(LOGIN_ANNOUNCEMENT_SESSION_KEY) !== "1";
-  } catch {
-    return true;
-  }
-}
 
 export default function LoginPage() {
   const navigate = useNavigate();
@@ -86,40 +38,6 @@ export default function LoginPage() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [releaseVersion, setReleaseVersion] = useState("未知");
-  const [announcementVisible, setAnnouncementVisible] = useState(readLoginAnnouncementVisible);
-  const [isDarkTheme, setIsDarkTheme] = useState(() =>
-    typeof document !== "undefined" && document.documentElement.classList.contains("dark")
-  );
-  const [sceneMode, setSceneMode] = useState(() =>
-    typeof document !== "undefined" ? document.documentElement.dataset.garyScene || "dynamic" : "dynamic"
-  );
-  const [qualityMode, setQualityMode] = useState(() =>
-    normalizeGlassQuality(typeof document !== "undefined" ? document.documentElement.dataset.garyQuality : undefined)
-  );
-  const [skinMode, setSkinMode] = useState<SkinId>(() => {
-    if (typeof document === "undefined") return DEFAULT_SKIN;
-    const value = document.documentElement.dataset.skin;
-    return isSkinId(value) ? value : DEFAULT_SKIN;
-  });
-  const [wavePalette, setWavePalette] = useState<LoginWavePalette>(() => {
-    if (typeof document === "undefined") return loginWaveFallbacks.light;
-    return readLoginWavePalette(document.documentElement);
-  });
-
-  useEffect(() => {
-    const root = document.documentElement;
-    const syncAppearance = () => {
-      setIsDarkTheme(root.classList.contains("dark"));
-      setSceneMode(root.dataset.garyScene || "dynamic");
-      setQualityMode(normalizeGlassQuality(root.dataset.garyQuality));
-      setSkinMode(isSkinId(root.dataset.skin) ? root.dataset.skin : DEFAULT_SKIN);
-      setWavePalette(readLoginWavePalette(root));
-    };
-    const observer = new MutationObserver(syncAppearance);
-    observer.observe(root, { attributes: true, attributeFilter: ["class", "data-gary-scene", "data-gary-quality", "data-skin"] });
-    syncAppearance();
-    return () => observer.disconnect();
-  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -156,59 +74,10 @@ export default function LoginPage() {
   };
 
   const passwordToggleLabel = showPassword ? "隐藏密码" : "显示密码";
-  const qualityProfile = GLASS_QUALITY_PROFILES[qualityMode];
-
-  const closeAnnouncementForSession = () => {
-    try {
-      window.sessionStorage.setItem(LOGIN_ANNOUNCEMENT_SESSION_KEY, "1");
-    } catch {
-      // Storage restrictions should not prevent closing the announcement now.
-    }
-    setAnnouncementVisible(false);
-  };
-
-  const hideAnnouncementPermanently = () => {
-    try {
-      window.localStorage.setItem(LOGIN_ANNOUNCEMENT_HIDDEN_KEY, "1");
-    } catch {
-      // Storage restrictions should not prevent closing the announcement now.
-    }
-    setAnnouncementVisible(false);
-  };
 
   return (
     <main className="gary-public-page msf-login-shell">
-      {sceneMode === "neutral" ? (
-        <SceneBackdrop />
-      ) : (
-        <GradientWaves
-          key={`${skinMode}-${isDarkTheme ? "dark" : "light"}-${qualityMode}`}
-          className="msf-login-gradient-waves"
-          horizonColor={wavePalette.horizon}
-          waveColor={wavePalette.wave}
-          crestColor={wavePalette.crest}
-          speed={sceneMode === "static" ? 0 : qualityProfile.speed}
-          amplitude={3.4}
-          waveScale={0.72}
-          waveRatio={0.9}
-          swell={38}
-          turbulence={22}
-          tilt={1.11}
-          zoom={1}
-          height={5.5}
-          fogDepth={48}
-          detail={qualityProfile.detail}
-          brightness={1}
-          opacity={1}
-          mouseInteraction={sceneMode === "dynamic" && qualityMode === "full"}
-          parallaxStrength={qualityMode === "full" ? 0.28 : 0}
-          grain={qualityMode === "full"}
-          grainIntensity={0.015}
-          maxRenderPixels={qualityProfile.pixels}
-          maxDpr={qualityProfile.dpr}
-          powerPreference="high-performance"
-        />
-      )}
+      <SceneBackdrop />
       <GlassFilterDefs />
 
       <a className="msf-login-skip" href="#login-form">
@@ -218,53 +87,6 @@ export default function LoginPage() {
       <div data-login-version className="msf-login-version" data-no-translate>
         {releaseVersion}
       </div>
-
-      {announcementVisible ? (
-        <aside className="msf-login-announcement" aria-labelledby="login-announcement-title">
-          <button
-            type="button"
-            className="msf-login-announcement-close"
-            onClick={closeAnnouncementForSession}
-            aria-label="关闭本次更新公告"
-            title="本次关闭"
-          >
-            <X aria-hidden="true" />
-          </button>
-
-          <div className="msf-login-announcement-heading">
-            <span className="msf-login-announcement-icon" aria-hidden="true"><Megaphone /></span>
-            <div>
-              <p>本次更新</p>
-              <h2 id="login-announcement-title">v0.6.7.2：代理与上游管理改进</h2>
-            </div>
-          </div>
-
-          <ol className="msf-login-announcement-features">
-            <li>
-              <strong>供应商与测速配置</strong>
-              <span>保留供应商原有测速配置，支持全局覆盖和策略组单独设置；不同网址的测速结果分别保存。</span>
-            </li>
-            <li>
-              <strong>Secret 复制与订阅更新</strong>
-              <span>局域网 HTTP 页面也能复制生效的 Secret；供应商页面新增“更新全部订阅”。</span>
-            </li>
-            <li>
-              <strong>MosDNS 上游排序</strong>
-              <span>支持拖动和上下箭头排序，自动保存；点击“保存并重启”应用。</span>
-            </li>
-          </ol>
-
-          <p className="msf-login-announcement-note">
-            <strong>升级提示</strong>
-            上游列表顺序不代表主备优先级；本版本不修改 MosDNS 内核和 DNS 解析策略。
-          </p>
-
-          <div className="msf-login-announcement-actions">
-            <a href="https://github.com/scoltzero/msf" target="_blank" rel="noreferrer">前往 GitHub</a>
-            <button type="button" onClick={hideAnnouncementPermanently}>不再显示</button>
-          </div>
-        </aside>
-      ) : null}
 
       <section className="msf-login-stage" aria-labelledby="msf-login-brand-title">
         <div className="msf-login-brand-lockup">

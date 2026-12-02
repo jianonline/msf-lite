@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -623,5 +624,61 @@ rules:
 	stackedNoScheme := app.applyGitHubAcceleratorURL("https://gh-proxy.com/raw.githubusercontent.com/MetaCubeX/meta-rules-dat/sing/geo/geosite/cn.srs")
 	if stackedNoScheme != "https://ghproxy.example.com/https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/sing/geo/geosite/cn.srs" {
 		t.Fatalf("expected stripped mirror host prefix without stacking, got %q", stackedNoScheme)
+	}
+
+	// 12. AnyTLS (mixed-case) conversion with server_port and non-empty tls.server_name fallback
+	anyOb, ok := mihomoProxyToSingBoxOutbound(map[string]any{
+		"name":                        "HK-AnyTLS",
+		"type":                        "AnyTLS",
+		"server":                      "any.example.com",
+		"port":                        8443,
+		"password":                    "s3cr3t",
+		"skip-cert-verify":            true,
+		"idle-session-check-interval": 30,
+		"idle-session-timeout":        30,
+		"min-idle-session":            5,
+	})
+	if !ok {
+		t.Fatalf("expected AnyTLS conversion to succeed")
+	}
+	if anyOb["type"] != "anytls" || anyOb["server_port"] != 8443 || anyOb["password"] != "s3cr3t" {
+		t.Fatalf("unexpected AnyTLS outbound: %+v", anyOb)
+	}
+	anyTLS, _ := anyOb["tls"].(map[string]any)
+	if anyTLS["enabled"] != true || anyTLS["server_name"] != "any.example.com" {
+		t.Fatalf("expected AnyTLS tls.server_name fallback to server, got %+v", anyTLS)
+	}
+
+	// 13. LAN and custom CIDR passwordless access
+	reqLAN := httptest.NewRequest(http.MethodGet, "/api/v1/auth/me", nil)
+	reqLAN.RemoteAddr = "192.168.1.50:54321"
+	reqWAN := httptest.NewRequest(http.MethodGet, "/api/v1/auth/me", nil)
+	reqWAN.RemoteAddr = "8.8.8.8:54321"
+	reqCustom := httptest.NewRequest(http.MethodGet, "/api/v1/auth/me", nil)
+	reqCustom.RemoteAddr = "100.64.1.25:54321"
+
+	// Disabled by default
+	if app.isPasswordlessRequestAllowed(reqLAN) {
+		t.Fatalf("expected LAN bypass disabled by default")
+	}
+	// Enable LAN bypass
+	app.setSetting(settingAuthLANBypassEnabled, "true")
+	if !app.isPasswordlessRequestAllowed(reqLAN) {
+		t.Fatalf("expected 192.168.1.50 allowed when LAN bypass enabled")
+	}
+	if app.isPasswordlessRequestAllowed(reqWAN) {
+		t.Fatalf("expected public IP 8.8.8.8 denied when only LAN bypass enabled")
+	}
+	// Add custom CIDR
+	app.setSetting(settingAuthLANBypassEnabled, "false")
+	app.setSetting(settingAuthBypassCIDRs, "100.64.0.0/10\n203.0.113.5")
+	if !app.isPasswordlessRequestAllowed(reqCustom) {
+		t.Fatalf("expected 100.64.1.25 allowed by custom CIDR 100.64.0.0/10")
+	}
+	if app.isPasswordlessRequestAllowed(reqLAN) {
+		t.Fatalf("expected 192.168.1.50 denied when LAN bypass off and not in custom CIDRs")
+	}
+	if id, err := app.authenticateRequest(reqCustom); err != nil || id == nil || id.AuthType != "passwordless" {
+		t.Fatalf("expected passwordless authenticateRequest to succeed for custom CIDR, got id=%+v err=%v", id, err)
 	}
 }

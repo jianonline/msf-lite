@@ -1,5 +1,21 @@
 # 更新日志
 
+## v0.2.8 - 2026-12-02
+
+### 中文
+
+- 新增 Sing-Box `anytls`（兼容大小写如 `AnyTLS`）节点协议转换支持：正确映射 `port → server_port`、`password` 及空闲会话参数，并确保 `tls.server_name` 缺省时自动回退为 `server` 避免 TLS 握手失败。
+- 简化前端背景渲染：去除 WebGL 动态场景背景与「场景背景 / 视觉质量」设置项，统一使用轻量静态渐变背景。
+- 移除登录界面的「本次更新」悬浮公告弹窗。
+- 新增「局域网免密进入」与「自定义免密网段 / IP（CIDR）」功能：支持在系统设置页开关配置，命中的客户端访问控制台与 API 时无需输入密码即可自动以管理员身份进入。
+
+### English
+
+- Add case-insensitive `anytls` (`AnyTLS`) outbound conversion in Sing-Box converter, mapping `port -> server_port`, `password`, idle session options, and guaranteeing non-empty `tls.server_name` (falling back to `server`).
+- Simplify UI backdrop to a lightweight static CSS gradient, removing WebGL dynamic waves and the Scene Backdrop / Visual Quality settings cards.
+- Remove the "What's New" update announcement popup from the login page.
+- Add LAN and custom CIDR/IP passwordless access controls in System Settings, allowing matching clients to enter the dashboard without logging in.
+
 ## v0.2.7 - 2026-12-02
 
 ### 中文

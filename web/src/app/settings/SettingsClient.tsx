@@ -1384,6 +1384,8 @@ function InitConfigEditor({
 function SystemTab({ showToast, isAdmin }: { showToast: (message: string) => void; isAdmin: boolean }) {
   const { setProxyCore } = useAuth();
   const [retention, setRetention] = useState(24);
+  const [lanBypassEnabled, setLanBypassEnabled] = useState(false);
+  const [bypassCidrs, setBypassCidrs] = useState("");
   const [visibleSecrets, setVisibleSecrets] = useState<Record<string, boolean>>({});
   const [editingInit, setEditingInit] = useState(false);
   const [initConfig, setInitConfig] = useState(defaultInitConfig);
@@ -1408,6 +1410,8 @@ function SystemTab({ showToast, isAdmin }: { showToast: (message: string) => voi
         const data = apiData<Record<string, string>>(settingsResult.value, {});
         const hours = Number(data.token_retention_hours || data.jwt_expire_hours || data.jwt_expiry_hours || data.token_ttl_hours || 24);
         if (Number.isFinite(hours) && hours > 0) setRetention(hours);
+        setLanBypassEnabled(String(data["auth.lan_bypass_enabled"] || "").toLowerCase() === "true");
+        setBypassCidrs(String(data["auth.bypass_cidrs"] || ""));
       }
       if (interfacesResult.status === "fulfilled") {
         setNetworkInterfaces(apiList<NetworkInterfaceInfo>(interfacesResult.value, ["data", "interfaces", "items"]));
@@ -1427,7 +1431,11 @@ function SystemTab({ showToast, isAdmin }: { showToast: (message: string) => voi
     try {
       await api("/api/v1/settings", {
         method: "PUT",
-        body: JSON.stringify({ token_retention_hours: retention }),
+        body: JSON.stringify({
+          token_retention_hours: retention,
+          "auth.lan_bypass_enabled": lanBypassEnabled ? "true" : "false",
+          "auth.bypass_cidrs": bypassCidrs.trim(),
+        }),
       });
       showToast("系统配置已保存");
     } catch (error) {
@@ -1523,23 +1531,65 @@ function SystemTab({ showToast, isAdmin }: { showToast: (message: string) => voi
       </Card>
 
       <Card title="系统配置" Icon={Settings}>
-        <div className="grid gap-4 md:grid-cols-[460px_auto] md:items-center md:justify-start">
-          <div>
-            <div className="text-sm font-medium text-foreground">Token 有效期(小时)</div>
-            <p className="mt-1 text-xs text-muted-foreground">范围: 1-720 小时,默认 24 小时</p>
+        <div className="space-y-5">
+          <div className="grid gap-4 md:grid-cols-[460px_auto] md:items-center md:justify-start">
+            <div>
+              <div className="text-sm font-medium text-foreground">Token 有效期(小时)</div>
+              <p className="mt-1 text-xs text-muted-foreground">范围: 1-720 小时,默认 24 小时</p>
+            </div>
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+              <input
+                type="number"
+                min={1}
+                max={720}
+                value={retention}
+                onChange={(event) => setRetention(Number(event.target.value))}
+                className={`${inputClass} h-[38px] sm:w-24`}
+              />
+            </div>
           </div>
-          <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-            <input
-              type="number"
-              min={1}
-              max={720}
-              value={retention}
-              onChange={(event) => setRetention(Number(event.target.value))}
-              className={`${inputClass} h-[38px] sm:w-24`}
+
+          <div className="border-t border-border/60 pt-4">
+            <div className="grid gap-4 md:grid-cols-[460px_auto] md:items-center md:justify-start">
+              <div>
+                <div className="text-sm font-medium text-foreground">局域网免密进入</div>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  开启后，来自局域网私有地址（RFC1918 / 回环 / 链路本地）的访问无需登录即可直接进入控制台。
+                </p>
+              </div>
+              <label className="inline-flex cursor-pointer items-center gap-2 text-sm text-foreground">
+                <input
+                  type="checkbox"
+                  checked={lanBypassEnabled}
+                  onChange={(event) => setLanBypassEnabled(event.target.checked)}
+                  className="h-4 w-4 accent-primary"
+                />
+                <span>{lanBypassEnabled ? "已开启" : "已关闭"}</span>
+              </label>
+            </div>
+          </div>
+
+          <div className="grid gap-4 md:grid-cols-[460px_1fr] md:items-start">
+            <div>
+              <div className="text-sm font-medium text-foreground">自定义免密网段 / IP</div>
+              <p className="mt-1 text-xs text-muted-foreground">
+                可选，支持 CIDR 或单个 IP（逗号或换行分隔，如 <code className="font-mono">192.168.10.0/24</code>、<code className="font-mono">100.64.0.0/10</code>）。命中网段的客户端免密直接进入。
+              </p>
+            </div>
+            <textarea
+              value={bypassCidrs}
+              onChange={(event) => setBypassCidrs(event.target.value)}
+              rows={3}
+              spellCheck={false}
+              placeholder={"192.168.1.0/24\n100.64.0.0/10"}
+              className={`${inputClass} min-h-[76px] w-full max-w-md py-2 font-mono text-xs`}
             />
+          </div>
+
+          <div className="flex justify-end border-t border-border/60 pt-3">
             <PrimaryButton onClick={saveSystemSettings} disabled={saving} className="h-9 px-4">
               <Save className="h-3.5 w-3.5" />
-              保存
+              保存系统配置
             </PrimaryButton>
           </div>
         </div>
@@ -2236,53 +2286,6 @@ function AppearanceTab({ showToast }: { showToast: (message: string) => void }) 
             </button>
           ))}
         </div>
-      </Card>
-
-      <Card title="场景背景" Icon={Monitor}>
-        <div className="grid gap-3 md:grid-cols-3">
-          {([
-            ["dynamic", "动态场景", "Graphite Silk / Pearl Aura 的低频环境流动"],
-            ["static", "静态场景", "保留完整借景和玻璃层次，关闭背景运动"],
-            ["neutral", "纯净中性", "主页与登录页恢复 v0.4.7.5 / v0.4.7.7 的静态背景特效"],
-          ] as const).map(([id, label, description]) => (
-            <button
-              key={id}
-              type="button"
-              onClick={() => setSceneMode(id)}
-              className={cn(
-                "min-h-24 rounded-2xl border p-4 text-left transition-colors",
-                scene === id ? "border-primary/60 bg-primary/10" : "border-border/60 bg-transparent hover:bg-muted/30"
-              )}
-            >
-              <span className="block text-sm font-semibold text-foreground">{label}</span>
-              <span className="mt-1 block text-xs leading-relaxed text-muted-foreground">{description}</span>
-            </button>
-          ))}
-        </div>
-      </Card>
-
-      <Card title="视觉质量" Icon={Eye}>
-        <div className="grid gap-3 md:grid-cols-3">
-          {([
-            ["full", "完整质感", "动态场景、230 万像素预算与 28px Thick 玻璃"],
-            ["balanced", "平衡", "保留动态背景，降至 120 万像素与低采样、减少模糊成本"],
-            ["reduced", "减少效果", "保留 65 万像素低清动态背景，关闭 backdrop blur"],
-          ] as const).map(([id, label, description]) => (
-            <button
-              key={id}
-              type="button"
-              onClick={() => setQualityMode(id)}
-              className={cn(
-                "min-h-24 rounded-2xl border p-4 text-left transition-colors",
-                quality === id ? "border-primary/60 bg-primary/10" : "border-border/60 bg-transparent hover:bg-muted/30"
-              )}
-            >
-              <span className="block text-sm font-semibold text-foreground">{label}</span>
-              <span className="mt-1 block text-xs leading-relaxed text-muted-foreground">{description}</span>
-            </button>
-          ))}
-        </div>
-        <p className="mt-3 text-xs leading-relaxed text-muted-foreground">设置会一次性应用并保存，不使用会导致白屏的实时物理参数滑条。</p>
       </Card>
 
       <Card title="自定义 CSS" Icon={Code2}>

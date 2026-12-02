@@ -6,12 +6,19 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"net"
 	"net/http"
+	"net/netip"
 	"strings"
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
 	"golang.org/x/crypto/bcrypt"
+)
+
+const (
+	settingAuthLANBypassEnabled = "auth.lan_bypass_enabled"
+	settingAuthBypassCIDRs      = "auth.bypass_cidrs"
 )
 
 type userContextKey struct{}
@@ -49,6 +56,88 @@ func currentIdentity(r *http.Request) *AuthIdentity {
 	return nil
 }
 
+func authClientAddr(r *http.Request) (netip.Addr, bool) {
+	if r == nil {
+		return netip.Addr{}, false
+	}
+	host := strings.TrimSpace(r.RemoteAddr)
+	if h, _, err := net.SplitHostPort(host); err == nil {
+		host = h
+	}
+	host = strings.Trim(host, "[]")
+	addr, err := netip.ParseAddr(host)
+	if err != nil {
+		return netip.Addr{}, false
+	}
+	addr = addr.Unmap()
+	// Only trust reverse-proxy forwarded headers when the direct peer is loopback.
+	if addr.IsLoopback() {
+		if xri := strings.TrimSpace(r.Header.Get("X-Real-IP")); xri != "" {
+			if parsed, pErr := netip.ParseAddr(strings.Trim(xri, "[]")); pErr == nil {
+				return parsed.Unmap(), true
+			}
+		}
+		if xff := strings.TrimSpace(r.Header.Get("X-Forwarded-For")); xff != "" {
+			first := strings.TrimSpace(strings.Split(xff, ",")[0])
+			if parsed, pErr := netip.ParseAddr(strings.Trim(first, "[]")); pErr == nil {
+				return parsed.Unmap(), true
+			}
+		}
+	}
+	return addr, true
+}
+
+func (a *App) isPasswordlessRequestAllowed(r *http.Request) bool {
+	if a == nil || a.DB == nil || r == nil {
+		return false
+	}
+	lanEnabled := isTruthy(a.setting(settingAuthLANBypassEnabled, "false"))
+	rawCIDRs := strings.TrimSpace(a.setting(settingAuthBypassCIDRs, ""))
+	if !lanEnabled && rawCIDRs == "" {
+		return false
+	}
+	ip, ok := authClientAddr(r)
+	if !ok {
+		return false
+	}
+	if lanEnabled && (ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast()) {
+		return true
+	}
+	if rawCIDRs != "" {
+		tokens := strings.FieldsFunc(rawCIDRs, func(ch rune) bool {
+			return ch == ',' || ch == ';' || ch == '\n' || ch == '\r' || ch == ' ' || ch == '\t'
+		})
+		for _, tok := range tokens {
+			tok = strings.TrimSpace(tok)
+			if tok == "" {
+				continue
+			}
+			if prefix, err := netip.ParsePrefix(tok); err == nil {
+				if prefix.Contains(ip) {
+					return true
+				}
+				continue
+			}
+			if single, err := netip.ParseAddr(tok); err == nil && single.Unmap() == ip {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func (a *App) primaryAdminUser() (*User, error) {
+	if a == nil || a.DB == nil {
+		return nil, errors.New("database not ready")
+	}
+	var id int64
+	err := a.DB.QueryRow(`select id from users where is_active=true and deleted_at is null order by case when lower(role)='admin' then 0 else 1 end, id asc limit 1`).Scan(&id)
+	if err != nil {
+		return nil, err
+	}
+	return a.userByID(id)
+}
+
 func (a *App) authenticateRequest(r *http.Request) (*AuthIdentity, error) {
 	auth := r.Header.Get("Authorization")
 	if !strings.HasPrefix(auth, "Bearer ") {
@@ -57,6 +146,11 @@ func (a *App) authenticateRequest(r *http.Request) (*AuthIdentity, error) {
 		}
 	}
 	if !strings.HasPrefix(auth, "Bearer ") {
+		if a.isPasswordlessRequestAllowed(r) {
+			if u, err := a.primaryAdminUser(); err == nil {
+				return &AuthIdentity{User: u, AuthType: "passwordless", TokenScope: "admin"}, nil
+			}
+		}
 		return nil, errors.New("missing bearer")
 	}
 	tokenStr := strings.TrimPrefix(auth, "Bearer ")

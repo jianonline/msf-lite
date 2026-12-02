@@ -74,18 +74,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setSetupNeedsRecovery(Boolean(setup?.needs_recovery || setup?.needs_download));
       setSetupDownloadComponents(components);
       setProxyCoreState(normalizeProxyCore(setup?.proxy_core ?? setup?.existing_config?.proxy_core ?? setup?.existing_config?.proxyCore));
-      if (!ready || !getToken()) {
+      if (!ready) {
         setUser(null);
         return;
       }
 
       try {
-        const me = await api<any>("/api/v1/auth/me");
+        const hasToken = Boolean(getToken());
+        const me = await api<any>("/api/v1/auth/me", { skipAuth: !hasToken });
         setUser(me.user || me.data || null);
       } catch (error) {
-        // An expired/invalid token means the user must log in again. It does
-        // not mean that the system has lost its initialized state.
-        console.warn("Failed to restore authenticated session:", error);
+        // An expired/invalid token or disabled passwordless access means the user must log in.
+        if (getToken()) {
+          console.warn("Failed to restore authenticated session:", error);
+        }
         setUser(null);
       }
     } catch (error) {

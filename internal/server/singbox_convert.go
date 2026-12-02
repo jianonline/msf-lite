@@ -284,6 +284,45 @@ func mihomoProxyToSingBoxOutbound(proxy map[string]any) (map[string]any, bool) {
 		}
 		return out, true
 
+	case "anytls":
+		password := strings.TrimSpace(fmtAny(proxy["password"]))
+		if password == "" {
+			return nil, false
+		}
+		out := map[string]any{
+			"type":        "anytls",
+			"tag":         name,
+			"server":      server,
+			"server_port": port,
+			"password":    password,
+		}
+		if v := strings.TrimSpace(fmtAny(proxy["idle-session-check-interval"])); v != "" {
+			if secs, err := strconv.Atoi(v); err == nil && secs > 0 {
+				out["idle_session_check_interval"] = fmt.Sprintf("%ds", secs)
+			} else {
+				out["idle_session_check_interval"] = v
+			}
+		}
+		if v := strings.TrimSpace(fmtAny(proxy["idle-session-timeout"])); v != "" {
+			if secs, err := strconv.Atoi(v); err == nil && secs > 0 {
+				out["idle_session_timeout"] = fmt.Sprintf("%ds", secs)
+			} else {
+				out["idle_session_timeout"] = v
+			}
+		}
+		if v, err := strconv.Atoi(strings.TrimSpace(fmtAny(proxy["min-idle-session"]))); err == nil && v > 0 {
+			out["min_idle_session"] = v
+		}
+		tlsCfg := buildTLS(true)
+		if tlsCfg == nil {
+			tlsCfg = map[string]any{"enabled": true}
+		}
+		if strings.TrimSpace(fmtAny(tlsCfg["server_name"])) == "" {
+			tlsCfg["server_name"] = server
+		}
+		out["tls"] = tlsCfg
+		return out, true
+
 	case "socks5", "socks":
 		out := map[string]any{
 			"type":        "socks",
