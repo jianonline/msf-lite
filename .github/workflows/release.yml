@@ -4,12 +4,18 @@ on:
   push:
     tags:
       - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to build and publish (e.g. v0.2.1)"
+        required: true
+        type: string
 
 permissions:
   contents: write
 
 concurrency:
-  group: release-${{ github.ref }}
+  group: release-${{ inputs.tag || github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -24,6 +30,7 @@ jobs:
       - name: Checkout exact tag
         uses: actions/checkout@v4
         with:
+          ref: ${{ inputs.tag || github.ref }}
           fetch-depth: 0
 
       - name: Verify source provenance
@@ -31,25 +38,33 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          if [[ "${GITHUB_REF_TYPE}" != "tag" || ! "${GITHUB_REF_NAME}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$ ]]; then
-            echo "Release assets must be built from a version tag" >&2
+          target_tag="${{ inputs.tag }}"
+          if [[ -z "$target_tag" ]]; then
+            if [[ "${GITHUB_REF_TYPE}" != "tag" ]]; then
+              echo "Release assets must be built from a version tag" >&2
+              exit 1
+            fi
+            target_tag="${GITHUB_REF_NAME}"
+          fi
+          if [[ ! "$target_tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$ ]]; then
+            echo "Release assets must be built from a version tag: $target_tag" >&2
             exit 1
           fi
           test -z "$(git status --porcelain)"
           commit="$(git rev-parse HEAD)"
-          tag_commit="$(git rev-parse "${GITHUB_REF_NAME}^{commit}")"
+          tag_commit="$(git rev-parse "${target_tag}^{commit}")"
           test "$commit" = "$tag_commit"
           git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
           git merge-base --is-ancestor "$commit" origin/main || {
             echo "Release tag commit must be reachable from main" >&2
             exit 1
           }
-          version="${GITHUB_REF_NAME#v}"
+          version="${target_tag#v}"
           build_time="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
           {
             echo "commit=$commit"
             echo "version=$version"
-            echo "tag=${GITHUB_REF_NAME}"
+            echo "tag=${target_tag}"
             echo "build_time=$build_time"
           } >> "$GITHUB_OUTPUT"
 
@@ -60,6 +75,7 @@ jobs:
       - name: Checkout exact tag
         uses: actions/checkout@v4
         with:
+          ref: ${{ needs.source.outputs.tag }}
           fetch-depth: 0
 
       - name: Set up Go
@@ -91,6 +107,7 @@ jobs:
           make release-assets \
             VERSION=${{ needs.source.outputs.version }} \
             RELEASE_TAG=${{ needs.source.outputs.tag }} \
+            GITHUB_REPO=${{ github.repository }} \
             BUILD_TIME=${{ needs.source.outputs.build_time }}
 
       - name: Prepare TUN smoke-test host
@@ -145,6 +162,7 @@ jobs:
       - name: Checkout exact tag
         uses: actions/checkout@v4
         with:
+          ref: ${{ needs.source.outputs.tag }}
           fetch-depth: 0
 
       - name: Set up Go
@@ -213,6 +231,7 @@ jobs:
       - name: Checkout exact tag
         uses: actions/checkout@v4
         with:
+          ref: ${{ needs.source.outputs.tag }}
           fetch-depth: 0
 
       - name: Download Linux and Unraid assets

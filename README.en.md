@@ -5,21 +5,23 @@
 <h1 align="center">MSF</h1>
 
 <p align="center">
-  <strong>A self-hosted, auditable management platform for MosDNS + Mihomo</strong><br>
-  Manage DNS policy, traffic forwarding, rules, components, and runtime state for lawful, authorized networks.
+  <strong>A self-hosted, auditable management platform for MosDNS + Mihomo / Sing-Box</strong><br>
+  Manage DNS policy, traffic forwarding, rules, components, and runtime state for lawful, authorized networks.<br>
+  Derived from the upstream project <a href="https://github.com/scoltzero/msf">scoltzero/msf</a>.
 </p>
 
 <p align="center">
-  <a href="https://github.com/scoltzero/msf/stargazers"><img src="https://img.shields.io/github/stars/scoltzero/msf?style=flat-square&logo=github&label=Stars" alt="GitHub Stars"></a>
-  <a href="https://github.com/scoltzero/msf/forks"><img src="https://img.shields.io/github/forks/scoltzero/msf?style=flat-square&logo=github&label=Forks" alt="GitHub Forks"></a>
-  <a href="https://github.com/scoltzero/msf/releases"><img src="https://img.shields.io/github/downloads/scoltzero/msf/total?style=flat-square&label=Downloads" alt="GitHub Downloads"></a>
-  <a href="https://github.com/scoltzero/msf/releases/latest"><img src="https://img.shields.io/github/v/release/scoltzero/msf?style=flat-square&label=Release" alt="Latest Release"></a>
+  <a href="https://github.com/jianonline/msf/stargazers"><img src="https://img.shields.io/github/stars/jianonline/msf?style=flat-square&logo=github&label=Stars" alt="GitHub Stars"></a>
+  <a href="https://github.com/jianonline/msf/forks"><img src="https://img.shields.io/github/forks/jianonline/msf?style=flat-square&logo=github&label=Forks" alt="GitHub Forks"></a>
+  <a href="https://github.com/jianonline/msf/releases"><img src="https://img.shields.io/github/downloads/jianonline/msf/total?style=flat-square&label=Downloads" alt="GitHub Downloads"></a>
+  <a href="https://github.com/jianonline/msf/releases/latest"><img src="https://img.shields.io/github/v/release/jianonline/msf?style=flat-square&label=Release" alt="Latest Release"></a>
+  <a href="https://github.com/scoltzero/msf"><img src="https://img.shields.io/badge/Upstream-scoltzero%2Fmsf-24292F?style=flat-square&logo=github" alt="Upstream scoltzero/msf"></a>
   <a href="https://discord.gg/Fu3SBgWwRp"><img src="https://dcbadge.limes.pink/api/server/https://discord.gg/Fu3SBgWwRp?style=flat" alt="MSF Discord"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/github/license/scoltzero/msf?style=flat-square&label=License" alt="License"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/jianonline/msf?style=flat-square&label=License" alt="License"></a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/scoltzero/msf/releases/latest"><img src="https://img.shields.io/badge/Download-Latest%20Release-0969DA?style=for-the-badge&logo=github&logoColor=white" alt="Download latest release"></a>
+  <a href="https://github.com/jianonline/msf/releases/latest"><img src="https://img.shields.io/badge/Download-Latest%20Release-0969DA?style=for-the-badge&logo=github&logoColor=white" alt="Download latest release"></a>
   <a href="docs/install/linux.md"><img src="https://img.shields.io/badge/Documentation-Install%20Guide-334155?style=for-the-badge&logo=readthedocs&logoColor=white" alt="Installation documentation"></a>
   <a href="https://discord.gg/Fu3SBgWwRp"><img src="https://img.shields.io/badge/Community-Discord-5865F2?style=for-the-badge&logo=discord&logoColor=white" alt="Join Discord"></a>
   <a href="#support-msf"><img src="https://img.shields.io/badge/Sponsor-Alipay-1677FF?style=for-the-badge&logo=alipay&logoColor=white" alt="Support MSF through Alipay"></a>
@@ -36,13 +38,14 @@
 > MSF does not provide proxy nodes, subscriptions, accounts, access credentials, network lines, or managed proxy services. It does not provide instructions intended to evade network regulation, content filtering, or access controls. Use it only on networks that you own or are fully authorized to administer, and read the [Disclaimer](DISCLAIMER.md) before deployment.
 
 > [!TIP]
-> 🆕 **New project: [ProZip](https://github.com/scoltzero/prozip)**: a native, open-source archive manager for macOS by the same author (Swift / SwiftUI). Supports ZIP, 7Z, RAR, DMG and more, with a Finder context-menu extension and Quick Look previews. Give it a try and a Star ⭐️
+> 🆕 **Original author's project: [ProZip](https://github.com/scoltzero/prozip)**: a native, open-source archive manager for macOS by MSF's original author [@scoltzero](https://github.com/scoltzero) (Swift / SwiftUI). Supports ZIP, 7Z, RAR, DMG and more, with a Finder context-menu extension and Quick Look previews. Give it a try and a Star ⭐️
 
 ## Why MSF
 
 | Capability | What it provides |
 |---|---|
-| Unified control | Manage MosDNS, Mihomo, rules, connections, logs, components, and system state from one WebUI. |
+| Unified control | Manage MosDNS, Mihomo / Sing-Box, rules, connections, logs, component updates, and system state from one WebUI that adapts to the selected proxy core. |
+| Lean & API-first | Built-in administrator AI assistant removed while preserving all `/api/v1/*` endpoints and API Token access. |
 | Auditable operation | Keep configuration, sources, runtime state, and updates visible instead of hiding the underlying services. |
 | Independent implementation | The Go backend, React WebUI, Mizar identity, and cross-platform control logic are maintained in this repository. |
 | Flexible deployment | Run on Linux, Docker, Unraid, or macOS with nftables or TUN where supported. |
@@ -60,7 +63,7 @@
 
 ## Quick Start
 
-1. Download the package for your platform from [Latest Release](https://github.com/scoltzero/msf/releases/latest).
+1. Download the package for your platform from [Latest Release](https://github.com/jianonline/msf/releases/latest).
 2. Follow the matching [platform install guide](#platform-support).
 3. Open `http://<server-ip>:7777` and complete the six-step setup flow.
 4. Configure DHCP DNS and the Fake-IP static route only on a router you own or are authorized to manage.
@@ -153,10 +156,12 @@ MSF thanks the following projects and maintainers for publishing implementations
 
 | Project | Contribution to MSF | License or status |
 |---|---|---|
+| [scoltzero/msf](https://github.com/scoltzero/msf) | Original MSF author and upstream repository | GPL-3.0 |
 | [baozaodetudou/mssb](https://github.com/baozaodetudou/mssb) | Early public functional reference for the combined MosDNS + Mihomo workflow; MSF redesigned and implemented the management backend and control plane in Go. | Publicly accessible reference, not the license source for MSF code |
 | [yyysuo/mosdns](https://github.com/yyysuo/mosdns) | MosDNS core, extension plugin types, and interfaces | GPL-3.0 |
 | [yyysuo/firetv](https://github.com/yyysuo/firetv) | Some MosDNS configuration and rule material | GPL-3.0 |
 | [MetaCubeX/mihomo](https://github.com/MetaCubeX/mihomo) | Mihomo core, Controller API, and configuration format | MIT |
+| [SagerNet/sing-box](https://github.com/SagerNet/sing-box) | Sing-Box universal proxy platform and configuration format | GPL-3.0-or-later |
 | [MetaCubeX/meta-rules-dat](https://github.com/MetaCubeX/meta-rules-dat) | GeoIP, Geosite, and rule-set data | GPL-3.0 |
 | [Loyalsoldier/domain-list-custom](https://github.com/Loyalsoldier/domain-list-custom) | Optional remote domain rule source | MIT |
 | [Zephyruso/zashboard](https://github.com/Zephyruso/zashboard) | Connection rendering, Earth visualization, and interaction foundations | MIT |

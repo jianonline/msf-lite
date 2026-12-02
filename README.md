@@ -5,21 +5,23 @@
 <h1 align="center">MSF</h1>
 
 <p align="center">
-  <strong>自托管、可审计的 MosDNS + Mihomo 管理平台</strong><br>
-  面向合法、授权网络环境，统一管理 DNS 策略、流量转发、规则、组件与运行状态。
+  <strong>自托管、可审计的 MosDNS + Mihomo / Sing-Box 管理平台</strong><br>
+  面向合法、授权网络环境，统一管理 DNS 策略、流量转发、规则、组件与运行状态。<br>
+  基于原作者 <a href="https://github.com/scoltzero/msf">scoltzero/msf</a> 衍生维护。
 </p>
 
 <p align="center">
-  <a href="https://github.com/scoltzero/msf/stargazers"><img src="https://img.shields.io/github/stars/scoltzero/msf?style=flat-square&logo=github&label=Stars" alt="GitHub Stars"></a>
-  <a href="https://github.com/scoltzero/msf/forks"><img src="https://img.shields.io/github/forks/scoltzero/msf?style=flat-square&logo=github&label=Forks" alt="GitHub Forks"></a>
-  <a href="https://github.com/scoltzero/msf/releases"><img src="https://img.shields.io/github/downloads/scoltzero/msf/total?style=flat-square&label=Downloads" alt="GitHub Downloads"></a>
-  <a href="https://github.com/scoltzero/msf/releases/latest"><img src="https://img.shields.io/github/v/release/scoltzero/msf?style=flat-square&label=Release" alt="Latest Release"></a>
+  <a href="https://github.com/jianonline/msf/stargazers"><img src="https://img.shields.io/github/stars/jianonline/msf?style=flat-square&logo=github&label=Stars" alt="GitHub Stars"></a>
+  <a href="https://github.com/jianonline/msf/forks"><img src="https://img.shields.io/github/forks/jianonline/msf?style=flat-square&logo=github&label=Forks" alt="GitHub Forks"></a>
+  <a href="https://github.com/jianonline/msf/releases"><img src="https://img.shields.io/github/downloads/jianonline/msf/total?style=flat-square&label=Downloads" alt="GitHub Downloads"></a>
+  <a href="https://github.com/jianonline/msf/releases/latest"><img src="https://img.shields.io/github/v/release/jianonline/msf?style=flat-square&label=Release" alt="Latest Release"></a>
+  <a href="https://github.com/scoltzero/msf"><img src="https://img.shields.io/badge/Upstream-scoltzero%2Fmsf-24292F?style=flat-square&logo=github" alt="Upstream scoltzero/msf"></a>
   <a href="https://discord.gg/Fu3SBgWwRp"><img src="https://dcbadge.limes.pink/api/server/https://discord.gg/Fu3SBgWwRp?style=flat" alt="MSF Discord"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/github/license/scoltzero/msf?style=flat-square&label=License" alt="License"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/jianonline/msf?style=flat-square&label=License" alt="License"></a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/scoltzero/msf/releases/latest"><img src="https://img.shields.io/badge/Download-Latest%20Release-0969DA?style=for-the-badge&logo=github&logoColor=white" alt="下载最新版本"></a>
+  <a href="https://github.com/jianonline/msf/releases/latest"><img src="https://img.shields.io/badge/Download-Latest%20Release-0969DA?style=for-the-badge&logo=github&logoColor=white" alt="下载最新版本"></a>
   <a href="docs/install/linux.md"><img src="https://img.shields.io/badge/Documentation-Install%20Guide-334155?style=for-the-badge&logo=readthedocs&logoColor=white" alt="安装文档"></a>
   <a href="https://discord.gg/Fu3SBgWwRp"><img src="https://img.shields.io/badge/Community-Discord-5865F2?style=for-the-badge&logo=discord&logoColor=white" alt="加入 Discord"></a>
   <a href="#support-msf"><img src="https://img.shields.io/badge/Sponsor-Alipay-1677FF?style=for-the-badge&logo=alipay&logoColor=white" alt="通过支付宝支持 MSF"></a>
@@ -36,15 +38,16 @@
 > MSF 不提供代理节点、订阅、账号、访问凭据或托管代理服务，也不提供规避网络监管、内容过滤或访问控制的教程。请仅在你拥有或已获充分管理授权的网络中使用，并在部署前阅读[免责声明](DISCLAIMER.md)。
 
 > [!TIP]
-> 🆕 **新项目推荐：[ProZip](https://github.com/scoltzero/prozip)**：同一作者开发的 macOS 原生开源解压缩与归档管理工具（Swift / SwiftUI）。支持 ZIP、7Z、RAR、DMG 等格式，带 Finder 右键菜单和空格键 Quick Look 预览。欢迎试用和 Star ⭐️
+> 🆕 **原作者项目推荐：[ProZip](https://github.com/scoltzero/prozip)**：MSF 原作者 [@scoltzero](https://github.com/scoltzero) 开发的 macOS 原生开源解压缩与归档管理工具（Swift / SwiftUI）。支持 ZIP、7Z、RAR、DMG 等格式，带 Finder 右键菜单和空格键 Quick Look 预览。欢迎试用和 Star ⭐️
 
 ## 为什么选择 MSF
 
 | 能力 | 说明 |
 |---|---|
-| 一体化控制 | 在一个 WebUI 中管理 MosDNS、Mihomo、规则、连接、日志、组件和系统状态。 |
+| 一体化控制 | 在一个 WebUI 中管理 MosDNS、Mihomo / Sing-Box、规则、连接、日志、组件更新与系统状态，前端界面随所选代理核心自动切换。 |
+| 精简与 API 优先 | 已移除内置管理员 AI 助手，完整保留 `/api/v1/*` 接口与 API Token 认证调用。 |
 | 可审计 | 配置、来源、运行状态和更新过程保持可见，不隐藏底层服务行为。 |
-| 独立实现 | Go 后端、React WebUI、Mizar 品牌和跨平台控制逻辑均在本仓库持续维护。 |
+| 独立实现 | Go 后端、React WebUI、Mizar 品牌和跨平台控制逻辑均在仓库持续维护。 |
 | 灵活部署 | 覆盖 Linux、Docker、Unraid 与 macOS，支持 nftables 或 TUN。 |
 | 配置自由 | 支持用户提供的订阅、手动连接、规则源、自定义配置和离线组件。 |
 | 安全边界 | 默认不内置节点、账号或凭据，并提供明确的使用、来源和许可证说明。 |
@@ -60,7 +63,7 @@
 
 ## 快速开始
 
-1. 从 [Latest Release](https://github.com/scoltzero/msf/releases/latest) 下载与你的平台匹配的安装包。
+1. 从 [Latest Release](https://github.com/jianonline/msf/releases/latest) 下载与你的平台匹配的安装包。
 2. 按对应的[平台安装文档](#平台支持)完成安装。
 3. 打开 `http://<服务器IP>:7777`，完成六步初始化向导。
 4. 在你拥有或已获授权的路由器上配置 DHCP DNS 与 Fake-IP 静态路由。
@@ -153,10 +156,12 @@ MSF 感谢以下项目和维护者公开其实现、接口、数据或素材。�
 
 | 项目 | 对 MSF 的贡献 | 许可或状态 |
 |---|---|---|
+| [scoltzero/msf](https://github.com/scoltzero/msf) | MSF 原作者与上游项目仓库 | GPL-3.0 |
 | [baozaodetudou/mssb](https://github.com/baozaodetudou/mssb) | MosDNS + Mihomo 组合流程的早期公开功能参考；MSF 使用 Go 重新设计并实现管理后端和控制平面。 | 公开可访问参考，不作为 MSF 代码许可来源 |
 | [yyysuo/mosdns](https://github.com/yyysuo/mosdns) | MosDNS 核心、扩展插件类型和接口 | GPL-3.0 |
 | [yyysuo/firetv](https://github.com/yyysuo/firetv) | 部分 MosDNS 配置和规则材料 | GPL-3.0 |
 | [MetaCubeX/mihomo](https://github.com/MetaCubeX/mihomo) | Mihomo 核心、Controller API 和配置格式 | MIT |
+| [SagerNet/sing-box](https://github.com/SagerNet/sing-box) | Sing-Box 通用代理核心与配置格式 | GPL-3.0-or-later |
 | [MetaCubeX/meta-rules-dat](https://github.com/MetaCubeX/meta-rules-dat) | GeoIP、Geosite 和规则集数据 | GPL-3.0 |
 | [Loyalsoldier/domain-list-custom](https://github.com/Loyalsoldier/domain-list-custom) | 可选远程域名规则源 | MIT |
 | [Zephyruso/zashboard](https://github.com/Zephyruso/zashboard) | 连接展示、地球可视化和交互实现基础 | MIT |
