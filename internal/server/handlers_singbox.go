@@ -46,14 +46,30 @@ func (a *App) registerSingBoxRoutes(mux *http.ServeMux) {
 }
 
 func (a *App) handleSingBoxStatus(w http.ResponseWriter, r *http.Request) {
+	_ = a.singboxConfigProtected()
 	data := a.enhancedServiceStatus("singbox")
 	nodeStore := a.readSingBoxNodeStore()
 	ruleStore := a.readSingBoxRuleStore()
+	failedSubs := make([]map[string]any, 0)
+	for _, s := range nodeStore.Subscriptions {
+		if len(s.Nodes) == 0 || strings.TrimSpace(s.LastError) != "" {
+			failedSubs = append(failedSubs, map[string]any{
+				"id":         s.ID,
+				"name":       s.Name,
+				"url":        s.URL,
+				"node_count": len(s.Nodes),
+				"last_error": s.LastError,
+			})
+		}
+	}
 	data["active_core"] = a.activeProxyCore()
 	data["is_active"] = a.activeProxyCore() == "singbox"
 	data["config_mode"] = a.singboxConfigMode()
 	data["node_count"] = len(nodeStore.collectAllNodes())
 	data["subscription_count"] = len(nodeStore.Subscriptions)
+	data["failed_subscriptions"] = failedSubs
+	data["failed_subscription_count"] = len(failedSubs)
+	data["proxy_group_count"] = len(ruleStore.ProxyGroups)
 	data["rule_count"] = len(ruleStore.Rules)
 	data["rule_set_count"] = len(ruleStore.RuleSets)
 	writeJSON(w, http.StatusOK, map[string]any{

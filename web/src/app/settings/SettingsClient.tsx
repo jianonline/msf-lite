@@ -1459,8 +1459,69 @@ function SystemTab({ showToast, isAdmin }: { showToast: (message: string) => voi
     }
   };
 
+  const quickSwitchProxyCore = async (target: "Mihomo" | "Sing-Box") => {
+    if (saving || initConfig.proxyCore === target) return;
+    setSaving(true);
+    try {
+      const nextConfig: InitConfigState = dockerRuntime || macOSRuntime
+        ? { ...initConfig, proxyCore: target, proxyMode: "tun" as const, ...(macOSRuntime ? { autoDns: true, dnsEnable: "127.0.0.1" } : {}) }
+        : { ...initConfig, proxyCore: target };
+      await api("/api/v1/setup/config", {
+        method: "PUT",
+        body: JSON.stringify(initConfigToSetupPayload(nextConfig)),
+      });
+      setInitConfig(nextConfig);
+      setDraftConfig(nextConfig);
+      setProxyCore(target === "Sing-Box" ? "singbox" : "mihomo");
+      // Start the selected core (backend stops peer core and auto-rolls back if startup fails)
+      const startPath = target === "Sing-Box" ? "/api/v1/singbox/start" : "/api/v1/mihomo/start";
+      const startRes = await api<any>(startPath, { method: "POST" }).catch((err) => ({
+        success: false,
+        error: errorMessage(err),
+      }));
+      if (startRes?.success === false) {
+        showToast(`配置已切换为 ${target}，但启动失败（将自动回滚原内核）：${startRes.error || "请查看日志"}`);
+      } else {
+        showToast(`已切换代理内核为 ${target} 并启动服务`);
+      }
+    } catch (error) {
+      showToast(errorMessage(error));
+    } finally {
+      setSaving(false);
+    }
+  };
+
   return (
     <div className="space-y-4">
+      <Card title="代理内核切换" Icon={RefreshCw}>
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <div className="flex items-center gap-2 text-sm font-medium text-foreground">
+              <span>当前代理内核：</span>
+              <span className="inline-flex items-center rounded-full bg-primary/15 px-2.5 py-0.5 text-xs font-semibold text-primary">
+                {initConfig.proxyCore === "Mihomo" ? `Mihomo (${initConfig.mihomoType})` : initConfig.proxyCore}
+              </span>
+            </div>
+            <p className="mt-1 text-xs text-muted-foreground">
+              一键切换 Mihomo 与 Sing-Box 并自动启停服务；若新内核 5 秒内启动异常将自动回滚至原内核。
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {initConfig.proxyCore === "Sing-Box" ? (
+              <PrimaryButton onClick={() => void quickSwitchProxyCore("Mihomo")} disabled={saving} className="h-9 px-4">
+                <RefreshCw className={cn("h-3.5 w-3.5", saving && "animate-spin")} />
+                {saving ? "切换中..." : "切换到 Mihomo"}
+              </PrimaryButton>
+            ) : (
+              <PrimaryButton onClick={() => void quickSwitchProxyCore("Sing-Box")} disabled={saving} className="h-9 px-4">
+                <RefreshCw className={cn("h-3.5 w-3.5", saving && "animate-spin")} />
+                {saving ? "切换中..." : "切换到 Sing-Box"}
+              </PrimaryButton>
+            )}
+          </div>
+        </div>
+      </Card>
+
       <Card title="系统配置" Icon={Settings}>
         <div className="grid gap-4 md:grid-cols-[460px_auto] md:items-center md:justify-start">
           <div>

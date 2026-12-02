@@ -1,5 +1,25 @@
 # 更新日志
 
+## v0.2.7 - 2026-12-02
+
+### 中文
+
+- **P0 修复**：新增 `normalizeMetaCubeXSRSBranch()` 统一修正指向 `@meta/` / `/refs/heads/meta/` / `/meta/` 分支的 `.srs` 脏链接为 `sing` 分支，覆盖 `.srs` 直通、`.mrs → .srs` 转换、已有 `rules.json` 同步自愈及渲染期兜底，彻底消除 Sing-Box 启动时规则集 `404 Not Found` 崩溃。
+- **P0 修复**：TUN 模式下在 `route.rules` 加入 `sniff` + `protocol: dns -> hijack-dns`，并将 `tun-in` 加入 `dns.rules` 的 `fakeip` 匹配列表，修复 TUN 模式下系统 DNS 绕过 FakeIP 导致污染 IP 直连超时的问题。
+- **P1 修复**：代理核心（`singbox` / `mihomo`）切换启动新增 5 秒健康守护与自动回滚机制，若新核心启动即退出或 5 秒内崩溃，自动拉起原核心并恢复 `desired` 状态，防止切核失败导致全网断联。
+- **P1 修复**：本地 `rule_set`（`configs/singbox/rule_sets/*.json`）统一写入并渲染为绝对路径，任意工作目录执行 `sing-box check` 均不再报找不到相对路径文件。
+- **P2 修复**：Sing-Box 状态接口与概览页标红展示 0 节点或拉取失败的异常订阅；扩展 `666OS/rules` 常见 `.mrs → .srs` 映射；`applyGitHubAcceleratorURL` 先剥离已有加速/反代前缀再叠加，避免前缀重复嵌套。
+- **体验增强**：系统设置页顶部新增显眼的「代理内核切换」卡片与一键切换按钮（Mihomo ↔ Sing-Box），点击即可保存配置并自动启停对应核心。
+
+### English
+
+- **P0 fix**: Add `normalizeMetaCubeXSRSBranch()` to rewrite dirty MetaCubeX `.srs` URLs targeting `meta` branches (`@meta/`, `/refs/heads/meta/`, `/meta/`) to `sing` across direct `.srs` imports, `.mrs -> .srs` conversion, existing `rules.json` sync healing, and render time, preventing fatal 404 startup crashes.
+- **P0 fix**: Enable `sniff` + `protocol: dns -> hijack-dns` in `route.rules` and include `tun-in` in `dns.rules` FakeIP matching when TUN mode is enabled, fixing DNS bypass / poisoned IP timeouts under TUN.
+- **P1 fix**: Add a 5-second startup health watchdog with automatic peer-core rollback in `ServiceManager.Start` so a failing Sing-Box/Mihomo launch automatically restores the previously running proxy core instead of leaving the host offline.
+- **P1 fix**: Emit absolute paths for local `rule_set` JSON files so `sing-box check` works from any working directory.
+- **P2 fix**: Highlight 0-node or failed subscriptions in red on the Sing-Box overview, expand `666OS/rules` `.mrs -> .srs` mapping, and strip pre-existing mirror/accelerator prefixes in `applyGitHubAcceleratorURL` to prevent stacked prefixes.
+- **UX**: Add a prominent one-click **Proxy Core Switch** card (`Mihomo` ↔ `Sing-Box`) at the top of the System Settings page.
+
 ## v0.2.6 - 2026-12-02
 
 ### 中文

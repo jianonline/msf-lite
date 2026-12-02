@@ -568,6 +568,9 @@ func (a *App) syncSingBoxFromMihomo(ctx context.Context, fetchRemoteSubs bool) (
 
 				existingRuleSetByTag := make(map[string]int, len(ruleStore.RuleSets))
 				for i, rs := range ruleStore.RuleSets {
+					if rs.Type == "remote" && rs.URL != "" {
+						ruleStore.RuleSets[i].URL = a.applyGitHubAcceleratorURL(normalizeMetaCubeXSRSBranch(rs.URL))
+					}
 					existingRuleSetByTag[rs.Tag] = i
 				}
 				addedRuleSets := 0
@@ -576,8 +579,8 @@ func (a *App) syncSingBoxFromMihomo(ctx context.Context, fetchRemoteSubs bool) (
 						ruleStore.RuleSets = append(ruleStore.RuleSets, rs)
 						existingRuleSetByTag[rs.Tag] = len(ruleStore.RuleSets) - 1
 						addedRuleSets++
-					} else if rs.Type == "remote" && ruleStore.RuleSets[idx].Type == "local" {
-						// Upgrade previously broken local .mrs-as-text rule-sets to remote .srs
+					} else if rs.Type == "remote" {
+						// Always refresh remote URL (heals dirty @meta .srs URLs or upgrades broken local entries)
 						ruleStore.RuleSets[idx] = rs
 					}
 				}

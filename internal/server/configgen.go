@@ -577,7 +577,9 @@ func (a *App) renderSingBoxJSON(cfg SetupConfig) string {
 	outbounds, definedOutbounds := buildSingBoxOutbounds(nodeOutbounds, nodeTags, ruleStore.ProxyGroups)
 
 	routeRules := []map[string]any{
+		{"action": "sniff"},
 		{"inbound": "dns-in", "action": "hijack-dns"},
+		{"protocol": "dns", "action": "hijack-dns"},
 		{"ip_is_private": true, "outbound": "direct"},
 	}
 	for _, item := range ruleStore.Rules {
@@ -596,7 +598,11 @@ func (a *App) renderSingBoxJSON(cfg SetupConfig) string {
 			"format": rs.Format,
 		}
 		if rs.Type == "remote" {
-			entry["url"] = rs.URL
+			fixedURL := normalizeMetaCubeXSRSBranch(rs.URL)
+			if a != nil {
+				fixedURL = a.applyGitHubAcceleratorURL(fixedURL)
+			}
+			entry["url"] = fixedURL
 			if rs.DownloadDetour != "" {
 				entry["download_detour"] = rs.DownloadDetour
 			}
@@ -604,7 +610,14 @@ func (a *App) renderSingBoxJSON(cfg SetupConfig) string {
 				entry["update_interval"] = rs.UpdateInterval
 			}
 		} else {
-			entry["path"] = rs.Path
+			p := rs.Path
+			if a != nil && p != "" && !filepath.IsAbs(p) {
+				p = filepath.Join(a.DataDir, "configs", "singbox", filepath.FromSlash(p))
+			}
+			if absP, absErr := filepath.Abs(p); absErr == nil && p != "" {
+				p = absP
+			}
+			entry["path"] = p
 		}
 		routeRuleSets = append(routeRuleSets, entry)
 	}
@@ -637,6 +650,10 @@ func (a *App) renderSingBoxJSON(cfg SetupConfig) string {
 	if cfg.EnableIPv6 {
 		fakeIPServer["inet6_range"] = fakeIPv6RouteCIDR(cfg.FakeIPRangeV6)
 		fakeIPQueryTypes = []string{"A", "AAAA"}
+	}
+	fakeIPInbounds := []string{"dns-in"}
+	if isTUNProxyMode(cfg.LinuxProxyMode) {
+		fakeIPInbounds = append(fakeIPInbounds, "tun-in")
 	}
 
 	clashAPI := map[string]any{
@@ -673,7 +690,7 @@ func (a *App) renderSingBoxJSON(cfg SetupConfig) string {
 			},
 			"rules": []map[string]any{
 				{
-					"inbound":    []string{"dns-in"},
+					"inbound":    fakeIPInbounds,
 					"query_type": fakeIPQueryTypes,
 					"server":     "fakeip",
 				},

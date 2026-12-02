@@ -492,6 +492,23 @@ export function SingBoxPage({ tab }: { tab: SingBoxTab }) {
           </div>
         )}
 
+        {Array.isArray(data.failed_subscriptions) && data.failed_subscriptions.length > 0 && (
+          <div className="rounded-lg border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+            <div className="font-semibold">
+              订阅异常告警：{data.failed_subscriptions.length} 个订阅当前为 0 节点或拉取失败
+            </div>
+            <ul className="mt-1.5 list-disc space-y-1 pl-5 text-xs">
+              {data.failed_subscriptions.map((sub: any, idx: number) => (
+                <li key={sub?.id || idx} className="break-all">
+                  <span className="font-medium">{String(sub?.name || sub?.id || "未命名订阅")}</span>
+                  ：{Number(sub?.node_count ?? 0)} 个节点
+                  {sub?.last_error ? `（${String(sub.last_error)}）` : "（未能从订阅或本地缓存解析出节点）"}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+
         {syncWarnings.length > 0 && (
           <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm text-amber-800 dark:text-amber-200">
             <div className="flex items-center justify-between gap-2 font-medium">

@@ -136,9 +136,12 @@ func (sm *ServiceManager) Start(ctx context.Context, name string) (ServiceStatus
 	// Mihomo and Sing-Box share transparent proxy / mixed / DNS / controller ports
 	// and the Linux TUN interface name ("mihomo"), so ensure the peer core is
 	// stopped and any stale TUN device is cleaned up before launching.
+	var peerCore string
 	if name == "mihomo" && sm.Status("singbox").Running {
+		peerCore = "singbox"
 		_, _ = sm.stopLocked(ctx, "singbox", true)
 	} else if name == "singbox" && sm.Status("mihomo").Running {
+		peerCore = "mihomo"
 		_, _ = sm.stopLocked(ctx, "mihomo", true)
 	}
 	if name == "mihomo" || name == "singbox" {
@@ -250,7 +253,13 @@ func (sm *ServiceManager) Start(ctx context.Context, name string) (ServiceStatus
 		delete(sm.deliberateStop, name)
 		sm.setDesired(name, true)
 		sm.app.afterServiceStart(name)
+		if peerCore != "" {
+			go sm.watchProxyCoreStartup(name, peerCore, st.PID, 5*time.Second)
+		}
 		return st, nil
+	}
+	if peerCore != "" {
+		go sm.rollbackToPeerCore(name, peerCore)
 	}
 	lines := make([]string, 0, 8)
 	for _, item := range []struct {
@@ -268,6 +277,47 @@ func (sm *ServiceManager) Start(ctx context.Context, name string) (ServiceStatus
 		return st, fmt.Errorf("%s exited after start: %s", name, strings.Join(lines, "\n"))
 	}
 	return st, fmt.Errorf("%s exited after start", name)
+}
+
+// watchProxyCoreStartup monitors a newly launched proxy core (singbox/mihomo)
+// for a 5-second stabilization window. If it crashes within the window (e.g.
+// fatal rule-set 404 or TUN error), it automatically rolls back to peerCore.
+func (sm *ServiceManager) watchProxyCoreStartup(name, peerCore string, pid int, window time.Duration) {
+	deadline := time.Now().Add(window)
+	for time.Now().Before(deadline) {
+		time.Sleep(500 * time.Millisecond)
+		sm.mu.Lock()
+		shuttingDown := sm.shuttingDown
+		deliberate := sm.deliberateStop[name]
+		sm.mu.Unlock()
+		if shuttingDown || deliberate {
+			return
+		}
+		st := sm.Status(name)
+		if !st.Running || (pid > 0 && st.PID != pid) {
+			log.Printf("warning: %s exited within %s after startup; rolling back to %s to prevent outage", name, window, peerCore)
+			sm.rollbackToPeerCore(name, peerCore)
+			return
+		}
+	}
+}
+
+func (sm *ServiceManager) rollbackToPeerCore(failedCore, peerCore string) {
+	sm.mu.Lock()
+	if sm.shuttingDown {
+		sm.mu.Unlock()
+		return
+	}
+	sm.deliberateStop[failedCore] = true
+	sm.setDesired(failedCore, false)
+	sm.mu.Unlock()
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	if _, err := sm.Start(ctx, peerCore); err != nil {
+		log.Printf("warning: automatic rollback to %s after %s startup failure failed: %v", peerCore, failedCore, err)
+		return
+	}
+	log.Printf("info: automatically rolled back proxy core to %s after %s startup failure", peerCore, failedCore)
 }
 
 func (sm *ServiceManager) Stop(ctx context.Context, name string) (ServiceStatus, error) {

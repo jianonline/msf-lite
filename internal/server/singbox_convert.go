@@ -550,10 +550,53 @@ func mapSingBoxOutboundToMihomoTarget(outbound string) string {
 	}
 }
 
-// applyGitHubAcceleratorURL prepends the operator's configured manual GitHub
-// accelerator prefix (if any) to github.com / raw.githubusercontent.com URLs.
-func (a *App) applyGitHubAcceleratorURL(rawURL string) string {
+// stripGitHubAcceleratorPrefix removes any existing proxy/mirror prefix before
+// github.com or raw.githubusercontent.com so accelerator prefixes never stack.
+func stripGitHubAcceleratorPrefix(rawURL string) string {
 	u := strings.TrimSpace(rawURL)
+	if u == "" {
+		return u
+	}
+	lower := strings.ToLower(u)
+	for _, anchor := range []string{"https://raw.githubusercontent.com/", "https://github.com/"} {
+		if idx := strings.Index(lower, anchor); idx > 0 {
+			return u[idx:]
+		}
+	}
+	for _, host := range []string{"/raw.githubusercontent.com/", "/github.com/"} {
+		if idx := strings.Index(lower, host); idx > 0 && !strings.HasPrefix(lower, "https://raw.githubusercontent.com/") && !strings.HasPrefix(lower, "https://github.com/") {
+			return "https://" + u[idx+1:]
+		}
+	}
+	return u
+}
+
+// normalizeMetaCubeXSRSBranch fixes dirty MetaCubeX/meta-rules-dat .srs URLs
+// pointing at the meta branch (.mrs only) so they always target the sing branch.
+func normalizeMetaCubeXSRSBranch(rawURL string) string {
+	u := strings.TrimSpace(rawURL)
+	lower := strings.ToLower(u)
+	if !strings.Contains(lower, "metacubex/meta-rules-dat") || !strings.HasSuffix(lower, ".srs") {
+		return u
+	}
+	replacements := [][2]string{
+		{"@refs/heads/meta/", "@refs/heads/sing/"},
+		{"@meta/", "@sing/"},
+		{"/refs/heads/meta/", "/refs/heads/sing/"},
+		{"/meta/", "/sing/"},
+	}
+	for _, pair := range replacements {
+		if strings.Contains(u, pair[0]) {
+			return strings.Replace(u, pair[0], pair[1], 1)
+		}
+	}
+	return u
+}
+
+// applyGitHubAcceleratorURL strips any pre-existing proxy prefix and prepends
+// the operator's configured manual GitHub accelerator prefix (if any).
+func (a *App) applyGitHubAcceleratorURL(rawURL string) string {
+	u := stripGitHubAcceleratorPrefix(rawURL)
 	if u == "" || a == nil {
 		return u
 	}
@@ -574,7 +617,7 @@ func (a *App) applyGitHubAcceleratorURL(rawURL string) string {
 // convertMihomoRuleProviderToSingBox converts a single Mihomo rule-provider entry
 // (remote .mrs/.yaml or local file) into a Sing-Box rule_set entry. For local
 // YAML/text rule files it writes a Sing-Box headless source JSON under
-// configs/singbox/rule_sets/<tag>.json. Returns a non-empty warning when skipped.
+// configs/singbox/rule_sets/<tag>.json using an absolute path.
 func (a *App) convertMihomoRuleProviderToSingBox(tag string, provider map[string]any) (SingBoxRuleSetItem, bool, string) {
 	origTag := tag
 	tag = sanitizeRuleSetTag(tag)
@@ -585,26 +628,28 @@ func (a *App) convertMihomoRuleProviderToSingBox(tag string, provider map[string
 	rawPath := strings.TrimSpace(fmtAny(provider["path"]))
 	behavior := strings.ToLower(strings.TrimSpace(fmtAny(provider["behavior"])))
 
-	// 1. Remote .srs directly supported
+	// 1. Remote .srs directly supported (always normalize MetaCubeX meta->sing branch)
 	if strings.HasSuffix(strings.ToLower(rawURL), ".srs") {
+		fixedURL := normalizeMetaCubeXSRSBranch(rawURL)
 		return SingBoxRuleSetItem{
 			Tag:            tag,
 			Type:           "remote",
 			Format:         "binary",
-			URL:            a.applyGitHubAcceleratorURL(rawURL),
+			URL:            a.applyGitHubAcceleratorURL(fixedURL),
 			DownloadDetour: "Proxies",
 			UpdateInterval: "24h",
 			SourceProvider: tag,
 		}, true, ""
 	}
 
-	// 2. Map MetaCubeX/meta-rules-dat .mrs URLs to official sing-box .srs branch
+	// 2. Map MetaCubeX/meta-rules-dat & known third-party .mrs URLs to sing-box .srs
 	if srsURL, ok := mapMihomoMRSURLToSingBoxSRS(rawURL); ok {
+		fixedURL := normalizeMetaCubeXSRSBranch(srsURL)
 		return SingBoxRuleSetItem{
 			Tag:            tag,
 			Type:           "remote",
 			Format:         "binary",
-			URL:            a.applyGitHubAcceleratorURL(srsURL),
+			URL:            a.applyGitHubAcceleratorURL(fixedURL),
 			DownloadDetour: "Proxies",
 			UpdateInterval: "24h",
 			SourceProvider: tag,
@@ -628,15 +673,17 @@ func (a *App) convertMihomoRuleProviderToSingBox(tag string, provider map[string
 		for _, p := range candidates {
 			if body, err := os.ReadFile(p); err == nil && len(body) > 0 {
 				if sourceJSON, ok := convertMihomoRuleFileToSingBoxSourceJSON(string(body), behavior); ok {
-					relPath := filepath.ToSlash(filepath.Join("rule_sets", tag+".json"))
-					dst := filepath.Join(a.DataDir, "configs", "singbox", filepath.FromSlash(relPath))
+					dst := filepath.Join(a.DataDir, "configs", "singbox", "rule_sets", tag+".json")
+					if absDst, absErr := filepath.Abs(dst); absErr == nil {
+						dst = absDst
+					}
 					if err := os.MkdirAll(filepath.Dir(dst), 0o755); err == nil {
 						if err := os.WriteFile(dst, sourceJSON, 0o644); err == nil {
 							return SingBoxRuleSetItem{
 								Tag:            tag,
 								Type:           "local",
 								Format:         "source",
-								Path:           relPath,
+								Path:           dst,
 								SourceProvider: tag,
 							}, true, ""
 						}
@@ -660,19 +707,35 @@ func mapMihomoMRSURLToSingBoxSRS(rawURL string) (string, bool) {
 		return "", false
 	}
 	if strings.Contains(lower, "metacubex/meta-rules-dat") {
-		converted := u
-		converted = strings.Replace(converted, "/meta/", "/sing/", 1)
-		converted = strings.Replace(converted, "@meta/", "@sing/", 1)
-		converted = strings.Replace(converted, "/refs/heads/meta/", "/refs/heads/sing/", 1)
-		converted = strings.TrimSuffix(converted, ".mrs") + ".srs"
-		return converted, true
+		converted := strings.TrimSuffix(u, ".mrs") + ".srs"
+		return normalizeMetaCubeXSRSBranch(converted), true
 	}
 	if strings.Contains(lower, "666os/rules") {
-		switch {
-		case strings.HasSuffix(lower, "/netflix.mrs"):
-			return "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/sing/geo/geosite/netflix.srs", true
-		case strings.HasSuffix(lower, "/speedtest.mrs"):
-			return "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/sing/geo/geosite/category-speedtest.srs", true
+		base := strings.TrimSuffix(strings.ToLower(filepath.Base(u)), ".mrs")
+		isIP := strings.Contains(lower, "/ip/")
+		knownMap := map[string]string{
+			"netflix":   "netflix",
+			"speedtest": "category-speedtest",
+			"youtube":   "youtube",
+			"google":    "google",
+			"openai":    "openai",
+			"telegram":  "telegram",
+			"apple":     "apple",
+			"microsoft": "microsoft",
+			"tiktok":    "tiktok",
+			"spotify":   "spotify",
+			"github":    "github",
+			"disney":    "disney",
+			"bilibili":  "bilibili",
+			"cn":        "cn",
+			"private":   "private",
+		}
+		if mapped, ok := knownMap[base]; ok {
+			kind := "geosite"
+			if isIP {
+				kind = "geoip"
+			}
+			return fmt.Sprintf("https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/sing/geo/%s/%s.srs", kind, mapped), true
 		}
 	}
 	return "", false

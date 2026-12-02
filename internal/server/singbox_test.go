@@ -575,4 +575,53 @@ rules:
 	if !foundAIRule {
 		t.Fatalf("expected rule targeting AI outbound group verbatim")
 	}
+
+	// 8. P0-1: dirty @meta .srs URLs normalized to @sing everywhere (convert, store heal, render)
+	if got := normalizeMetaCubeXSRSBranch("https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo/geosite/youtube.srs"); !strings.Contains(got, "@sing/geo/geosite/youtube.srs") {
+		t.Fatalf("normalizeMetaCubeXSRSBranch failed on @meta: %q", got)
+	}
+	if got := normalizeMetaCubeXSRSBranch("https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/refs/heads/meta/geo/geosite/cn.srs"); !strings.Contains(got, "/refs/heads/sing/geo/geosite/cn.srs") {
+		t.Fatalf("normalizeMetaCubeXSRSBranch failed on /refs/heads/meta: %q", got)
+	}
+
+	// 9. P0-2: TUN mode includes tun-in in dns.rules fakeip AND protocol:dns hijack-dns in route.rules
+	dnsRulesParity := parityDoc["dns"].(map[string]any)["rules"].([]any)
+	dnsRulesJSON, _ := json.Marshal(dnsRulesParity)
+	if !strings.Contains(string(dnsRulesJSON), `"tun-in"`) {
+		t.Fatalf("expected tun-in in dns.rules fakeip rule for TUN mode, got %s", string(dnsRulesJSON))
+	}
+	routeRulesJSON, _ := json.Marshal(parityDoc["route"].(map[string]any)["rules"])
+	if !strings.Contains(string(routeRulesJSON), `"hijack-dns"`) || !strings.Contains(string(routeRulesJSON), `"protocol":"dns"`) {
+		t.Fatalf("expected protocol:dns hijack-dns in route.rules for TUN mode, got %s", string(routeRulesJSON))
+	}
+
+	// 10. P1-4: local rule_set paths rendered as absolute paths regardless of cwd
+	_ = app.writeSingBoxRuleStore(SingBoxRuleStore{
+		RuleSets: []SingBoxRuleSetItem{
+			{Tag: "rel-local", Type: "local", Format: "source", Path: "rule_sets/bahamut.json"},
+			{Tag: "dirty-remote", Type: "remote", Format: "binary", URL: "https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo/geosite/ai-global.srs"},
+		},
+	})
+	renderedPaths := app.renderSingBoxJSON(SetupConfig{ProxyCore: "singbox", LinuxProxyMode: "tun"})
+	var pathsDoc map[string]any
+	_ = json.Unmarshal([]byte(renderedPaths), &pathsDoc)
+	for _, item := range pathsDoc["route"].(map[string]any)["rule_set"].([]any) {
+		m := item.(map[string]any)
+		if m["tag"] == "rel-local" && !filepath.IsAbs(fmtAny(m["path"])) {
+			t.Fatalf("expected absolute path for local rule_set, got %q", fmtAny(m["path"]))
+		}
+		if m["tag"] == "dirty-remote" && strings.Contains(fmtAny(m["url"]), "@meta/") {
+			t.Fatalf("expected dirty @meta .srs URL to be healed at render time, got %q", fmtAny(m["url"]))
+		}
+	}
+
+	// 11. P2-7: applyGitHubAcceleratorURL strips pre-existing accelerator prefix before prepending
+	stacked := app.applyGitHubAcceleratorURL("https://gh-proxy.com/https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/sing/geo/geosite/cn.srs")
+	if stacked != "https://ghproxy.example.com/https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/sing/geo/geosite/cn.srs" {
+		t.Fatalf("expected single clean accelerator prefix without stacking, got %q", stacked)
+	}
+	stackedNoScheme := app.applyGitHubAcceleratorURL("https://gh-proxy.com/raw.githubusercontent.com/MetaCubeX/meta-rules-dat/sing/geo/geosite/cn.srs")
+	if stackedNoScheme != "https://ghproxy.example.com/https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/sing/geo/geosite/cn.srs" {
+		t.Fatalf("expected stripped mirror host prefix without stacking, got %q", stackedNoScheme)
+	}
 }
