@@ -1,5 +1,19 @@
 # 更新日志
 
+## v0.2.2 - 2026-12-02
+
+### 中文
+
+- 将后端、CLI、WebUI 系统更新页及构建脚本的默认自更新与发布检查源切换为 `jianonline/msf`。
+- 精简 README（中英文）顶部徽章与赞助/推荐/Discord 入口，保留原作者与上游项目信息。
+- 为 Docker GHCR 发布流水线补充 `workflow_dispatch` 按 tag 触发支持。
+
+### English
+
+- Point backend, CLI, WebUI update settings, and packaging defaults to `jianonline/msf` for self-updates and release checks.
+- Trim README badges, sponsorship, recommendation, and Discord links while preserving original author and upstream attribution.
+- Add `workflow_dispatch` tag input support to the Docker GHCR workflow.
+
 ## v0.2.1 - 2026-12-02
 
 ### 中文
