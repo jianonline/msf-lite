@@ -1,6 +1,7 @@
 package server
 
 import (
+	"bufio"
 	"bytes"
 	"encoding/json"
 	"fmt"
@@ -55,6 +56,9 @@ func (a *App) singboxControllerBase() string {
 	}
 	if strings.HasPrefix(controller, "0.0.0.0:") {
 		controller = "127.0.0.1:" + strings.TrimPrefix(controller, "0.0.0.0:")
+	}
+	if strings.HasPrefix(controller, "[::]:") {
+		controller = "127.0.0.1:" + strings.TrimPrefix(controller, "[::]:")
 	}
 	if !strings.Contains(controller, "://") {
 		controller = "http://" + controller
@@ -146,4 +150,36 @@ func (a *App) singboxControllerMap(path string) (map[string]any, bool) {
 	default:
 		return map[string]any{"data": v}, true
 	}
+}
+
+// singboxControllerFirstLineMap reads a single JSON object line from a
+// streaming NDJSON Clash API endpoint (such as /traffic) and closes the
+// response immediately instead of blocking until timeout on io.ReadAll.
+func (a *App) singboxControllerFirstLineMap(path string, timeout time.Duration) (map[string]any, bool) {
+	client := &http.Client{Timeout: timeout}
+	req, err := http.NewRequest(http.MethodGet, a.singboxControllerURL(path), nil)
+	if err != nil {
+		return nil, false
+	}
+	if secret := a.singboxSecret(); secret != "" {
+		req.Header.Set("Authorization", "Bearer "+secret)
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, false
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode >= 300 {
+		return nil, false
+	}
+	reader := bufio.NewReader(io.LimitReader(resp.Body, 64<<10))
+	line, readErr := reader.ReadBytes('\n')
+	if readErr != nil && len(bytes.TrimSpace(line)) == 0 {
+		return nil, false
+	}
+	var out map[string]any
+	if err := json.Unmarshal(bytes.TrimSpace(line), &out); err != nil || out == nil {
+		return nil, false
+	}
+	return out, true
 }

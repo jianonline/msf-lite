@@ -50,6 +50,7 @@ export interface ConnectionRecord {
 }
 
 interface ConnectionDetailProps {
+  apiPrefix?: string;
   connection: ConnectionRecord;
   ended: boolean;
   activeConnections: ConnectionRecord[];
@@ -292,11 +293,13 @@ function RawTab({ connection, showToast }: { connection: ConnectionRecord; showT
 }
 
 function ProxyTab({
+  apiPrefix,
   connection,
   activeConnections,
   showToast,
   onRefreshConnections,
 }: {
+  apiPrefix: string;
   connection: ConnectionRecord;
   activeConnections: ConnectionRecord[];
   showToast: (message: string) => void;
@@ -313,7 +316,7 @@ function ProxyTab({
     setLoading(true);
     setError("");
     try {
-      const payload = await api<any>("/api/v1/mihomo/proxies");
+      const payload = await api<any>(`${apiPrefix}/proxies`);
       const nextGroups = normalizeProxyGroups(payload);
       setGroups(nextGroups);
       setActiveGroup((current) => current && nextGroups.some((group) => group.name === current) ? current : nextGroups[0]?.name || "");
@@ -324,7 +327,7 @@ function ProxyTab({
     } finally {
       setLoading(false);
     }
-  }, [showToast]);
+  }, [apiPrefix, showToast]);
 
   useEffect(() => {
     try {
@@ -359,14 +362,14 @@ function ProxyTab({
     if (!group.name || !node.name || switchBusy) return;
     setSwitchBusy(`${group.name}:${node.name}`);
     try {
-      await api(`/api/v1/mihomo/proxies/${encodeURIComponent(group.name)}`, {
+      await api(`${apiPrefix}/proxies/${encodeURIComponent(group.name)}`, {
         method: "PUT",
         body: JSON.stringify({ name: node.name }),
       });
       setGroups((items) => items.map((item) => item.name === group.name ? { ...item, current: node.name } : item));
       if (autoDisconnect) {
         const matching = activeConnections.filter((item) => item.chains.includes(group.name));
-        const results = await Promise.allSettled(matching.map((item) => api(`/api/v1/mihomo/connections/${encodeURIComponent(item.id)}`, { method: "DELETE" })));
+        const results = await Promise.allSettled(matching.map((item) => api(`${apiPrefix}/connections/${encodeURIComponent(item.id)}`, { method: "DELETE" })));
         if (results.some((result) => result.status === "rejected")) showToast("代理已切换，部分关联连接未能自动关闭");
         await onRefreshConnections();
       }
@@ -449,7 +452,7 @@ function ProxyTab({
   );
 }
 
-export function ConnectionDetail({ connection, ended, activeConnections, onCloseConnection, onRefreshConnections, onDismiss, showToast }: ConnectionDetailProps) {
+export function ConnectionDetail({ apiPrefix = "/api/v1/mihomo", connection, ended, activeConnections, onCloseConnection, onRefreshConnections, onDismiss, showToast }: ConnectionDetailProps) {
   const [tab, setTab] = useState<"overview" | "raw" | "proxy">("overview");
   const [closeBusy, setCloseBusy] = useState(false);
 
@@ -494,7 +497,7 @@ export function ConnectionDetail({ connection, ended, activeConnections, onClose
         <main className="scrollbar-thin min-h-0 flex-1 overflow-y-auto px-3 py-3 min-[769px]:px-4 min-[769px]:py-4">
           {tab === "overview" ? <Overview connection={connection} ended={ended} /> : null}
           {tab === "raw" ? <RawTab connection={connection} showToast={showToast} /> : null}
-          {tab === "proxy" ? <ProxyTab connection={connection} activeConnections={activeConnections} showToast={showToast} onRefreshConnections={onRefreshConnections} /> : null}
+          {tab === "proxy" ? <ProxyTab apiPrefix={apiPrefix} connection={connection} activeConnections={activeConnections} showToast={showToast} onRefreshConnections={onRefreshConnections} /> : null}
         </main>
       </GlassDialog>
     </ModalViewport>

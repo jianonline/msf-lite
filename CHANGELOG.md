@@ -1,5 +1,21 @@
 # 更新日志
 
+## v0.2.12 - 2026-12-02
+
+### 中文
+
+- 修复 Sing-Box 实时流量接口 `/api/v1/singbox/traffic` 因 Clash API `/traffic` 为长连接 NDJSON 流导致 `io.ReadAll` 超时并恒返回 `0` 的问题，改为读取首行后立即关闭连接。
+- 补齐 Sing-Box 代理组查询与切换接口（`GET /api/v1/singbox/proxies`、`PUT /api/v1/singbox/proxies/{name}`），修复连接详情抽屉 `ConnectionDetail` 硬编码 `/api/v1/mihomo/...` 导致 Sing-Box 页面下切节点与断连请求误打向 Mihomo 的问题。
+- 为只读 API Key 权限白名单补充 Sing-Box 连接、流量与代理查询路径（`/api/v1/singbox/connections|traffic|proxies` 及 `/sing-box/` 别名）。
+- 兼容 Sing-Box `external_controller` 为 IPv6 通配地址（如 `[::]:9090`）时的本地回环归一化，并为连接关闭与代理切换补充审计日志及 `items` 字段兼容。
+
+### English
+
+- Fix `/api/v1/singbox/traffic` hanging and always returning zero speeds because Sing-Box Clash API `/traffic` streams NDJSON continuously; now reads the first JSON line and closes the stream immediately.
+- Add `GET /api/v1/singbox/proxies` and `PUT /api/v1/singbox/proxies/{name}` endpoints and pass `apiPrefix` into `ConnectionDetail`, fixing proxy switching and single-connection close actions on the Sing-Box connections page that previously hardcoded `/api/v1/mihomo/...`.
+- Allow read-only API keys to access `/api/v1/singbox/connections`, `/traffic`, and `/proxies` (and their `/sing-box/` aliases).
+- Normalize IPv6 wildcard `external_controller` addresses (`[::]:9090` -> `127.0.0.1:9090`), include `items` in the Sing-Box connections payload, and add audit logging for Sing-Box connection close and proxy switch actions.
+
 ## v0.2.11 - 2026-12-02
 
 ### 中文

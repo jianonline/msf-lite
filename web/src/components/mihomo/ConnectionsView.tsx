@@ -659,7 +659,7 @@ export function ConnectionsView({ apiPrefix, storageKey, title = "连接管理" 
         </div>
       </div>
       <ToastStack toasts={toasts} />
-      {selected ? <ConnectionDetail connection={selected.snapshot} ended={selected.ended} activeConnections={connections} onCloseConnection={closeOne} onRefreshConnections={load} onDismiss={() => setSelected(null)} showToast={showToast} /> : null}
+      {selected ? <ConnectionDetail apiPrefix={apiPrefix} connection={selected.snapshot} ended={selected.ended} activeConnections={connections} onCloseConnection={closeOne} onRefreshConnections={load} onDismiss={() => setSelected(null)} showToast={showToast} /> : null}
     </AppShell>
   );
 }

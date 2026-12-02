@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestSingBoxServiceSpecAndComponentAssets(t *testing.T) {
@@ -680,5 +681,153 @@ rules:
 	}
 	if id, err := app.authenticateRequest(reqCustom); err != nil || id == nil || id.AuthType != "passwordless" {
 		t.Fatalf("expected passwordless authenticateRequest to succeed for custom CIDR, got id=%+v err=%v", id, err)
+	}
+}
+
+func TestSingBoxControllerTrafficProxiesAndAuth(t *testing.T) {
+	app := newTestApp(t)
+
+	// 1. Verify readScopeAllows includes Sing-Box connections, traffic, and proxies endpoints.
+	for _, p := range []string{
+		"/api/v1/singbox/connections",
+		"/api/v1/singbox/traffic",
+		"/api/v1/singbox/proxies",
+		"/api/v1/sing-box/connections",
+		"/api/v1/sing-box/traffic",
+		"/api/v1/sing-box/proxies",
+	} {
+		if !readScopeAllows(http.MethodGet, p) {
+			t.Fatalf("expected readScopeAllows(GET, %q) to be true", p)
+		}
+		if readScopeAllows(http.MethodDelete, p) {
+			t.Fatalf("expected readScopeAllows(DELETE, %q) to be false", p)
+		}
+	}
+
+	// 2. Verify IPv6 wildcard [::]:9090 normalization in singboxControllerBase.
+	cfgPath := filepath.Join(app.DataDir, filepath.FromSlash(singboxActiveConfigRelPath))
+	if err := os.MkdirAll(filepath.Dir(cfgPath), 0o755); err != nil {
+		t.Fatalf("mkdir singbox config dir: %v", err)
+	}
+	ipv6Cfg := `{"experimental":{"clash_api":{"external_controller":"[::]:9090","secret":"tok"}}}`
+	if err := os.WriteFile(cfgPath, []byte(ipv6Cfg), 0o644); err != nil {
+		t.Fatalf("write ipv6 singbox config: %v", err)
+	}
+	base := app.singboxControllerBase()
+	if base != "http://127.0.0.1:9090" {
+		t.Fatalf("singboxControllerBase() = %q, want http://127.0.0.1:9090", base)
+	}
+
+	// 3. Spin up a mock Sing-Box Clash API server with streaming NDJSON /traffic, /connections, and /proxies.
+	var switchedGroup, switchedTarget string
+	mock := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if got := r.Header.Get("Authorization"); got != "Bearer s3cr3t" {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/traffic":
+			w.Header().Set("Content-Type", "application/json")
+			flusher, _ := w.(http.Flusher)
+			_, _ = w.Write([]byte("{\"up\":1234,\"down\":5678}\n"))
+			if flusher != nil {
+				flusher.Flush()
+			}
+			// Simulate infinite NDJSON stream until client disconnects.
+			<-r.Context().Done()
+		case r.Method == http.MethodGet && r.URL.Path == "/connections":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"downloadTotal":100,"uploadTotal":50,"connections":[{"id":"c1","upload":10,"download":20,"chains":["Proxies","HK-01"],"rule":"MATCH","metadata":{"host":"example.com"}}]}`))
+		case r.Method == http.MethodGet && r.URL.Path == "/proxies":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"proxies":{"Proxies":{"name":"Proxies","type":"Selector","now":"HK-01","all":["HK-01","JP-01"]}}}`))
+		case r.Method == http.MethodPut && strings.HasPrefix(r.URL.Path, "/proxies/"):
+			switchedGroup = strings.TrimPrefix(r.URL.Path, "/proxies/")
+			var body struct {
+				Name string `json:"name"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			switchedTarget = body.Name
+			w.WriteHeader(http.StatusNoContent)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer mock.Close()
+
+	mockHost := strings.TrimPrefix(mock.URL, "http://")
+	mockCfg := `{"experimental":{"clash_api":{"external_controller":"` + mockHost + `","secret":"s3cr3t"}}}`
+	if err := os.WriteFile(cfgPath, []byte(mockCfg), 0o644); err != nil {
+		t.Fatalf("write mock singbox config: %v", err)
+	}
+
+	// 4. Test /api/v1/singbox/traffic returns promptly with up/down from first NDJSON line.
+	start := time.Now()
+	reqTraffic := httptest.NewRequest(http.MethodGet, "/api/v1/singbox/traffic", nil)
+	recTraffic := httptest.NewRecorder()
+	app.handleSingBoxTraffic(recTraffic, reqTraffic)
+	if elapsed := time.Since(start); elapsed > time.Second {
+		t.Fatalf("handleSingBoxTraffic took too long (%v); streaming /traffic likely hung", elapsed)
+	}
+	if recTraffic.Code != http.StatusOK {
+		t.Fatalf("handleSingBoxTraffic status = %d, body = %s", recTraffic.Code, recTraffic.Body.String())
+	}
+	var trafficResp struct {
+		Success bool           `json:"success"`
+		Data    map[string]any `json:"data"`
+	}
+	if err := json.Unmarshal(recTraffic.Body.Bytes(), &trafficResp); err != nil {
+		t.Fatalf("decode traffic response: %v", err)
+	}
+	if !trafficResp.Success || trafficResp.Data["up"] != float64(1234) || trafficResp.Data["down"] != float64(5678) {
+		t.Fatalf("unexpected traffic payload: %+v", trafficResp)
+	}
+
+	// 5. Test /api/v1/singbox/connections includes both connections and items.
+	reqConn := httptest.NewRequest(http.MethodGet, "/api/v1/singbox/connections", nil)
+	recConn := httptest.NewRecorder()
+	app.handleSingBoxConnections(recConn, reqConn)
+	if recConn.Code != http.StatusOK {
+		t.Fatalf("handleSingBoxConnections status = %d, body = %s", recConn.Code, recConn.Body.String())
+	}
+	var connResp struct {
+		Success bool           `json:"success"`
+		Data    map[string]any `json:"data"`
+	}
+	if err := json.Unmarshal(recConn.Body.Bytes(), &connResp); err != nil {
+		t.Fatalf("decode connections response: %v", err)
+	}
+	items, ok := connResp.Data["items"].([]any)
+	if !ok || len(items) != 1 {
+		t.Fatalf("expected items array of len 1 in connections payload, got %+v", connResp.Data["items"])
+	}
+
+	// 6. Test /api/v1/singbox/proxies and PUT /api/v1/singbox/proxies/{name}.
+	reqProxies := httptest.NewRequest(http.MethodGet, "/api/v1/singbox/proxies", nil)
+	recProxies := httptest.NewRecorder()
+	app.handleSingBoxProxies(recProxies, reqProxies)
+	if recProxies.Code != http.StatusOK {
+		t.Fatalf("handleSingBoxProxies status = %d, body = %s", recProxies.Code, recProxies.Body.String())
+	}
+	var proxiesResp struct {
+		Success bool           `json:"success"`
+		Data    map[string]any `json:"data"`
+	}
+	if err := json.Unmarshal(recProxies.Body.Bytes(), &proxiesResp); err != nil {
+		t.Fatalf("decode proxies response: %v", err)
+	}
+	if _, ok := proxiesResp.Data["proxies"].(map[string]any); !ok {
+		t.Fatalf("expected proxies map, got %+v", proxiesResp.Data)
+	}
+
+	reqSwitch := httptest.NewRequest(http.MethodPut, "/api/v1/singbox/proxies/Proxies", strings.NewReader(`{"name":"JP-01"}`))
+	reqSwitch.SetPathValue("name", "Proxies")
+	recSwitch := httptest.NewRecorder()
+	app.handleSingBoxProxySwitch(recSwitch, reqSwitch)
+	if recSwitch.Code != http.StatusOK {
+		t.Fatalf("handleSingBoxProxySwitch status = %d, body = %s", recSwitch.Code, recSwitch.Body.String())
+	}
+	if switchedGroup != "Proxies" || switchedTarget != "JP-01" {
+		t.Fatalf("expected switch Proxies -> JP-01, got %q -> %q", switchedGroup, switchedTarget)
 	}
 }

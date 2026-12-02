@@ -47,6 +47,8 @@ func (a *App) registerSingBoxRoutes(mux *http.ServeMux) {
 		mux.HandleFunc("DELETE "+prefix+"/connections", a.handleSingBoxConnectionsClose)
 		mux.HandleFunc("DELETE "+prefix+"/connections/{id}", a.handleSingBoxConnectionClose)
 		mux.HandleFunc("GET "+prefix+"/traffic", a.handleSingBoxTraffic)
+		mux.HandleFunc("GET "+prefix+"/proxies", a.handleSingBoxProxies)
+		mux.HandleFunc("PUT "+prefix+"/proxies/{name}", a.handleSingBoxProxySwitch)
 	}
 }
 
@@ -876,6 +878,7 @@ func (a *App) singboxConnectionsPayload(r *http.Request) map[string]any {
 	return map[string]any{
 		"available":     available,
 		"connections":   items,
+		"items":         items,
 		"total":         total,
 		"active_count":  len(connections),
 		"downloadTotal": numericMapValue(raw, "downloadTotal"),
@@ -896,23 +899,67 @@ func (a *App) handleSingBoxConnectionsClose(w http.ResponseWriter, r *http.Reque
 		writeJSON(w, http.StatusOK, map[string]any{"success": false, "error": errString(err, "sing-box controller unavailable"), "data": map[string]any{"closed": false}})
 		return
 	}
+	if user := currentUser(r); user != nil {
+		a.audit(user, "singbox.connections.close_all", "singbox", "connections", true, "")
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"success": true})
 }
 
 func (a *App) handleSingBoxConnectionClose(w http.ResponseWriter, r *http.Request) {
-	path := "/connections/" + url.PathEscape(r.PathValue("id"))
+	id := r.PathValue("id")
+	path := "/connections/" + url.PathEscape(id)
 	if _, ok, err := a.singboxControllerJSON(http.MethodDelete, path, nil); !ok {
 		writeJSON(w, http.StatusOK, map[string]any{"success": false, "error": errString(err, "sing-box controller unavailable"), "data": map[string]any{"closed": false}})
 		return
+	}
+	if user := currentUser(r); user != nil {
+		a.audit(user, "singbox.connection.close", "singbox", id, true, "")
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"success": true, "data": map[string]any{"closed": true}})
 }
 
 func (a *App) handleSingBoxTraffic(w http.ResponseWriter, r *http.Request) {
-	raw, ok := a.singboxControllerMap("/traffic")
+	raw, ok := a.singboxControllerFirstLineMap("/traffic", 2*time.Second)
 	if !ok {
-		writeJSON(w, http.StatusOK, map[string]any{"success": true, "data": map[string]any{"up": 0, "down": 0}})
+		writeJSON(w, http.StatusOK, map[string]any{"success": true, "data": map[string]any{"up": 0, "down": 0, "upload": 0, "download": 0}})
+		return
+	}
+	up := numericMapValue(raw, "up")
+	down := numericMapValue(raw, "down")
+	writeJSON(w, http.StatusOK, map[string]any{"success": true, "data": map[string]any{
+		"up":       up,
+		"down":     down,
+		"upload":   up,
+		"download": down,
+	}})
+}
+
+func (a *App) handleSingBoxProxies(w http.ResponseWriter, r *http.Request) {
+	raw, ok := a.singboxControllerMap("/proxies")
+	if !ok {
+		writeJSON(w, http.StatusOK, map[string]any{"success": true, "data": map[string]any{"proxies": map[string]any{}}})
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"success": true, "data": raw})
+}
+
+func (a *App) handleSingBoxProxySwitch(w http.ResponseWriter, r *http.Request) {
+	group := strings.TrimSpace(r.PathValue("name"))
+	var req struct {
+		Name string `json:"name"`
+	}
+	if err := decodeJSON(r, &req); err != nil || strings.TrimSpace(req.Name) == "" {
+		writeError(w, http.StatusBadRequest, "bad_request", "proxy name is required")
+		return
+	}
+	body, _ := json.Marshal(map[string]string{"name": strings.TrimSpace(req.Name)})
+	path := "/proxies/" + url.PathEscape(group)
+	if _, ok, err := a.singboxControllerJSON(http.MethodPut, path, body); !ok {
+		writeJSON(w, http.StatusOK, map[string]any{"success": false, "error": errString(err, "sing-box controller unavailable")})
+		return
+	}
+	if user := currentUser(r); user != nil {
+		a.audit(user, "singbox.proxy.switch", "singbox", group+" -> "+req.Name, true, "")
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"success": true, "data": map[string]any{"group": group, "name": req.Name}})
 }
