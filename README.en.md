@@ -1,8 +1,8 @@
 <p align="center">
-  <img src="logo_motion_mizar/exports/motion/msf-mizar-orbit-weave-transparent.webp" alt="MSF Mizar Logo" width="180">
+  <img src="logo_motion_mizar/exports/motion/msf-mizar-orbit-weave-transparent.webp" alt="MSF Lite Mizar Logo" width="180">
 </p>
 
-<h1 align="center">MSF</h1>
+<h1 align="center">MSF Lite</h1>
 
 <p align="center">
   <strong>A self-hosted, auditable management platform for MosDNS + Mihomo / Sing-Box</strong><br>
@@ -31,9 +31,9 @@
 </p>
 
 > [!IMPORTANT]
-> MSF does not provide proxy nodes, subscriptions, accounts, access credentials, network lines, or managed proxy services. It does not provide instructions intended to evade network regulation, content filtering, or access controls. Use it only on networks that you own or are fully authorized to administer, and read the [Disclaimer](DISCLAIMER.md) before deployment.
+> MSF Lite does not provide proxy nodes, subscriptions, accounts, access credentials, network lines, or managed proxy services. It does not provide instructions intended to evade network regulation, content filtering, or access controls. Use it only on networks that you own or are fully authorized to administer, and read the [Disclaimer](DISCLAIMER.md) before deployment.
 
-## Why MSF
+## Why MSF Lite
 
 | Capability | What it provides |
 |---|---|
@@ -99,7 +99,7 @@ Only the selected administrator is changed, and that account's existing login se
 ## Architecture
 
 <p align="center">
-  <img src="docs/png/framework-architecture.en.svg" alt="MSF network and component architecture" width="920">
+  <img src="docs/png/framework-architecture.en.svg" alt="MSF Lite network and component architecture" width="920">
 </p>
 
 The default chain combines MosDNS `:53`, Mihomo DNS `:6666`, Fake-IP, and either TProxy / Redirect or TUN. The exact mode depends on the platform and setup choices.
@@ -131,24 +131,24 @@ The default chain combines MosDNS `:53`, Mihomo DNS `:6666`, Fake-IP, and either
 
 Studying publicly accessible source code to understand its functions, processing flow, and operating methods, and then independently redesigning and implementing those functions in another programming language, is not unlawful by itself and does not automatically constitute copyright infringement. Software copyright protects concrete program expression. It does not grant a monopoly over ideas, functions, processing methods, operating methods, compatibility interfaces, or configuration structures constrained by common upstream projects.
 
-During early development, MSF consulted the MosDNS + Mihomo workflow shown by the publicly accessible implementation of [`baozaodetudou/mssb`](https://github.com/baozaodetudou/mssb), then used Go to reimplement, redesign, optimize, and extend the management backend and control plane. mssb primarily organizes installation and runtime behavior through Shell/Python scripts and configuration files. MSF uses an independent Go service architecture, database model, HTTP API, configuration transactions, state recovery, component management, and cross-platform runtime logic.
+During early development, MSF Lite consulted the MosDNS + Mihomo workflow shown by the publicly accessible implementation of [`baozaodetudou/mssb`](https://github.com/baozaodetudou/mssb), then used Go to reimplement, redesign, optimize, and extend the management backend and control plane. mssb primarily organizes installation and runtime behavior through Shell/Python scripts and configuration files. MSF Lite uses an independent Go service architecture, database model, HTTP API, configuration transactions, state recovery, component management, and cross-platform runtime logic.
 
-The current file-by-file audit found no mssb Shell/Python program source included or distributed by MSF, and no line-by-line translation or direct copying of that program code. Shared MosDNS/Mihomo fields, plugin types, ports, rule formats, and required processing steps primarily arise from common upstreams, standard interfaces, functional constraints, and configuration structures with limited practical expression. The real upstream sources and licenses for relevant templates and rule data are recorded individually.
+The current file-by-file audit found no mssb Shell/Python program source included or distributed by MSF Lite, and no line-by-line translation or direct copying of that program code. Shared MosDNS/Mihomo fields, plugin types, ports, rule formats, and required processing steps primarily arise from common upstreams, standard interfaces, functional constraints, and configuration structures with limited practical expression. The real upstream sources and licenses for relevant templates and rule data are recorded individually.
 
 On the current audited code, this cross-language reimplementation of publicly visible functional behavior does not infringe mssb software copyright and is not unlawful merely because that public implementation was consulted. This assessment is limited to the code, configuration, and assets actually audited in the current repository.
 
-MSF-authored code is distributed under GNU GPL v3.0. Third-party code, data, and assets remain subject to their respective upstream licenses and are not relicensed merely because they are included, invoked, or distributed with MSF.
+MSF Lite-authored code is distributed under GNU GPL v3.0. Third-party code, data, and assets remain subject to their respective upstream licenses and are not relicensed merely because they are included, invoked, or distributed with MSF Lite.
 
 </details>
 
 ## Sources And Acknowledgements
 
-MSF thanks the following projects and maintainers for publishing implementations, interfaces, data, or assets. File-level mappings and full license notices are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+MSF Lite thanks the following projects and maintainers for publishing implementations, interfaces, data, or assets. File-level mappings and full license notices are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
-| Project | Contribution to MSF | License or status |
+| Project | Contribution to MSF Lite | License or status |
 |---|---|---|
 | [scoltzero/msf](https://github.com/scoltzero/msf) | Original MSF author and upstream repository | GPL-3.0 |
-| [baozaodetudou/mssb](https://github.com/baozaodetudou/mssb) | Early public functional reference for the combined MosDNS + Mihomo workflow; MSF redesigned and implemented the management backend and control plane in Go. | Publicly accessible reference, not the license source for MSF code |
+| [baozaodetudou/mssb](https://github.com/baozaodetudou/mssb) | Early public functional reference for the combined MosDNS + Mihomo workflow; MSF Lite redesigned and implemented the management backend and control plane in Go. | Publicly accessible reference, not the license source for MSF Lite code |
 | [yyysuo/mosdns](https://github.com/yyysuo/mosdns) | MosDNS core, extension plugin types, and interfaces | GPL-3.0 |
 | [yyysuo/firetv](https://github.com/yyysuo/firetv) | Some MosDNS configuration and rule material | GPL-3.0 |
 | [MetaCubeX/mihomo](https://github.com/MetaCubeX/mihomo) | Mihomo core, Controller API, and configuration format | MIT |
@@ -163,14 +163,14 @@ MSF thanks the following projects and maintainers for publishing implementations
 | [Timeink88](https://github.com/Timeink88) | Primary implementation of PR #13: appearance, DNS and networking improvements, GitHub downloads, and runtime operations | Code contributor |
 | [sh06y](https://github.com/sh06y) | [PR #20](https://github.com/scoltzero/msf/pull/20): log search crash fixes, faster log reads and live updates, plus MosDNS learning validation and rule priority improvements | Code contributor |
 
-These acknowledgements describe provenance and contributions only. They do not imply affiliation, authorization, partnership, or official endorsement. See [BRAND_POLICY.md](BRAND_POLICY.md) for use of the MSF name and Mizar identity.
+These acknowledgements describe provenance and contributions only. They do not imply affiliation, authorization, partnership, or official endorsement. See [BRAND_POLICY.md](BRAND_POLICY.md) for use of the MSF Lite name and Mizar identity.
 
-## Support MSF
+## Support MSF Lite
 
-If MSF is useful to you, support the project with a Star, issue reports, documentation improvements, or testing.
+If MSF Lite is useful to you, support the project with a Star, issue reports, documentation improvements, or testing.
 
 <p align="center">
-  <a href="https://github.com/jianonline/msf-lite/stargazers"><img src="https://img.shields.io/badge/Support-Give%20a%20Star-181717?style=for-the-badge&logo=github&logoColor=white" alt="Give MSF a Star"></a>
+  <a href="https://github.com/jianonline/msf-lite/stargazers"><img src="https://img.shields.io/badge/Support-Give%20a%20Star-181717?style=for-the-badge&logo=github&logoColor=white" alt="Give MSF Lite a Star"></a>
 </p>
 
 ## Development
@@ -183,9 +183,9 @@ See [RELEASING.md](RELEASING.md) for release engineering and [packaging/unraid/R
 
 ## License
 
-- MSF-authored code: [GNU GPL v3.0](LICENSE)
+- MSF Lite-authored code: [GNU GPL v3.0](LICENSE)
 - Third-party code, data, and assets: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)
-- MSF name and Mizar identity: [BRAND_POLICY.md](BRAND_POLICY.md)
+- MSF Lite name and Mizar identity: [BRAND_POLICY.md](BRAND_POLICY.md)
 
 <p align="center">
   <a href="https://linux.do/"><img src="https://ld.xh.do/ld-badge.svg" alt="Approved by linux.do"></a>

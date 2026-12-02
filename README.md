@@ -1,8 +1,8 @@
 <p align="center">
-  <img src="logo_motion_mizar/exports/motion/msf-mizar-orbit-weave-transparent.webp" alt="MSF Mizar Logo" width="180">
+  <img src="logo_motion_mizar/exports/motion/msf-mizar-orbit-weave-transparent.webp" alt="MSF Lite Mizar Logo" width="180">
 </p>
 
-<h1 align="center">MSF</h1>
+<h1 align="center">MSF Lite</h1>
 
 <p align="center">
   <strong>自托管、可审计的 MosDNS + Mihomo / Sing-Box 管理平台</strong><br>
@@ -31,9 +31,9 @@
 </p>
 
 > [!IMPORTANT]
-> MSF 不提供代理节点、订阅、账号、访问凭据或托管代理服务，也不提供规避网络监管、内容过滤或访问控制的教程。请仅在你拥有或已获充分管理授权的网络中使用，并在部署前阅读[免责声明](DISCLAIMER.md)。
+> MSF Lite 不提供代理节点、订阅、账号、访问凭据或托管代理服务，也不提供规避网络监管、内容过滤或访问控制的教程。请仅在你拥有或已获充分管理授权的网络中使用，并在部署前阅读[免责声明](DISCLAIMER.md)。
 
-## 为什么选择 MSF
+## 为什么选择 MSF Lite
 
 | 能力 | 说明 |
 |---|---|
@@ -99,7 +99,7 @@ sudo msf reset-password --user admin
 ## 架构
 
 <p align="center">
-  <img src="docs/png/framework-architecture.svg" alt="MSF 网络与组件架构图" width="920">
+  <img src="docs/png/framework-architecture.svg" alt="MSF Lite 网络与组件架构图" width="920">
 </p>
 
 默认链路组合 MosDNS `:53`、Mihomo DNS `:6666`、Fake-IP、TProxy / Redirect 或 TUN。具体模式取决于平台和初始化设置。
@@ -131,24 +131,24 @@ sudo msf reset-password --user admin
 
 参考公开可访问的软件源码，学习其功能、处理流程和操作方法，并使用不同编程语言进行独立设计和重新实现，本身不违法，也不当然构成著作权侵权。软件著作权保护具体的程序代码表达，不垄断软件的思想、功能、处理过程、操作方法、兼容接口和由共同上游限定的配置结构。
 
-MSF 在早期开发过程中参考了 [`baozaodetudou/mssb`](https://github.com/baozaodetudou/mssb) 公开代码所呈现的 MosDNS + Mihomo 功能流程，并使用 Go 对管理后端和控制平面进行了跨语言重构、重新设计、优化和扩展。mssb 主要采用 Shell/Python 脚本和配置文件组织安装及运行流程；MSF 当前实现采用独立的 Go 服务架构、数据库模型、HTTP API、配置事务、状态恢复、组件管理和跨平台运行逻辑。
+MSF Lite 在早期开发过程中参考了 [`baozaodetudou/mssb`](https://github.com/baozaodetudou/mssb) 公开代码所呈现的 MosDNS + Mihomo 功能流程，并使用 Go 对管理后端和控制平面进行了跨语言重构、重新设计、优化和扩展。mssb 主要采用 Shell/Python 脚本和配置文件组织安装及运行流程；MSF Lite 当前实现采用独立的 Go 服务架构、数据库模型、HTTP API、配置事务、状态恢复、组件管理和跨平台运行逻辑。
 
-根据当前仓库的逐文件审计，MSF 不包含或分发 mssb 原有的 Shell/Python 程序源码，也未发现对其程序代码进行逐行翻译或直接复制的情况。双方相同的 MosDNS/Mihomo 字段、插件类型、端口、规则格式和必要处理步骤，主要来自共同上游、标准接口、功能约束及表达方式有限的配置结构。相关配置和规则的真实上游来源及许可证已经逐项记录。
+根据当前仓库的逐文件审计，MSF Lite 不包含或分发 mssb 原有的 Shell/Python 程序源码，也未发现对其程序代码进行逐行翻译或直接复制的情况。双方相同的 MosDNS/Mihomo 字段、插件类型、端口、规则格式和必要处理步骤，主要来自共同上游、标准接口、功能约束及表达方式有限的配置结构。相关配置和规则的真实上游来源及许可证已经逐项记录。
 
-因此，就当前 MSF 代码和上述跨语言重构行为而言，参考 mssb 的公开功能实现并不构成对其软件著作权的侵犯，也不因该参考和重构行为本身而违法。该判断仅针对当前已经审计的代码、配置和素材，不扩展到任何未经记录的第三方内容。
+因此，就当前 MSF Lite 代码和上述跨语言重构行为而言，参考 mssb 的公开功能实现并不构成对其软件著作权的侵犯，也不因该参考和重构行为本身而违法。该判断仅针对当前已经审计的代码、配置和素材，不扩展到任何未经记录的第三方内容。
 
-MSF 自有代码按照 GNU GPL v3.0 发布。第三方代码、数据和素材继续适用各自的上游许可证，不因收录、调用或随 MSF 分发而被重新许可。
+MSF Lite 自有代码按照 GNU GPL v3.0 发布。第三方代码、数据和素材继续适用各自的上游许可证，不因收录、调用或随 MSF Lite 分发而被重新许可。
 
 </details>
 
 ## 来源与鸣谢
 
-MSF 感谢以下项目和维护者公开其实现、接口、数据或素材。详细文件映射与许可文本见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+MSF Lite 感谢以下项目和维护者公开其实现、接口、数据或素材。详细文件映射与许可文本见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
 
-| 项目 | 对 MSF 的贡献 | 许可或状态 |
+| 项目 | 对 MSF Lite 的贡献 | 许可或状态 |
 |---|---|---|
 | [scoltzero/msf](https://github.com/scoltzero/msf) | MSF 原作者与上游项目仓库 | GPL-3.0 |
-| [baozaodetudou/mssb](https://github.com/baozaodetudou/mssb) | MosDNS + Mihomo 组合流程的早期公开功能参考；MSF 使用 Go 重新设计并实现管理后端和控制平面。 | 公开可访问参考，不作为 MSF 代码许可来源 |
+| [baozaodetudou/mssb](https://github.com/baozaodetudou/mssb) | MosDNS + Mihomo 组合流程的早期公开功能参考；MSF Lite 使用 Go 重新设计并实现管理后端和控制平面。 | 公开可访问参考，不作为 MSF Lite 代码许可来源 |
 | [yyysuo/mosdns](https://github.com/yyysuo/mosdns) | MosDNS 核心、扩展插件类型和接口 | GPL-3.0 |
 | [yyysuo/firetv](https://github.com/yyysuo/firetv) | 部分 MosDNS 配置和规则材料 | GPL-3.0 |
 | [MetaCubeX/mihomo](https://github.com/MetaCubeX/mihomo) | Mihomo 核心、Controller API 和配置格式 | MIT |
@@ -164,14 +164,14 @@ MSF 感谢以下项目和维护者公开其实现、接口、数据或素材。�
 | [sh06y](https://github.com/sh06y) | [PR #20](https://github.com/scoltzero/msf/pull/20) 的日志搜索白屏修复、日志读取与实时更新优化，以及 MosDNS 分流学习校验和规则优先级改进 | 代码贡献者 |
 | [ipverse/country-ip-blocks](https://github.com/ipverse/country-ip-blocks) | 国内 UDP 直连使用的可复现 CN IPv4/IPv6 委派数据 | CC0-1.0 |
 
-上述鸣谢仅说明来源和贡献，不表示 MSF 与相关项目存在隶属、授权、合作或官方背书关系。MSF 名称与 Mizar 标识的使用边界见 [BRAND_POLICY.md](BRAND_POLICY.md)。
+上述鸣谢仅说明来源和贡献，不表示 MSF Lite 与相关项目存在隶属、授权、合作或官方背书关系。MSF Lite 名称与 Mizar 标识的使用边界见 [BRAND_POLICY.md](BRAND_POLICY.md)。
 
-## 支持 MSF
+## 支持 MSF Lite
 
-如果 MSF 对你有帮助，可以通过 Star、提交 Issue、改进文档或参与测试来支持项目。
+如果 MSF Lite 对你有帮助，可以通过 Star、提交 Issue、改进文档或参与测试来支持项目。
 
 <p align="center">
-  <a href="https://github.com/jianonline/msf-lite/stargazers"><img src="https://img.shields.io/badge/Support-Give%20a%20Star-181717?style=for-the-badge&logo=github&logoColor=white" alt="为 MSF 点 Star"></a>
+  <a href="https://github.com/jianonline/msf-lite/stargazers"><img src="https://img.shields.io/badge/Support-Give%20a%20Star-181717?style=for-the-badge&logo=github&logoColor=white" alt="为 MSF Lite 点 Star"></a>
 </p>
 
 ## 开发
@@ -184,9 +184,9 @@ go run ./cmd/msf serve -c ./data -p 7777
 
 ## 许可
 
-- MSF 自有代码：[GNU GPL v3.0](LICENSE)
+- MSF Lite 自有代码：[GNU GPL v3.0](LICENSE)
 - 第三方代码、数据与素材：[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)
-- MSF 名称与 Mizar 品牌：[BRAND_POLICY.md](BRAND_POLICY.md)
+- MSF Lite 名称与 Mizar 品牌：[BRAND_POLICY.md](BRAND_POLICY.md)
 
 <p align="center">
   <a href="https://linux.do/"><img src="https://ld.xh.do/ld-badge.svg" alt="认可 linux.do"></a>
