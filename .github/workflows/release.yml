@@ -155,77 +155,10 @@ jobs:
             dist/unraid/msf.plg
             dist/unraid/msf.plg.sha256
 
-  macos-assets:
-    needs: source
-    runs-on: macos-15
-    steps:
-      - name: Checkout exact tag
-        uses: actions/checkout@v4
-        with:
-          ref: ${{ needs.source.outputs.tag }}
-          fetch-depth: 0
-
-      - name: Set up Go
-        uses: actions/setup-go@v5
-        with:
-          go-version-file: go.mod
-          cache: true
-
-      - name: Set up Node
-        uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: npm
-          cache-dependency-path: web/package-lock.json
-
-      - name: Install XcodeGen
-        run: brew install xcodegen
-
-      - name: Test macOS source
-        run: |
-          go test ./...
-          npm --prefix web ci
-          npm --prefix web run check
-          make macos-app-test XCODE_DEVELOPER_DIR="$(xcode-select -p)"
-
-      - name: Reclaim macOS packaging space
-        shell: bash
-        run: |
-          set -euo pipefail
-          df -h .
-          rm -rf \
-            macos/MSFMenuBar/.build \
-            macos/MSFMenuBar/DerivedData \
-            web/node_modules
-          df -h .
-
-      - name: Build and package unsigned macOS beta assets
-        run: |
-          echo "::warning::The macOS Beta is intentionally unsigned and uses the legacy administrator installer."
-          make macos-release-assets \
-            VERSION=${{ needs.source.outputs.version }} \
-            RELEASE_TAG=${{ needs.source.outputs.tag }} \
-            BUILD_TIME=${{ needs.source.outputs.build_time }} \
-            MACOS_BUILD_NUMBER=${GITHUB_RUN_NUMBER} \
-            XCODE_DEVELOPER_DIR="$(xcode-select -p)"
-
-      - name: Upload unsigned macOS beta assets
-        uses: actions/upload-artifact@v4
-        with:
-          name: release-macos-assets
-          if-no-files-found: error
-          retention-days: 7
-          path: |
-            dist/macos/MSF-${{ needs.source.outputs.version }}-macos-universal-unsigned.dmg
-            dist/macos/MSF-${{ needs.source.outputs.version }}-macos-universal-unsigned.dmg.sha256
-            dist/macos/MSF-${{ needs.source.outputs.version }}-macos-universal-unsigned.zip
-            dist/macos/MSF-${{ needs.source.outputs.version }}-macos-universal-unsigned.zip.sha256
-
   publish:
     needs:
       - source
       - linux-assets
-      - macos-assets
     runs-on: ubuntu-latest
     steps:
       - name: Checkout exact tag
@@ -239,12 +172,6 @@ jobs:
         with:
           name: release-linux-assets
           path: dist
-
-      - name: Download macOS assets
-        uses: actions/download-artifact@v4
-        with:
-          name: release-macos-assets
-          path: dist/macos
 
       - name: Publish immutable GitHub Release
         env:
@@ -269,10 +196,6 @@ jobs:
             "dist/unraid/msf-${version}-x86_64-1.txz.sha256"
             "dist/unraid/msf.plg"
             "dist/unraid/msf.plg.sha256"
-            "dist/macos/MSF-${version}-macos-universal-unsigned.dmg"
-            "dist/macos/MSF-${version}-macos-universal-unsigned.dmg.sha256"
-            "dist/macos/MSF-${version}-macos-universal-unsigned.zip"
-            "dist/macos/MSF-${version}-macos-universal-unsigned.zip.sha256"
           )
           for asset in "${assets[@]}"; do
             test -f "$asset" || { echo "Missing release asset: $asset" >&2; exit 1; }
@@ -282,12 +205,6 @@ jobs:
             dist/msf-linux-arm64.tar.gz.sha256 \
             "dist/unraid/msf-${version}-x86_64-1.txz.sha256" \
             dist/unraid/msf.plg.sha256
-          (
-            cd dist/macos
-            sha256sum -c \
-              "MSF-${version}-macos-universal-unsigned.dmg.sha256" \
-              "MSF-${version}-macos-universal-unsigned.zip.sha256"
-          )
           gh release create "${{ needs.source.outputs.tag }}" \
             --verify-tag \
             --title "${{ needs.source.outputs.tag }}" \

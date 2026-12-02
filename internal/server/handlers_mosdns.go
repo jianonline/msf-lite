@@ -1973,6 +1973,8 @@ func switchItems(values map[string]bool, keys []string, boolField string) []map[
 
 func fmtAny(v any) string {
 	switch x := v.(type) {
+	case nil:
+		return ""
 	case string:
 		return x
 	case float64:

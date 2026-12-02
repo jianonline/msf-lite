@@ -658,9 +658,10 @@ func (a *App) renderSingBoxJSON(cfg SetupConfig) string {
 
 	finalOutbound := firstNonEmpty(strings.TrimSpace(ruleStore.Final), "Final")
 	route := map[string]any{
-		"auto_detect_interface": true,
-		"rules":                 routeRules,
-		"final":                 finalOutbound,
+		"auto_detect_interface":   true,
+		"default_domain_resolver": "mosdns-local",
+		"rules":                   routeRules,
+		"final":                   finalOutbound,
 	}
 	if len(routeRuleSets) > 0 {
 		route["rule_set"] = routeRuleSets
@@ -669,14 +670,16 @@ func (a *App) renderSingBoxJSON(cfg SetupConfig) string {
 		route["default_mark"] = 1
 	}
 
-	// DNS config aligned with MosDNS (:53 -> :6666 FakeIP handoff, :8888 direct resolver)
-	fakeIPCfg := map[string]any{
-		"enabled":     true,
+	// Sing-Box 1.12+/1.14+ typed DNS servers aligned with MosDNS
+	// (:53 -> :6666 FakeIP handoff, :8888 direct resolver, :3333 non-CN resolver)
+	fakeIPServer := map[string]any{
+		"type":        "fakeip",
+		"tag":         "fakeip",
 		"inet4_range": fakeIPv4RouteCIDR(cfg.FakeIPRangeV4),
 	}
 	fakeIPQueryTypes := []string{"A"}
 	if cfg.EnableIPv6 {
-		fakeIPCfg["inet6_range"] = fakeIPv6RouteCIDR(cfg.FakeIPRangeV6)
+		fakeIPServer["inet6_range"] = fakeIPv6RouteCIDR(cfg.FakeIPRangeV6)
 		fakeIPQueryTypes = []string{"A", "AAAA"}
 	}
 
@@ -699,32 +702,26 @@ func (a *App) renderSingBoxJSON(cfg SetupConfig) string {
 		"dns": map[string]any{
 			"servers": []map[string]any{
 				{
-					"tag":     "mosdns-local",
-					"address": "udp://127.0.0.1:8888",
-					"detour":  "direct",
+					"type":        "udp",
+					"tag":         "mosdns-local",
+					"server":      "127.0.0.1",
+					"server_port": 8888,
 				},
 				{
-					"tag":     "mosdns-nocn",
-					"address": "udp://127.0.0.1:3333",
-					"detour":  "direct",
+					"type":        "udp",
+					"tag":         "mosdns-nocn",
+					"server":      "127.0.0.1",
+					"server_port": 3333,
 				},
-				{
-					"tag":     "fakeip",
-					"address": "fakeip",
-				},
+				fakeIPServer,
 			},
 			"rules": []map[string]any{
-				{
-					"outbound": "any",
-					"server":   "mosdns-local",
-				},
 				{
 					"inbound":    []string{"dns-in"},
 					"query_type": fakeIPQueryTypes,
 					"server":     "fakeip",
 				},
 			},
-			"fakeip":            fakeIPCfg,
 			"independent_cache": true,
 			"final":             "mosdns-local",
 		},

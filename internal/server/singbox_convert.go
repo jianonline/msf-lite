@@ -5,10 +5,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"gopkg.in/yaml.v3"
 )
@@ -305,19 +307,29 @@ func mihomoProxyToSingBoxOutbound(proxy map[string]any) (map[string]any, bool) {
 }
 
 func stringSliceAny(v any) []string {
+	if v == nil {
+		return nil
+	}
 	switch arr := v.(type) {
 	case []string:
-		return uniqueStrings(arr)
+		out := make([]string, 0, len(arr))
+		for _, s := range arr {
+			s = strings.TrimSpace(s)
+			if s != "" && s != "<nil>" {
+				out = append(out, s)
+			}
+		}
+		return uniqueStrings(out)
 	case []any:
 		out := make([]string, 0, len(arr))
 		for _, item := range arr {
-			if s := strings.TrimSpace(fmtAny(item)); s != "" {
+			if s := strings.TrimSpace(fmtAny(item)); s != "" && s != "<nil>" {
 				out = append(out, s)
 			}
 		}
 		return uniqueStrings(out)
 	default:
-		if s := strings.TrimSpace(fmtAny(v)); s != "" {
+		if s := strings.TrimSpace(fmtAny(v)); s != "" && s != "<nil>" {
 			return []string{s}
 		}
 		return nil
@@ -514,8 +526,13 @@ func (a *App) convertMihomoRuleProviderToSingBox(tag string, provider map[string
 		}, true, ""
 	}
 
-	// 3. Try local Mihomo rule file (.yaml / .txt) and convert to Sing-Box source JSON
-	if rawPath != "" {
+	// 3. Try local Mihomo text rule file (.yaml / .txt / .list) and convert to Sing-Box source JSON.
+	// Never read binary .mrs (zstd) files as text.
+	providerFormat := strings.ToLower(strings.TrimSpace(fmtAny(provider["format"])))
+	isBinaryMRS := providerFormat == "mrs" ||
+		strings.HasSuffix(strings.ToLower(rawPath), ".mrs") ||
+		strings.HasSuffix(strings.ToLower(rawURL), ".mrs")
+	if rawPath != "" && !isBinaryMRS {
 		candidates := []string{rawPath}
 		if !filepath.IsAbs(rawPath) {
 			candidates = append(candidates,
@@ -544,7 +561,7 @@ func (a *App) convertMihomoRuleProviderToSingBox(tag string, provider map[string
 		}
 	}
 
-	reason := fmt.Sprintf("规则集 provider %q 无法转换（url=%q, path=%q）：仅支持 .srs、MetaCubeX .mrs 或可读的本地 .yaml/.txt 缓存，已跳过", origTag, rawURL, rawPath)
+	reason := fmt.Sprintf("规则集 provider %q 无法转换（url=%q, path=%q）：仅支持 .srs、MetaCubeX .mrs 或可读的本地文本 .yaml/.txt/.list 缓存，已跳过", origTag, rawURL, rawPath)
 	return SingBoxRuleSetItem{}, false, reason
 }
 
@@ -566,10 +583,44 @@ func mapMihomoMRSURLToSingBoxSRS(rawURL string) (string, bool) {
 	return "", false
 }
 
+func isBinaryRulePayload(content string) bool {
+	if len(content) >= 4 && content[0] == 0x28 && content[1] == 0xB5 && content[2] == 0x2F && content[3] == 0xFD {
+		return true // zstd magic (.mrs)
+	}
+	if strings.IndexByte(content, 0) >= 0 {
+		return true
+	}
+	if !utf8.ValidString(content) {
+		return true
+	}
+	return false
+}
+
+func normalizeValidCIDR(raw string) (string, bool) {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return "", false
+	}
+	if p, err := netip.ParsePrefix(s); err == nil {
+		return p.String(), true
+	}
+	if addr, err := netip.ParseAddr(s); err == nil {
+		bits := 32
+		if addr.Is6() {
+			bits = 128
+		}
+		return netip.PrefixFrom(addr, bits).String(), true
+	}
+	return "", false
+}
+
 // convertMihomoRuleFileToSingBoxSourceJSON converts a Clash/Mihomo YAML
 // (payload: [...]) or line-based text rule provider into Sing-Box headless
 // rule-set source JSON (version 2).
 func convertMihomoRuleFileToSingBoxSourceJSON(content, behavior string) ([]byte, bool) {
+	if isBinaryRulePayload(content) {
+		return nil, false
+	}
 	var entries []string
 	var doc struct {
 		Payload []string `yaml:"payload"`
@@ -610,28 +661,42 @@ func convertMihomoRuleFileToSingBoxSourceJSON(content, behavior string) ([]byte,
 				val := strings.TrimSpace(parts[1])
 				switch kind {
 				case "DOMAIN":
-					domains = append(domains, val)
+					if val != "" {
+						domains = append(domains, val)
+					}
 				case "DOMAIN-SUFFIX":
-					suffixes = append(suffixes, strings.TrimPrefix(val, "."))
+					if v := strings.TrimPrefix(val, "."); v != "" {
+						suffixes = append(suffixes, v)
+					}
 				case "DOMAIN-KEYWORD":
-					keywords = append(keywords, val)
+					if val != "" {
+						keywords = append(keywords, val)
+					}
 				case "IP-CIDR", "IP-CIDR6":
-					cidrs = append(cidrs, val)
+					if c, ok := normalizeValidCIDR(val); ok {
+						cidrs = append(cidrs, c)
+					}
 				}
 				continue
 			}
 		}
 		switch behavior {
 		case "ipcidr":
-			cidrs = append(cidrs, entry)
+			if c, ok := normalizeValidCIDR(entry); ok {
+				cidrs = append(cidrs, c)
+			}
 		default:
-			if strings.Contains(entry, "/") && (strings.Contains(entry, ".") || strings.Contains(entry, ":")) {
-				cidrs = append(cidrs, entry)
+			if c, ok := normalizeValidCIDR(entry); ok {
+				cidrs = append(cidrs, c)
 			} else if strings.HasPrefix(entry, "+.") {
-				suffixes = append(suffixes, strings.TrimPrefix(entry, "+."))
+				if v := strings.TrimPrefix(entry, "+."); v != "" {
+					suffixes = append(suffixes, v)
+				}
 			} else if strings.HasPrefix(entry, ".") {
-				suffixes = append(suffixes, strings.TrimPrefix(entry, "."))
-			} else {
+				if v := strings.TrimPrefix(entry, "."); v != "" {
+					suffixes = append(suffixes, v)
+				}
+			} else if !strings.ContainsAny(entry, " \t\r\n") {
 				domains = append(domains, entry)
 			}
 		}

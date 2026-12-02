@@ -1,5 +1,21 @@
 # 更新日志
 
+## v0.2.5 - 2026-12-02
+
+### 中文
+
+- 修复 `fmtAny(nil)` 输出字面量 `"<nil>"` 导致 Sing-Box 节点配置中 `tls.server_name` / `tls.alpn` / `tls.utls.fingerprint` 出现 `"<nil>"` 并触发 `unknown uTLS fingerprint: <nil>` 启动崩溃的问题，并在读取已有 `nodes.json` 时自动清理历史 `"<nil>"` 字段。
+- 修复本地二进制 `.mrs`（zstd）规则缓存文件被当作文本 YAML 塞进 Sing-Box `rule_sets/*.json` 导致 `sing-box check` 解析 IP CIDR 失败的问题：显式跳过二进制 `.mrs` 文件，增加 zstd/非 UTF-8 二进制拦截及 `netip.ParsePrefix` 严格 CIDR 校验。
+- 升级 Sing-Box 生成配置至 1.12+/1.14+ 新版 DNS 语法：移除已废弃并被 1.14 移除的顶层 `dns.fakeip`、`address` 及 `outbound: any`，改用 typed DNS server（`type: "udp"`、`type: "fakeip"`）与 `route.default_domain_resolver: "mosdns-local"`。
+- 移除 macOS 适配（删除 `macos/MSFMenuBar`、macOS 菜单栏与发布 CI 流水线、`Makefile` macOS 目标及 macOS 安装文档），聚焦 Linux（amd64/arm64）、Docker 与 Unraid 平台。
+
+### English
+
+- Fix `fmtAny(nil)` returning literal `"<nil>"` which polluted optional Sing-Box TLS/uTLS fields (`server_name`, `alpn`, `utls.fingerprint`) and caused fatal `unknown uTLS fingerprint: <nil>` startup errors; also auto-sanitize legacy `"<nil>"` entries in existing `nodes.json`.
+- Prevent binary `.mrs` (zstd) rule-provider caches from being parsed as text YAML into Sing-Box `rule_sets/*.json`, adding binary payload detection and strict `netip.ParsePrefix` CIDR validation.
+- Migrate generated Sing-Box DNS and route configuration to Sing-Box 1.12+/1.14+ typed DNS servers (`type: "udp"`, `type: "fakeip"`) and `route.default_domain_resolver: "mosdns-local"`, removing legacy `dns.fakeip` and `outbound: any`.
+- Remove macOS adaptation (`macos/MSFMenuBar`, macOS GitHub Actions jobs/workflows, `Makefile` macOS targets, and macOS install docs), focusing releases on Linux (amd64/arm64), Docker, and Unraid.
+
 ## v0.2.4 - 2026-12-02
 
 ### 中文

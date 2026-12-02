@@ -205,6 +205,66 @@ func (a *App) writeSingBoxRuleStore(store SingBoxRuleStore) error {
 	return os.WriteFile(path, append(raw, '\n'), 0o644)
 }
 
+// sanitizeSingBoxOutboundValue recursively strips legacy "<nil>" string values
+// (and empty utls objects without a valid fingerprint) so configs synced by
+// earlier versions auto-heal without requiring manual deletion of nodes.json.
+func sanitizeSingBoxOutboundValue(v any) (any, bool) {
+	switch x := v.(type) {
+	case nil:
+		return nil, false
+	case string:
+		if strings.TrimSpace(x) == "<nil>" {
+			return nil, false
+		}
+		return x, true
+	case []string:
+		out := make([]string, 0, len(x))
+		for _, item := range x {
+			if s := strings.TrimSpace(item); s != "" && s != "<nil>" {
+				out = append(out, item)
+			}
+		}
+		if len(out) == 0 {
+			return nil, false
+		}
+		return out, true
+	case []any:
+		out := make([]any, 0, len(x))
+		for _, item := range x {
+			if cleaned, ok := sanitizeSingBoxOutboundValue(item); ok {
+				out = append(out, cleaned)
+			}
+		}
+		if len(out) == 0 {
+			return nil, false
+		}
+		return out, true
+	case map[string]any:
+		out := make(map[string]any, len(x))
+		for k, val := range x {
+			cleaned, ok := sanitizeSingBoxOutboundValue(val)
+			if !ok {
+				continue
+			}
+			if k == "utls" {
+				if um, isMap := cleaned.(map[string]any); isMap {
+					fp := strings.TrimSpace(fmtAny(um["fingerprint"]))
+					if fp == "" {
+						continue
+					}
+				}
+			}
+			out[k] = cleaned
+		}
+		if len(out) == 0 {
+			return nil, false
+		}
+		return out, true
+	default:
+		return v, true
+	}
+}
+
 // collectAllNodes flattens subscriptions, manual links, and custom nodes into
 // deduplicated Sing-Box outbound objects with unique tags.
 func (s SingBoxNodeStore) collectAllNodes() []map[string]any {
@@ -218,9 +278,13 @@ func (s SingBoxNodeStore) collectAllNodes() []map[string]any {
 		if len(node) == 0 {
 			return
 		}
-		clone := make(map[string]any, len(node))
-		for k, v := range node {
-			clone[k] = v
+		cleanedAny, ok := sanitizeSingBoxOutboundValue(node)
+		if !ok {
+			return
+		}
+		clone, ok := cleanedAny.(map[string]any)
+		if !ok || len(clone) == 0 {
+			return
 		}
 		tag := strings.TrimSpace(fmtAny(clone["tag"]))
 		if tag == "" {

@@ -265,11 +265,25 @@ func TestSingBoxCustomModeProtectionAndConversion(t *testing.T) {
 	if !foundProxiesWithNode {
 		t.Fatalf("expected Proxies selector default=Auto when nodes exist; got outbounds=%v", doc["outbounds"])
 	}
-	// Check FakeIP enabled in DNS
+	// Check Sing-Box 1.14+ typed FakeIP DNS server (no legacy dns.fakeip block)
 	dnsCfg, _ := doc["dns"].(map[string]any)
-	fakeIPCfg, _ := dnsCfg["fakeip"].(map[string]any)
-	if fakeIPCfg["enabled"] != true {
-		t.Fatalf("expected dns.fakeip.enabled=true, got %v", dnsCfg)
+	if _, hasLegacy := dnsCfg["fakeip"]; hasLegacy {
+		t.Fatalf("expected legacy dns.fakeip block to be removed for sing-box 1.14+, got %v", dnsCfg)
+	}
+	foundTypedFakeIP := false
+	if servers, ok := dnsCfg["servers"].([]any); ok {
+		for _, item := range servers {
+			if m, ok := item.(map[string]any); ok && m["type"] == "fakeip" && m["tag"] == "fakeip" && m["inet4_range"] != nil {
+				foundTypedFakeIP = true
+			}
+		}
+	}
+	if !foundTypedFakeIP {
+		t.Fatalf("expected typed fakeip DNS server in dns.servers, got %v", dnsCfg)
+	}
+	routeCfg, _ := doc["route"].(map[string]any)
+	if routeCfg["default_domain_resolver"] != "mosdns-local" {
+		t.Fatalf("expected route.default_domain_resolver=mosdns-local, got %v", routeCfg["default_domain_resolver"])
 	}
 	// Check Linux TUN interface_name unified to dockerHostTunInterface ("mihomo")
 	if !IsMacOSRuntime() {
@@ -411,5 +425,77 @@ func TestSingBoxHardeningFixes(t *testing.T) {
 	app.cleanupStaleTunInterface(context.Background())
 	if !IsMacOSRuntime() && !delCalled {
 		t.Fatalf("expected cleanupStaleTunInterface to invoke ip link del dev %s", dockerHostTunInterface)
+	}
+
+	// 5. fmtAny(nil) never produces "<nil>" and legacy "<nil>" in nodes.json auto-heals
+	if got := fmtAny(nil); got != "" {
+		t.Fatalf("fmtAny(nil) = %q, want empty string", got)
+	}
+	ob, ok := mihomoProxyToSingBoxOutbound(map[string]any{
+		"name":               "CleanVLESS",
+		"type":               "vless",
+		"server":             "vless.example.com",
+		"port":               443,
+		"uuid":               "11111111-2222-3333-4444-555555555555",
+		"tls":                true,
+		"servername":         nil,
+		"client-fingerprint": nil,
+		"alpn":               nil,
+	})
+	if !ok {
+		t.Fatalf("expected CleanVLESS conversion to succeed")
+	}
+	obJSON, _ := json.Marshal(ob)
+	if strings.Contains(string(obJSON), "<nil>") {
+		t.Fatalf("converted outbound still contains <nil>: %s", string(obJSON))
+	}
+	// Legacy polluted nodes.json auto-heals on collectAllNodes()
+	polluted := SingBoxNodeStore{
+		CustomNodes: []map[string]any{
+			{
+				"type":        "trojan",
+				"tag":         "LegacyPolluted",
+				"server":      "t.example.com",
+				"server_port": 443,
+				"password":    "pw",
+				"tls": map[string]any{
+					"enabled":     true,
+					"server_name": "<nil>",
+					"alpn":        []any{"<nil>"},
+					"utls": map[string]any{
+						"enabled":     true,
+						"fingerprint": "<nil>",
+					},
+				},
+			},
+		},
+	}
+	healed := polluted.collectAllNodes()
+	healedJSON, _ := json.Marshal(healed)
+	if strings.Contains(string(healedJSON), "<nil>") || strings.Contains(string(healedJSON), `"utls"`) {
+		t.Fatalf("legacy polluted outbound was not healed: %s", string(healedJSON))
+	}
+
+	// 6. Binary .mrs (zstd) rule-provider files must never be converted as text source JSON
+	mrsPath := filepath.Join(app.DataDir, "configs", "mihomo", "rules", "Netflix.mrs")
+	if err := os.MkdirAll(filepath.Dir(mrsPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	zstdDummy := []byte{0x28, 0xB5, 0x2F, 0xFD, 0x20, 0x00, 0x01, 0x00, 0x00}
+	if err := os.WriteFile(mrsPath, zstdDummy, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_, converted, warn := app.convertMihomoRuleProviderToSingBox("Netflix", map[string]any{
+		"type":     "http",
+		"format":   "mrs",
+		"behavior": "domain",
+		"url":      "https://cdn.jsdelivr.net/gh/666OS/rules@refs/heads/release/mihomo/domain/Netflix.mrs",
+		"path":     "./rules/Netflix.mrs",
+	})
+	if converted || warn == "" {
+		t.Fatalf("expected binary .mrs provider to be skipped with warning, got converted=%v warn=%q", converted, warn)
+	}
+	if _, ok := convertMihomoRuleFileToSingBoxSourceJSON(string(zstdDummy), "ipcidr"); ok {
+		t.Fatalf("expected convertMihomoRuleFileToSingBoxSourceJSON to reject zstd binary payload")
 	}
 }

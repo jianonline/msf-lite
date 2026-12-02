@@ -52,7 +52,6 @@
 | Linux tarball / systemd | 稳定 | [Linux 安装](docs/install/linux.md) | `msf update` / `msf uninstall` |
 | Docker TUN | 支持 | [Docker 部署](docs/docker.md) | Docker / Compose |
 | Unraid PLG | 稳定 | [Unraid 安装](docs/install/unraid-plg.md) | Unraid 插件管理器 |
-| macOS 15-26 | 未签名 Beta，TUN only | [macOS 安装](docs/install/macos.md) | App 内安装、修复和卸载后台 |
 
 ## 快速开始
 
@@ -69,7 +68,6 @@
 | Linux x86_64 | `msf-linux-amd64.tar.gz` |
 | Linux ARM64 | `msf-linux-arm64.tar.gz` |
 | Unraid | `msf.plg` 与 `msf-*-x86_64-1.txz` |
-| macOS Universal 2 | `MSF-*-macos-universal-unsigned.dmg` / `.zip` |
 
 所有正式资产均应与同一 Git tag 对应，并附带 SHA-256 校验文件。
 
