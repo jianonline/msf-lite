@@ -1,5 +1,25 @@
 # 更新日志
 
+## v0.2.4 - 2026-12-02
+
+### 中文
+
+- 强化 Sing-Box 配置保护：支持「切换配置」与「历史回滚」自动进入 `custom` 保护模式，并引入托管配置 SHA-256 校验，自动识别通过 SSH/vim 等方式在磁盘上直接修改的 `configs/singbox/config.json`，避免被系统设置保存覆盖。
+- 修复 Sing-Box 0 节点静默回退问题：托管生成 0 节点时输出明确告警日志，前端新增 0 节点黄色提示横幅与同步告警详情列表，直接启动 Sing-Box 时自动兜底从 Mihomo 同步并刷新配置，同时增强裸 YAML 节点列表解析兼容性。
+- 修复「从 Mihomo 同步」覆盖已有规则的问题：`configs/singbox/rules.json` 改为保留用户自建规则与 `Final` 策略并按 `(type, value, outbound)` 去重合并。
+- 规则集转换接入用户配置的 GitHub 加速器前缀（`raw.githubusercontent.com` / `github.com`），对无法转换的远程 provider、缺失 tag 的 `RULE-SET` 及不支持的规则类型（如 `IP-ASN`、`AND`/`OR`/`NOT`）显式记录日志并上报同步告警。
+- 新增 `PROCESS-PATH`（`process_path`）、`SRC-PORT`（`source_port` / `source_port_range`）、`NETWORK`（`network`）及端口范围的 Mihomo ↔ Sing-Box 双向规则转换与前端编辑支持。
+- 新增 Linux TUN 残留网卡显式清理：在停止 `mihomo`/`singbox` 之后及启动切换核心之前，若检测到残留 `mihomo` 网卡则自动执行 `ip link del dev mihomo`，防止异常退出后核心启动失败。
+
+### English
+
+- Harden Sing-Box config protection: switching configs and rolling back history now also enter `custom` mode, and SHA-256 tracking automatically detects external disk edits (e.g., via SSH/vim) to `configs/singbox/config.json` and promotes it to `custom` to prevent overwrites.
+- Surface explicit warnings when Sing-Box has 0 proxy nodes (backend logs, WebUI zero-node banner, and sync warning panel), auto-sync from Mihomo on direct Sing-Box start when empty, and support bare YAML proxy lists in subscription parsing.
+- Merge Mihomo rules and rule-sets into `configs/singbox/rules.json` instead of overwriting existing user-defined Sing-Box rules and `Final` outbound.
+- Route `.mrs -> .srs` and built-in geo rule-set URLs through the configured GitHub accelerator prefix, and emit explicit warnings for skipped providers, unresolved `RULE-SET` entries, and unsupported rule types (`IP-ASN`, `AND`/`OR`/`NOT`, etc.).
+- Add native bidirectional conversion and UI support for `PROCESS-PATH` (`process_path`), `SRC-PORT` (`source_port` / `source_port_range`), `NETWORK` (`network`), and port ranges.
+- Add explicit Linux stale TUN interface cleanup (`ip link del dev mihomo`) on proxy core stop and pre-start transitions to prevent failures after `SIGKILL` or crashes.
+
 ## v0.2.3 - 2026-12-02
 
 ### 中文
