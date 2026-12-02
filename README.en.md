@@ -45,8 +45,8 @@
 | Unified control | Manage MosDNS, Mihomo, rules, connections, logs, components, and system state from one WebUI. |
 | Auditable operation | Keep configuration, sources, runtime state, and updates visible instead of hiding the underlying services. |
 | Independent implementation | The Go backend, React WebUI, Mizar identity, and cross-platform control logic are maintained in this repository. |
-| Flexible deployment | Run on Linux, Docker, Unraid, fnOS, or macOS with nftables or TUN where supported. |
-| Configuration ownership | Bring your own subscriptions, manual connections, rule sources, custom Mihomo configuration, and offline components. |
+| Flexible deployment | Run on Linux, Docker, Unraid, or macOS with nftables or TUN where supported. |
+| Configuration ownership | Bring your own subscriptions, manual connections, rule sources, custom configuration, and offline components. |
 | Clear boundaries | No bundled nodes, accounts, or credentials, with explicit provenance, licensing, and use policies. |
 
 ## Platform Support
@@ -56,7 +56,6 @@
 | Linux tarball / systemd | Stable | [Linux install](docs/install/linux.md) | `msf update` / `msf uninstall` |
 | Docker TUN | Supported | [Docker deployment](docs/docker.en.md) | Docker / Compose |
 | Unraid PLG | Stable | [Unraid install](docs/install/unraid-plg.md) | Unraid plugin manager |
-| fnOS FPK | Supported | [fnOS install](docs/install/fnos-fpk.md) | Feiniu App Center / FPK manager |
 | macOS 15-26 | Unsigned Beta, TUN only | [macOS install](docs/install/macos.md) | In-app daemon install, repair, and removal |
 
 ## Quick Start
@@ -74,7 +73,6 @@
 | Linux x86_64 | `msf-linux-amd64.tar.gz` |
 | Linux ARM64 | `msf-linux-arm64.tar.gz` |
 | Unraid | `msf.plg` and `msf-*-x86_64-1.txz` |
-| fnOS x86 / ARM | `msf_*_x86.fpk` / `msf_*_arm.fpk` |
 | macOS Universal 2 | `MSF-*-macos-universal-unsigned.dmg` / `.zip` |
 
 Every formal asset should correspond to the same Git tag and include a SHA-256 checksum file.

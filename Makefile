@@ -1,4 +1,4 @@
-.PHONY: dev build frontend import-web package release-package release-assets checksums verify-release-source verify-release-assets unraid fnos test test-dns-fixture test-e2e-ipv6 audit-compliance macos-app-project macos-app-test macos-app-build macos-app-build-debug macos-app-build-release macos-app-build-release-assets macos-app-build-signed macos-app-verify macos-release-assets macos-release-assets-signed macos-app-open clean
+.PHONY: dev build frontend import-web package release-package release-assets checksums verify-release-source verify-release-assets unraid test test-dns-fixture test-e2e-ipv6 audit-compliance macos-app-project macos-app-test macos-app-build macos-app-build-debug macos-app-build-release macos-app-build-release-assets macos-app-build-signed macos-app-verify macos-release-assets macos-release-assets-signed macos-app-open clean
 
 APP_NAME := msf
 DIST := dist
@@ -82,32 +82,25 @@ release-assets: verify-release-source
 	$(MAKE) release-package VERSION=$(VERSION) RELEASE_TAG=$(RELEASE_TAG) GOOS=linux GOARCH=amd64 BUILD_TIME=$(BUILD_TIME)
 	$(MAKE) release-package VERSION=$(VERSION) RELEASE_TAG=$(RELEASE_TAG) GOOS=linux GOARCH=arm64 BUILD_TIME=$(BUILD_TIME)
 	$(MAKE) unraid VERSION=$(VERSION) UNRAID_VERSION=$(VERSION) RELEASE_TAG=$(RELEASE_TAG) BUILD_TIME=$(BUILD_TIME)
-	$(MAKE) fnos VERSION=$(VERSION) GOARCH=amd64 RELEASE_TAG=$(RELEASE_TAG) BUILD_TIME=$(BUILD_TIME)
-	$(MAKE) fnos VERSION=$(VERSION) GOARCH=arm64 RELEASE_TAG=$(RELEASE_TAG) BUILD_TIME=$(BUILD_TIME)
 	$(MAKE) checksums VERSION=$(VERSION)
 	$(MAKE) verify-release-assets VERSION=$(VERSION) RELEASE_TAG=$(RELEASE_TAG)
 
 unraid: package
 	APP_NAME=$(APP_NAME) VERSION=$(VERSION) UNRAID_VERSION=$(UNRAID_VERSION) GITHUB_REPO=$(GITHUB_REPO) RELEASE_TAG=$(RELEASE_TAG) DIST=$(DIST) packaging/unraid/build-unraid.sh
 
-fnos: package
-	APP_NAME=$(APP_NAME) VERSION=$(VERSION) DIST=$(DIST) ARCH=$(GOARCH) packaging/fnos/build-fpk.sh
-
 checksums:
 	@if command -v sha256sum >/dev/null 2>&1; then \
 		for file in \
 			$(DIST)/msf-linux-amd64.tar.gz \
 			$(DIST)/msf-linux-arm64.tar.gz \
-			$(DIST)/unraid/msf-$(VERSION)-x86_64-1.txz $(DIST)/unraid/msf.plg \
-			$(DIST)/msf_$(VERSION)_x86.fpk $(DIST)/msf_$(VERSION)_arm.fpk; do \
+			$(DIST)/unraid/msf-$(VERSION)-x86_64-1.txz $(DIST)/unraid/msf.plg; do \
 			sha256sum "$$file" > "$$file.sha256"; \
 		done; \
 	else \
 		for file in \
 			$(DIST)/msf-linux-amd64.tar.gz \
 			$(DIST)/msf-linux-arm64.tar.gz \
-			$(DIST)/unraid/msf-$(VERSION)-x86_64-1.txz $(DIST)/unraid/msf.plg \
-			$(DIST)/msf_$(VERSION)_x86.fpk $(DIST)/msf_$(VERSION)_arm.fpk; do \
+			$(DIST)/unraid/msf-$(VERSION)-x86_64-1.txz $(DIST)/unraid/msf.plg; do \
 			shasum -a 256 "$$file" > "$$file.sha256"; \
 		done; \
 	fi

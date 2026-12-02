@@ -1,5 +1,21 @@
 # 更新日志
 
+## v0.6.8 - 2026-12-02
+
+### 中文
+
+- 去除管理员 AI 助手（Eino 依赖、后端助手路由及前端悬浮球与设置卡片），完整保留 `/api/v1/*` 接口与 API Token 认证调用。
+- 完善 Sing-Box 代理核心支持：后端新增 Sing-Box 进程管理、端口互斥、配置生成/校验/编辑/回滚、日志查看、组件在线检查与更新（`SagerNet/sing-box`）及离线上传。
+- 前端支持根据选中的代理核心（Sing-Box 或 Mihomo）自动切换侧边栏、移动导航、仪表盘服务卡片及核心路由，初始化向导与系统设置均支持切换 Sing-Box。
+- 移除 fnOS 平台的 FPK 打包与运行时支持。
+
+### English
+
+- Remove the Eino-based administrator AI assistant (backend assistant routes, Eino dependencies, and frontend orb/settings card) while keeping `/api/v1/*` APIs and API Token access intact.
+- Complete Sing-Box proxy core support: backend process management with mutual exclusion against Mihomo, config generation/validation/editing/rollback, logs, component update checks/installs (`SagerNet/sing-box`), and offline uploads.
+- Dynamically switch frontend navigation, dashboard service widget, and core routes according to the selected proxy core (Sing-Box or Mihomo), and enable Sing-Box selection in the setup wizard and system settings.
+- Remove fnOS FPK packaging and runtime support.
+
 ## v0.6.7.2 - 2026-11-03
 
 ### 中文

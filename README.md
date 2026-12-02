@@ -45,8 +45,8 @@
 | 一体化控制 | 在一个 WebUI 中管理 MosDNS、Mihomo、规则、连接、日志、组件和系统状态。 |
 | 可审计 | 配置、来源、运行状态和更新过程保持可见，不隐藏底层服务行为。 |
 | 独立实现 | Go 后端、React WebUI、Mizar 品牌和跨平台控制逻辑均在本仓库持续维护。 |
-| 灵活部署 | 覆盖 Linux、Docker、Unraid、fnOS 与 macOS，支持 nftables 或 TUN。 |
-| 配置自由 | 支持用户提供的订阅、手动连接、规则源、自定义 Mihomo 配置和离线组件。 |
+| 灵活部署 | 覆盖 Linux、Docker、Unraid 与 macOS，支持 nftables 或 TUN。 |
+| 配置自由 | 支持用户提供的订阅、手动连接、规则源、自定义配置和离线组件。 |
 | 安全边界 | 默认不内置节点、账号或凭据，并提供明确的使用、来源和许可证说明。 |
 
 ## 平台支持
@@ -56,7 +56,6 @@
 | Linux tarball / systemd | 稳定 | [Linux 安装](docs/install/linux.md) | `msf update` / `msf uninstall` |
 | Docker TUN | 支持 | [Docker 部署](docs/docker.md) | Docker / Compose |
 | Unraid PLG | 稳定 | [Unraid 安装](docs/install/unraid-plg.md) | Unraid 插件管理器 |
-| fnOS FPK | 支持 | [fnOS 安装](docs/install/fnos-fpk.md) | 飞牛应用中心 / FPK 管理器 |
 | macOS 15-26 | 未签名 Beta，TUN only | [macOS 安装](docs/install/macos.md) | App 内安装、修复和卸载后台 |
 
 ## 快速开始
@@ -74,7 +73,6 @@
 | Linux x86_64 | `msf-linux-amd64.tar.gz` |
 | Linux ARM64 | `msf-linux-arm64.tar.gz` |
 | Unraid | `msf.plg` 与 `msf-*-x86_64-1.txz` |
-| fnOS x86 / ARM | `msf_*_x86.fpk` / `msf_*_arm.fpk` |
 | macOS Universal 2 | `MSF-*-macos-universal-unsigned.dmg` / `.zip` |
 
 所有正式资产均应与同一 Git tag 对应，并附带 SHA-256 校验文件。

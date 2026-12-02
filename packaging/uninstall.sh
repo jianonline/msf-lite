@@ -79,17 +79,6 @@ if [ -f /etc/unraid-version ] || [ -x /usr/local/sbin/emhttp ] || [ -d /boot/con
   exit 1
 fi
 
-case "$(printf '%s %s %s %s %s' "${MSF_RUNTIME:-}" "${MSF_PACKAGE_RUNTIME:-}" "${MSF_PACKAGE_TYPE:-}" "${FNOS_RUNTIME:-}" "${FNOS_PACKAGE_TYPE:-}" | tr '[:upper:]' '[:lower:]')" in
-  *fnos*|*fpk*)
-    echo "fnOS FPK installs must be removed from fnOS / 飞牛应用中心 or the FPK package manager" >&2
-    exit 1
-    ;;
-esac
-if [ -f /etc/fnos-release ] || [ -f /etc/feiniu-release ] || [ -f /etc/fnOS-release ] || [ -e /usr/local/fnos ] || [ -e /var/packages/msf ]; then
-  echo "fnOS FPK installs must be removed from fnOS / 飞牛应用中心 or the FPK package manager" >&2
-  exit 1
-fi
-
 SERVICE_PATH="/etc/systemd/system/$SERVICE_NAME.service"
 BIN_DEST="$PREFIX/bin/$APP_NAME"
 

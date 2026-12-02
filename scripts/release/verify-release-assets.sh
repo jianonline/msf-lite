@@ -71,9 +71,7 @@ for asset in \
   "$DIST/msf-linux-amd64.tar.gz" \
   "$DIST/msf-linux-arm64.tar.gz" \
   "$DIST/unraid/msf-$VERSION-x86_64-1.txz" \
-  "$DIST/unraid/msf.plg" \
-  "$DIST/msf_${VERSION}_x86.fpk" \
-  "$DIST/msf_${VERSION}_arm.fpk"; do
+  "$DIST/unraid/msf.plg"; do
   verify_checksum "$asset"
 done
 
@@ -96,25 +94,13 @@ fi
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT INT TERM
 
-mkdir -p "$tmp/linux-amd64" "$tmp/linux-arm64" "$tmp/unraid" "$tmp/fnos-x86" "$tmp/fnos-arm" "$tmp/fnos-x86-app" "$tmp/fnos-arm-app"
+mkdir -p "$tmp/linux-amd64" "$tmp/linux-arm64" "$tmp/unraid"
 tar -xzf "$DIST/msf-linux-amd64.tar.gz" -C "$tmp/linux-amd64"
 tar -xzf "$DIST/msf-linux-arm64.tar.gz" -C "$tmp/linux-arm64"
 tar -xJf "$DIST/unraid/msf-$VERSION-x86_64-1.txz" -C "$tmp/unraid"
-tar -xzf "$DIST/msf_${VERSION}_x86.fpk" -C "$tmp/fnos-x86"
-tar -xzf "$DIST/msf_${VERSION}_arm.fpk" -C "$tmp/fnos-arm"
-tar -xzf "$tmp/fnos-x86/app.tgz" -C "$tmp/fnos-x86-app"
-tar -xzf "$tmp/fnos-arm/app.tgz" -C "$tmp/fnos-arm-app"
 
 verify_binary "$tmp/linux-amd64/msf-$VERSION-linux-amd64/msf" amd64
 verify_binary "$tmp/linux-arm64/msf-$VERSION-linux-arm64/msf" arm64
 verify_binary "$tmp/unraid/usr/local/emhttp/plugins/msf/bin/msf" amd64
-verify_binary "$tmp/fnos-x86-app/msf" amd64
-verify_binary "$tmp/fnos-arm-app/msf" arm64
-
-grep -Eq '^appname[[:space:]]*=[[:space:]]*msf$' "$tmp/fnos-x86/manifest" || fail "fnOS x86 manifest appname mismatch"
-grep -Eq "^version[[:space:]]*=[[:space:]]*$VERSION$" "$tmp/fnos-x86/manifest" || fail "fnOS x86 manifest version mismatch"
-grep -Eq '^platform[[:space:]]*=[[:space:]]*x86$' "$tmp/fnos-x86/manifest" || fail "fnOS x86 manifest platform mismatch"
-grep -Eq "^version[[:space:]]*=[[:space:]]*$VERSION$" "$tmp/fnos-arm/manifest" || fail "fnOS arm manifest version mismatch"
-grep -Eq '^platform[[:space:]]*=[[:space:]]*arm$' "$tmp/fnos-arm/manifest" || fail "fnOS arm manifest platform mismatch"
 
 echo "release assets verified for $TAG ($COMMIT)"

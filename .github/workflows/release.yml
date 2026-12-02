@@ -86,7 +86,7 @@ jobs:
           go test ./...
           npm --prefix web run check
 
-      - name: Build and verify Linux, Unraid, and fnOS assets
+      - name: Build and verify Linux and Unraid assets
         run: |
           make release-assets \
             VERSION=${{ needs.source.outputs.version }} \
@@ -111,24 +111,18 @@ jobs:
           version="${{ needs.source.outputs.version }}"
           tmp="$(mktemp -d)"
           trap 'rm -rf "$tmp"' EXIT
-          mkdir -p "$tmp/unraid" "$tmp/fnos-x86" "$tmp/fnos-arm" "$tmp/fnos-x86-app" "$tmp/fnos-arm-app"
+          mkdir -p "$tmp/unraid"
           tar -xJf "dist/unraid/msf-${version}-x86_64-1.txz" -C "$tmp/unraid"
-          tar -xzf "dist/msf_${version}_x86.fpk" -C "$tmp/fnos-x86"
-          tar -xzf "dist/msf_${version}_arm.fpk" -C "$tmp/fnos-arm"
-          tar -xzf "$tmp/fnos-x86/app.tgz" -C "$tmp/fnos-x86-app"
-          tar -xzf "$tmp/fnos-arm/app.tgz" -C "$tmp/fnos-arm-app"
           binaries=(
             "dist/msf-linux-amd64"
             "dist/msf-linux-arm64"
             "$tmp/unraid/usr/local/emhttp/plugins/msf/bin/msf"
-            "$tmp/fnos-x86-app/msf"
-            "$tmp/fnos-arm-app/msf"
           )
           for binary in "${binaries[@]}"; do
             sudo -E unshare --net -- scripts/release/smoke-factory-reset.sh "$binary"
           done
 
-      - name: Upload Linux, Unraid, and fnOS assets
+      - name: Upload Linux and Unraid assets
         uses: actions/upload-artifact@v4
         with:
           name: release-linux-assets
@@ -143,10 +137,6 @@ jobs:
             dist/unraid/msf-${{ needs.source.outputs.version }}-x86_64-1.txz.sha256
             dist/unraid/msf.plg
             dist/unraid/msf.plg.sha256
-            dist/msf_${{ needs.source.outputs.version }}_x86.fpk
-            dist/msf_${{ needs.source.outputs.version }}_x86.fpk.sha256
-            dist/msf_${{ needs.source.outputs.version }}_arm.fpk
-            dist/msf_${{ needs.source.outputs.version }}_arm.fpk.sha256
 
   macos-assets:
     needs: source
@@ -225,7 +215,7 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Download Linux, Unraid, and fnOS assets
+      - name: Download Linux and Unraid assets
         uses: actions/download-artifact@v4
         with:
           name: release-linux-assets
@@ -260,10 +250,6 @@ jobs:
             "dist/unraid/msf-${version}-x86_64-1.txz.sha256"
             "dist/unraid/msf.plg"
             "dist/unraid/msf.plg.sha256"
-            "dist/msf_${version}_x86.fpk"
-            "dist/msf_${version}_x86.fpk.sha256"
-            "dist/msf_${version}_arm.fpk"
-            "dist/msf_${version}_arm.fpk.sha256"
             "dist/macos/MSF-${version}-macos-universal-unsigned.dmg"
             "dist/macos/MSF-${version}-macos-universal-unsigned.dmg.sha256"
             "dist/macos/MSF-${version}-macos-universal-unsigned.zip"
@@ -276,9 +262,7 @@ jobs:
             dist/msf-linux-amd64.tar.gz.sha256 \
             dist/msf-linux-arm64.tar.gz.sha256 \
             "dist/unraid/msf-${version}-x86_64-1.txz.sha256" \
-            dist/unraid/msf.plg.sha256 \
-            "dist/msf_${version}_x86.fpk.sha256" \
-            "dist/msf_${version}_arm.fpk.sha256"
+            dist/unraid/msf.plg.sha256
           (
             cd dist/macos
             sha256sum -c \

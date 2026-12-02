@@ -929,9 +929,6 @@ func uninstallRuntime(opts uninstallOptions) error {
 	if isUnraidRuntime() {
 		return errors.New("on Unraid, remove msf from the WebGUI plugin page; application data is kept under /mnt/user/appdata/msf")
 	}
-	if isFnOSFPKRuntime() {
-		return errors.New("fnOS FPK installs must be removed from fnOS / 飞牛应用中心 or the FPK package manager")
-	}
 	if currentEUID() != 0 {
 		return errors.New("uninstall must be run as root")
 	}
@@ -1204,9 +1201,6 @@ func updateRuntime(opts updateOptions) error {
 	if isUnraidRuntime() {
 		return errors.New("on Unraid, update msf from the WebGUI plugin page instead of the Linux tarball updater")
 	}
-	if isFnOSFPKRuntime() {
-		return errors.New("fnOS FPK installs must be updated from fnOS / 飞牛应用中心 or the FPK package manager; the Linux tarball updater would create a separate /opt/msf install")
-	}
 	if currentEUID() != 0 {
 		return errors.New("update must be run as root")
 	}
@@ -1335,9 +1329,6 @@ func serviceCommand(action string, opts serviceOptions) error {
 	if server.IsDockerRuntime() && (action == "install" || action == "uninstall" || action == "remove") {
 		return errors.New("Docker containers do not use systemd service install/uninstall; update or remove the container instead")
 	}
-	if isFnOSFPKRuntime() && (action == "install" || action == "uninstall" || action == "remove") {
-		return errors.New("fnOS FPK installs must be managed from fnOS / 飞牛应用中心 or the FPK package manager")
-	}
 	switch action {
 	case "install":
 		return installSystemdService(opts)
@@ -1370,9 +1361,6 @@ func installSystemdService(opts serviceOptions) error {
 	}
 	if isUnraidRuntime() {
 		return errors.New("on Unraid, use /etc/rc.d/rc.msf and the WebGUI plugin page instead of systemd service install")
-	}
-	if isFnOSFPKRuntime() {
-		return errors.New("on fnOS FPK installs, manage msf from fnOS / 飞牛应用中心 or the FPK package manager")
 	}
 	if opts.ServiceName == "" {
 		opts.ServiceName = "msf"
@@ -1435,9 +1423,6 @@ func removeSystemdService(serviceName string) error {
 	}
 	if isUnraidRuntime() {
 		return errors.New("on Unraid, remove msf from the WebGUI plugin page instead of systemd service uninstall")
-	}
-	if isFnOSFPKRuntime() {
-		return errors.New("on fnOS FPK installs, remove msf from fnOS / 飞牛应用中心 or the FPK package manager")
 	}
 	servicePath := filepath.Join(systemdServiceDir, serviceName+".service")
 	_ = runQuiet("systemctl", "stop", serviceName)
@@ -1689,20 +1674,6 @@ func isUnraidRuntime() bool {
 		return true
 	}
 	return false
-}
-
-func isFnOSFPKRuntime() bool {
-	for _, key := range []string{"MSF_RUNTIME", "MSF_PACKAGE_RUNTIME", "MSF_PACKAGE_TYPE", "FNOS_RUNTIME", "FNOS_PACKAGE_TYPE"} {
-		value := strings.ToLower(strings.TrimSpace(os.Getenv(key)))
-		if value == "fnos" || value == "fpk" || value == "fnos-fpk" || strings.Contains(value, "fnos") || strings.Contains(value, "fpk") {
-			return true
-		}
-	}
-	return fileExists("/etc/fnos-release") ||
-		fileExists("/etc/feiniu-release") ||
-		fileExists("/etc/fnOS-release") ||
-		fileExists("/usr/local/fnos") ||
-		fileExists("/var/packages/msf")
 }
 
 func processAlive(pid int) bool {

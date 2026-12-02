@@ -335,23 +335,6 @@ func TestDockerRuntimeBlocksHostInstallers(t *testing.T) {
 	}
 }
 
-func TestFnOSRuntimeBlocksHostUninstallers(t *testing.T) {
-	t.Setenv("MSF_RUNTIME", "fnos")
-	for _, item := range []struct {
-		name string
-		err  error
-		want string
-	}{
-		{"update", updateRuntime(updateOptions{DataDir: t.TempDir()}), "fnOS FPK installs must be updated"},
-		{"uninstall", uninstallRuntime(uninstallOptions{DataDir: t.TempDir()}), "fnOS FPK installs must be removed"},
-		{"service uninstall", serviceCommand("uninstall", serviceOptions{DataDir: t.TempDir()}), "fnOS FPK installs must be managed"},
-	} {
-		if item.err == nil || !strings.Contains(item.err.Error(), item.want) {
-			t.Fatalf("%s error = %v, want substring %q", item.name, item.err, item.want)
-		}
-	}
-}
-
 func TestResolveUninstallDataDirPrefersSystemdService(t *testing.T) {
 	oldSystemdDir := systemdServiceDir
 	systemdServiceDir = t.TempDir()
