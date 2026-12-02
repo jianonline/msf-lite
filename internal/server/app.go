@@ -73,8 +73,6 @@ type App struct {
 	networkStateMu          sync.RWMutex
 	networkTransition       string
 	networkLastError        string
-	assistantMu             sync.Mutex
-	assistantCancels        map[string]assistantCancelEntry
 	smartResourceMu         sync.RWMutex
 	smartResourceJobs       map[string]smartResourceState
 	smartResourceCancels    map[string]smartResourceCancelEntry
@@ -88,11 +86,6 @@ type App struct {
 	dnsBenchmarkMu          sync.Mutex
 	dnsBenchmarkRunning     bool
 	dnsBenchmarkLastStarted time.Time
-}
-
-type assistantCancelEntry struct {
-	Token  string
-	Cancel context.CancelFunc
 }
 
 type APIError struct {
@@ -130,7 +123,6 @@ func New(opts Options) (*App, error) {
 		DB:                    db,
 		operations:            newOperationController(),
 		requestProcessRestart: opts.RequestProcessRestart,
-		assistantCancels:      make(map[string]assistantCancelEntry),
 		smartResourceJobs:     make(map[string]smartResourceState),
 		smartResourceCancels:  make(map[string]smartResourceCancelEntry),
 		githubAPIBaseURL:      "https://api.github.com",
@@ -155,7 +147,6 @@ func New(opts Options) (*App, error) {
 	app.ensureGameUDPBypassCache()
 	app.ensureChinaUDPBypassCache()
 	app.reconcileMihomoCoreTypeWithBinary()
-	app.cleanupAssistantRuntimeState()
 	_, _ = app.DB.Exec(`delete from settings where key='factory_reset.completed_id'`)
 	app.Services = NewServiceManager(app)
 	return app, nil
@@ -187,8 +178,6 @@ func (a *App) EnsureBaseLayout() error {
 		"configs/network/history",
 		"configs/singbox",
 		"configs/supervisor/services",
-		"configs/assistant",
-		"configs/assistant/skills/.trash",
 		"data/binaries/mosdns",
 		"data/binaries/mihomo",
 		"data/binaries/supervisord",
@@ -235,9 +224,6 @@ func (a *App) Router() http.Handler {
 	return withResponseCompression(a.withCommonMiddleware(a.rawRouter()))
 }
 
-// rawRouter returns the route table without authentication middleware.  Public
-// requests use Router; the administrator assistant uses this same route table
-// after injecting a freshly verified identity into the request context.
 func (a *App) rawRouter() http.Handler {
 	mux := http.NewServeMux()
 	a.registerRoutes(mux)
@@ -332,9 +318,6 @@ func factoryResetSafeModePath(path string) bool {
 }
 
 func requestMutatesState(r *http.Request) bool {
-	if r.URL.Path == "/api/v1/assistant/chat/stream" || r.URL.Path == "/api/v1/assistant/settings/test" {
-		return false
-	}
 	if strings.HasPrefix(r.URL.Path, "/api/v1/setup/download/") {
 		return true
 	}
@@ -498,7 +481,6 @@ func (a *App) registerRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/license-activation/refresh", a.handleLicenseNoop)
 
 	a.registerUpdateRoutes(mux)
-	a.registerAssistantRoutes(mux)
 	a.registerMosDNSRoutes(mux)
 	a.registerMihomoRoutes(mux)
 	a.registerSingBoxRoutes(mux)

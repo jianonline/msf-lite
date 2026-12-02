@@ -81,7 +81,6 @@ import {
 } from "@/lib/accent";
 import { applySkinTint, parseSkinTint } from "@/lib/skinTint";
 import { buildSkinCSSTemplate } from "@/lib/skinTemplate";
-import { AssistantSettingsCard } from "@/app/settings/AssistantSettingsCard";
 import { GitHubAcceleratorCard } from "@/app/settings/GitHubAcceleratorCard";
 import { GameUdpBypassCard } from "@/app/settings/GameUdpBypassCard";
 
@@ -1467,8 +1466,6 @@ function SystemTab({ showToast, isAdmin }: { showToast: (message: string) => voi
           </div>
         </div>
       </Card>
-
-      {isAdmin ? <AssistantSettingsCard showToast={showToast} /> : null}
 
       <Card title="初始化配置" Icon={Settings}>
         {editingInit ? (

@@ -161,8 +161,8 @@ func (a *App) handleGitHubAccelerators(w http.ResponseWriter, r *http.Request) {
 }
 
 // migrateGitHubTokenStorage moves the short-lived plaintext representation
-// used by early PR builds into the same AES-GCM protected local secret store
-// as the assistant API key. The migration runs before the HTTP server starts.
+// used by early PR builds into the AES-GCM protected local secret store.
+// The migration runs before the HTTP server starts.
 func (a *App) migrateGitHubTokenStorage() error {
 	legacy := strings.TrimSpace(a.setting(settingGitHubToken, ""))
 	if legacy == "" {
@@ -181,7 +181,7 @@ func (a *App) saveGitHubToken(token string) error {
 	if token == "" {
 		return a.clearGitHubToken()
 	}
-	cipherText, nonce, err := a.encryptAssistantSecret(token)
+	cipherText, nonce, err := a.encryptLocalSecret(token)
 	if err != nil {
 		return err
 	}
@@ -222,7 +222,7 @@ func (a *App) githubToken() string {
 		cipherText, decodeCipherErr := base64.RawStdEncoding.DecodeString(cipherTextText)
 		nonce, decodeNonceErr := base64.RawStdEncoding.DecodeString(nonceText)
 		if decodeCipherErr == nil && decodeNonceErr == nil {
-			if token, decryptErr := a.decryptAssistantSecret(cipherText, nonce); decryptErr == nil {
+			if token, decryptErr := a.decryptLocalSecret(cipherText, nonce); decryptErr == nil {
 				return strings.TrimSpace(token)
 			}
 		}
