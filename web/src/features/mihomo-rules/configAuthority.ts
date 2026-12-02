@@ -21,7 +21,7 @@ export function configModeLabel(authority: RuleConfigAuthority | undefined): str
 
 export function configModeDescription(authority: RuleConfigAuthority | undefined): string {
   if (authority?.mode === "custom") return authority.activePath ? `应用文件 ${authority.activePath}` : "规则配置可编辑";
-  if (authority?.mode === "generated" || authority?.mode === "default") return "规则配置由 MSF 默认配置生成";
+  if (authority?.mode === "generated" || authority?.mode === "default") return "规则配置由 MSF Lite 默认配置生成";
   return "尚未确认配置权威";
 }
 

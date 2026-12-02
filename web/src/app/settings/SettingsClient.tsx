@@ -222,7 +222,7 @@ export function mihomoSwitchBody(coreType: MihomoCoreType): string {
 export function mihomoSwitchConfirm(coreType: MihomoCoreType): string {
   return coreType === "smart"
     ? "切换到 Smart 实验版？此为第三方预发布版本，仅为 Smart 分流组设计。"
-    : "切换到官方 Meta 稳定版？系统会先退出当前用户配置并恢复 MSF 默认配置，再切换核心；用户配置文件会保留，切换成功后可自行调整并重新应用。";
+    : "切换到官方 Meta 稳定版？系统会先退出当前用户配置并恢复 MSF Lite 默认配置，再切换核心；用户配置文件会保留，切换成功后可自行调整并重新应用。";
 }
 
 export function mihomoCoreLabel(coreType: MihomoCoreType): string {
@@ -1129,7 +1129,7 @@ function InitConfigEditor({
           启用 IPv6 数据面
         </label>
         <div className="mt-3 space-y-1 text-sm leading-relaxed text-muted-foreground">
-          <p>控制 MSF/Mihomo 的 IPv6 代理数据面，不会关闭主机、路由器或运营商提供的原生 IPv6。</p>
+          <p>控制 MSF Lite/Mihomo 的 IPv6 代理数据面，不会关闭主机、路由器或运营商提供的原生 IPv6。</p>
           <p>开启会联动 Mihomo ipv6、dns.ipv6、FakeIPv6 捕获、NFT IPv6 规则、IPv6 policy route，以及 TUN/Docker IPv6 路由；关闭会卸载这些代理链路，但保留 FakeIPv6 前缀。</p>
           <p>此项不等同于 MosDNS“屏蔽 AAAA”。关闭数据面但允许 AAAA 时，客户端可能通过原生 IPv6 绕过 Mihomo；请同时检查 MosDNS 的 AAAA 屏蔽及 IPv4/IPv6 优先设置。</p>
         </div>
@@ -1141,7 +1141,7 @@ function InitConfigEditor({
           {[
             ["启用 IPv6 数据面", "Mihomo、FakeIPv6、NFT、policy route、TUN/Docker IPv6 接管"],
             ["MosDNS 阻止 AAAA", "是否向客户端返回 AAAA"],
-            ["客户端使用哪个 DNS", "AAAA 从 MSF/MosDNS 还是其他 DNS 获取"],
+            ["客户端使用哪个 DNS", "AAAA 从 MSF Lite/MosDNS 还是其他 DNS 获取"],
           ].map(([label, description], index) => (
             <div
               key={label}

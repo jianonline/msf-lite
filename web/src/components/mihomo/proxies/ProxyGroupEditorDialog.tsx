@@ -276,7 +276,7 @@ export function ProxyGroupEditorDialog({ open, readOnly = false, testPolicyOnly 
     <ProxyEditorShell
       open={open}
       title={testPolicyOnly ? "代理组测速设置" : readOnly ? "查看代理组" : "编辑代理组"}
-      description={loading ? "正在读取静态配置…" : testPolicyOnly ? "默认分组仅可修改测速网址与继承模式；类型、成员和其他字段保持只读。" : readOnly ? "默认配置的代理组由 MSF 管理，此处只读。" : "仅 custom 模式可保存代理组；未知字段继续原样保存。"}
+      description={loading ? "正在读取静态配置…" : testPolicyOnly ? "默认分组仅可修改测速网址与继承模式；类型、成员和其他字段保持只读。" : readOnly ? "默认配置的代理组由 MSF Lite 管理，此处只读。" : "仅 custom 模式可保存代理组；未知字段继续原样保存。"}
       dirty={!policyDisabled && dirty}
       saving={busy === "save"}
       validating={busy === "validate"}

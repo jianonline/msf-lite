@@ -109,7 +109,7 @@ export function GitHubAcceleratorCard() {
   return (
     <div className="space-y-3">
       <p className="text-sm leading-relaxed text-muted-foreground">
-        代理服务器和加速镜像源只使用你在“初始化配置”中手动填写的地址；MSF 不预置、不自动探测，也不会自动切换镜像。
+        代理服务器和加速镜像源只使用你在“初始化配置”中手动填写的地址；MSF Lite 不预置、不自动探测，也不会自动切换镜像。
       </p>
 
       {loadError ? (

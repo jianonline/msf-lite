@@ -859,14 +859,14 @@ function SetupDownloadView({
           <div className="mb-4 flex justify-center">
             <div className="relative">
               <div className="absolute inset-0 rounded-full bg-primary/20 blur-xl" />
-              <img src="/logo/logo-square.png" alt="MSF" className="relative z-10 h-16 w-16" />
+              <img src="/logo/logo-square.png" alt="MSF Lite" className="relative z-10 h-16 w-16" />
             </div>
           </div>
           <h2 className="mb-2 text-2xl font-bold tracking-normal text-foreground">
             {status === "failed" ? "初始化失败" : "正在初始化系统"}
           </h2>
           <p className="text-sm text-muted-foreground">
-            {status === "failed" ? "核心组件未安装完成，请重试或稍后手动下载。" : "请稍候，我们正在为您配置 MSF 管理平台…"}
+            {status === "failed" ? "核心组件未安装完成，请重试或稍后手动下载。" : "请稍候，我们正在为您配置 MSF Lite 管理平台…"}
           </p>
         </div>
 
@@ -1531,8 +1531,8 @@ export function SetupPage() {
 
       <main className="msf-setup-main mx-auto w-full max-w-[1180px] px-3 pb-10 pt-[max(5rem,calc(env(safe-area-inset-top)+4rem))] sm:px-6 sm:pt-10">
         <header className="flex items-center gap-3 px-7">
-          <img src="/logo/logo-square.png" alt="MSF" className="h-9 w-9" />
-          <h1 className="text-xl font-bold tracking-normal text-foreground">MSF 初始化向导</h1>
+          <img src="/logo/logo-square.png" alt="MSF Lite" className="h-9 w-9" />
+          <h1 className="text-xl font-bold tracking-normal text-foreground">MSF Lite 初始化向导</h1>
         </header>
 
         <GlassSurface
@@ -1754,7 +1754,7 @@ export function SetupPage() {
                     </div>
                     <ToggleRow
                       title="启用 IPv6 数据面"
-                      description="控制 MSF/Mihomo IPv6 代理数据面；不会关闭主机或路由器的原生 IPv6，也不等同于 MosDNS 屏蔽 AAAA。"
+                      description="控制 MSF Lite/Mihomo IPv6 代理数据面；不会关闭主机或路由器的原生 IPv6，也不等同于 MosDNS 屏蔽 AAAA。"
                       checked={form.enableIPv6}
                       onChange={(checked) => update("enableIPv6", checked)}
                     />
@@ -1779,7 +1779,7 @@ export function SetupPage() {
                       </Field>
                     </div>
                     <div className="mt-3 space-y-1 text-xs leading-5 text-muted-foreground">
-                      <p>此开关控制 MSF/Mihomo 的 IPv6 代理数据面，不会关闭操作系统、路由器或运营商提供的原生 IPv6。</p>
+                      <p>此开关控制 MSF Lite/Mihomo 的 IPv6 代理数据面，不会关闭操作系统、路由器或运营商提供的原生 IPv6。</p>
                       <p>开启后会联动 Mihomo 顶层 ipv6、dns.ipv6、FakeIPv6 捕获、NFT IPv6 规则、IPv6 policy route，以及 TUN/Docker IPv6 路由；关闭后保留 FakeIPv6 前缀配置，但卸载这些 IPv6 代理链路。</p>
                       <p>此开关不等同于 MosDNS 的“屏蔽 AAAA”。若关闭 IPv6 数据面但 MosDNS 仍允许 AAAA，客户端可能获得真实 IPv6 地址并通过原生 IPv6 绕过 Mihomo。请同时在 MosDNS 系统设置中确认 AAAA 屏蔽与 IPv4/IPv6 优先级。</p>
                       <p>修改 FakeIPv6 网段会清理相关缓存；若当前 Mihomo 不支持在线清理，系统会短暂重启服务并重建缓存。自定义配置模式下需先手工对齐 active config，否则保存会被拒绝。</p>
@@ -2177,7 +2177,7 @@ export function SetupPage() {
                   <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[14px] bg-primary/12 text-primary"><CheckCircle2 className="h-5 w-5" /></span>
                   <div>
                     <h2 className="text-2xl font-semibold tracking-[-0.025em] text-foreground">检查并安装</h2>
-                    <p className="mt-1 text-sm text-muted-foreground">确认配置和运行环境，然后安装并启动 MSF。</p>
+                    <p className="mt-1 text-sm text-muted-foreground">确认配置和运行环境，然后安装并启动 MSF Lite。</p>
                   </div>
                 </div>
                 <div className="grid items-start gap-4 lg:grid-cols-[0.8fr_1.2fr]">
@@ -2308,7 +2308,7 @@ export function SetupPage() {
                               onChange={(event) => setPortRiskAccepted(event.target.checked)}
                               className="mt-0.5 h-3.5 w-3.5 accent-primary"
                             />
-                            <span>我已确认这些端口占用风险，继续初始化。MSF 不会自动释放或杀死这些端口的进程。</span>
+                            <span>我已确认这些端口占用风险，继续初始化。MSF Lite 不会自动释放或杀死这些端口的进程。</span>
                           </label>
                         </div>
                       ) : (

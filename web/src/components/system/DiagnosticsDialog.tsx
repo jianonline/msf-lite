@@ -158,7 +158,7 @@ export function DiagnosticsDialog({ onClose }: { onClose: () => void }) {
           <span className="flex h-10 w-10 items-center justify-center rounded-[14px] bg-primary/10 text-primary"><Network className="h-5 w-5" /></span>
           <div className="min-w-0 flex-1">
             <h2 id="local-loop-diagnostics-title" className="text-base font-semibold text-foreground">本机网络回路诊断</h2>
-            <p className="text-xs text-muted-foreground">只验证 MSF 所在主机，不检查其他局域网设备或公网质量</p>
+            <p className="text-xs text-muted-foreground">只验证 MSF Lite 所在主机，不检查其他局域网设备或公网质量</p>
           </div>
           <button type="button" onClick={close} className="gary-icon-button h-9 w-9 rounded-[12px] text-muted-foreground" aria-label="关闭诊断"><X className="h-4 w-4" /></button>
         </header>

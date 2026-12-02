@@ -44,7 +44,7 @@ function Splash() {
       <div className="gary-scene bg-background" aria-hidden="true" />
       <GlassSurface material="thick" className="flex items-center gap-3 px-5 py-4">
         <Loader2 className="h-5 w-5 animate-spin text-primary" />
-        <span className="text-sm text-muted-foreground">正在加载 MSF 管理平台</span>
+        <span className="text-sm text-muted-foreground">正在加载 MSF Lite 管理平台</span>
       </GlassSurface>
     </div>
   );

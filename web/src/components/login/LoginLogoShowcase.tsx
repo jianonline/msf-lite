@@ -10,7 +10,7 @@ export function LoginLogoShowcase({ compact = false, className }: LoginLogoShowc
     <div
       className={cn("msf-orbit-mark", compact && "msf-orbit-mark--compact", className)}
       role="img"
-      aria-label="MSF"
+      aria-label="MSF Lite"
     >
       <div className="msf-orbit-mark__aura" aria-hidden="true" />
       <div className="msf-orbit-mark__ring msf-orbit-mark__ring--far" aria-hidden="true" />

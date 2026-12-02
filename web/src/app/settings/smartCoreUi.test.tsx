@@ -48,7 +48,7 @@ describe("Settings · Mihomo core branch switch", () => {
 
     expect(smart).toContain("Smart");
     expect(smart).toContain("第三方预发布");
-    expect(meta).toContain("恢复 MSF 默认配置");
+    expect(meta).toContain("恢复 MSF Lite 默认配置");
     expect(meta).toContain("用户配置文件会保留");
     expect(meta).not.toContain("第三方预发布");
   });

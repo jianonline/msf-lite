@@ -1,5 +1,17 @@
 # 更新日志
 
+## v0.2.11 - 2026-12-02
+
+### 中文
+
+- 界面品牌名统一由「MSF」改为「MSF Lite」：登录页、系统设置页、初始化向导、顶部标题栏、浏览器标签标题、PWA 应用名及中英翻译字典同步更新；底层二进制名、服务名、数据目录与数据库文件名保持不变，现有部署无缝升级。
+- 修复 CI「Source validation」连接管理测试读取路径：`WorkbenchHeader` 断言由 `app/mihomo/connections/page.tsx` 改为共享组件 `components/mihomo/ConnectionsView.tsx`。
+
+### English
+
+- Rename the UI brand from "MSF" to "MSF Lite" across the login page, system settings, setup wizard, app header, browser tab title, PWA app name, and the translation dictionary; backend binary/service/data-directory/database names are unchanged, so existing deployments upgrade seamlessly.
+- Fix the CI "Source validation" connection-management test path: the `WorkbenchHeader` assertion now reads the shared `components/mihomo/ConnectionsView.tsx` component instead of `app/mihomo/connections/page.tsx`.
+
 ## v0.2.10 - 2026-12-02
 
 ### 中文

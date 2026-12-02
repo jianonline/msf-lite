@@ -160,7 +160,7 @@ describe("ordering, settings and authority", () => {
     expect(migrated.settings.delayHighMs).toBeGreaterThanOrEqual(migrated.settings.delayLowMs);
   });
 
-  it("accepts Zashboard-style aliases while keeping the MSF key stable", () => {
+  it("accepts Zashboard-style aliases while keeping the MSF Lite key stable", () => {
     const migrated = migrateProxySettings({
       version: 2,
       groupByProvider: true,

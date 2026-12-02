@@ -390,7 +390,7 @@ function resolveRef(
   return candidates.find((key) => key.startsWith("global:")) ?? candidates[0];
 }
 
-/** Convert every supported controller/MSF response shape into the shared store. */
+/** Convert every supported controller/MSF Lite response shape into the shared store. */
 export function normalizeProxySnapshot(payload: unknown, previous?: ProxyStore, fetchedAt = Date.now()): ProxyStore {
   const data = unwrapSnapshot(payload);
   const drafts = new Map<ProxyKey, EntityDraft>();

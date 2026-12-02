@@ -92,7 +92,7 @@ export default function LoginPage() {
         <div className="msf-login-brand-lockup">
           <img src="/logo/logo-square.svg" alt="" aria-hidden="true" />
           <div>
-            <strong>MSF</strong>
+            <strong>MSF Lite</strong>
             <span>网络服务控制台</span>
           </div>
         </div>
@@ -104,7 +104,7 @@ export default function LoginPage() {
 
           <div className="msf-login-stage-copy">
             <p className="msf-login-stage-kicker" data-no-translate>
-              MSF / NETWORK CONTROL
+              MSF Lite / NETWORK CONTROL
             </p>
             <h1 id="msf-login-brand-title">网络服务，尽在掌握</h1>
             <p className="msf-login-stage-description">
@@ -134,7 +134,7 @@ export default function LoginPage() {
         <div className="msf-login-mobile-brand">
           <img src="/logo/logo-square.svg" alt="" aria-hidden="true" />
           <div>
-            <strong>MSF</strong>
+            <strong>MSF Lite</strong>
             <span>网络服务控制台</span>
           </div>
         </div>
@@ -153,7 +153,7 @@ export default function LoginPage() {
             <div className="msf-login-card-heading">
               <p className="msf-login-kicker">安全管理入口</p>
               <h2 id="msf-login-title">欢迎回来</h2>
-              <p>登录后继续管理当前 MSF 实例</p>
+              <p>登录后继续管理当前 MSF Lite 实例</p>
             </div>
 
             <form id="login-form" className="msf-login-form" onSubmit={submit}>

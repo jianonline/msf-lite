@@ -1,6 +1,6 @@
 {
-  "name": "MSF",
-  "short_name": "MSF",
+  "name": "MSF Lite",
+  "short_name": "MSF Lite",
   "description": "MosDNS、Sing-box 与 Mihomo 统一管理平台",
   "start_url": "/",
   "display": "standalone",

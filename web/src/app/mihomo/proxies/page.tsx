@@ -249,7 +249,7 @@ export default function MihomoProxiesPage() {
   const chain = chainGroup ? runtime.resolveChain(chainGroup.key as ProxyKey) : undefined;
   const chainView = chain ? { path: chain.path.map((key) => store.entities[key]?.name || parseProxyKey(key).name), finalKey: chain.finalKey ? store.entities[chain.finalKey]?.name : undefined, cycleDetected: chain.cycleDetected, missing: chain.missingKey ? [parseProxyKey(chain.missingKey).name] : undefined } : undefined;
   const settingsView: ProxySettingsView = settings;
-  const groupManagerItems: ProxyCollectionItem[] = groups.map((group) => ({ id: group.key, name: group.name, subtitle: `${group.type} · ${group.nodes.length} 个节点`, readOnly: !status.canEditGroups, generated: !status.canEditGroups, canEditTestPolicy: canEditSettings && !status.canEditGroups, readOnlyReason: "默认分组结构由 MSF 管理，只可调整测速网址与继承模式。" }));
+  const groupManagerItems: ProxyCollectionItem[] = groups.map((group) => ({ id: group.key, name: group.name, subtitle: `${group.type} · ${group.nodes.length} 个节点`, readOnly: !status.canEditGroups, generated: !status.canEditGroups, canEditTestPolicy: canEditSettings && !status.canEditGroups, readOnlyReason: "默认分组结构由 MSF Lite 管理，只可调整测速网址与继承模式。" }));
   const providerManagerItems: ProxyCollectionItem[] = providers.map((provider) => ({ id: provider.id, name: provider.name, subtitle: `${provider.vehicleType || "Provider"} · ${provider.total ?? provider.nodes.length} 个节点`, readOnly: !status.canEditProviders, readOnlyReason: "当前配置不允许修改订阅供应商。" }));
   const testingAll = Boolean(activeJob?.scope === "all" && (activeJob.status === "queued" || activeJob.status === "running"));
 
