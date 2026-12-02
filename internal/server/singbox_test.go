@@ -160,3 +160,127 @@ func TestSingBoxConfigRenderAndRoutesAndCoreSwitch(t *testing.T) {
 		t.Fatalf("Services.List() = %+v, want mosdns + singbox", list)
 	}
 }
+
+func TestSingBoxCustomModeProtectionAndConversion(t *testing.T) {
+	app := newTestApp(t)
+	token := tokenForRole(t, app, "admin")
+
+	// 1. Custom mode protection: manual PUT /api/v1/singbox/config must survive writeGeneratedConfigs
+	customSentinel := "{\n  \"log\": {\"level\": \"debug\"},\n  \"inbounds\": [],\n  \"outbounds\": [{\"type\": \"direct\", \"tag\": \"custom-sentinel\"}]\n}\n"
+	rec := requestJSON(t, app, http.MethodPut, "/api/v1/singbox/config", token, map[string]any{
+		"content": customSentinel,
+	})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("PUT /api/v1/singbox/config failed: %d %s", rec.Code, rec.Body.String())
+	}
+	if app.singboxConfigMode() != "custom" {
+		t.Fatalf("expected singboxConfigMode=custom after manual PUT, got %q", app.singboxConfigMode())
+	}
+	if err := app.writeGeneratedConfigs(SetupConfig{ProxyCore: "singbox", LinuxProxyMode: "tun", EnableIPv6: false}); err != nil {
+		t.Fatalf("writeGeneratedConfigs failed: %v", err)
+	}
+	afterRaw, err := os.ReadFile(filepath.Join(app.DataDir, singboxActiveConfigRelPath))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(afterRaw) != customSentinel {
+		t.Fatalf("custom sing-box config was overwritten by writeGeneratedConfigs:\ngot: %s", string(afterRaw))
+	}
+
+	// Switch back to generated mode
+	rec = requestJSON(t, app, http.MethodPost, "/api/v1/singbox/config-mode", token, map[string]any{
+		"mode": "generated",
+	})
+	if rec.Code != http.StatusOK || app.singboxConfigMode() != "generated" {
+		t.Fatalf("failed to switch back to generated mode: %d %s", rec.Code, rec.Body.String())
+	}
+
+	// 2. Mihomo .mrs -> .srs mapping & local YAML rule provider -> Sing-Box source JSON
+	srs, ok := mapMihomoMRSURLToSingBoxSRS("https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geosite/cn.mrs")
+	if !ok || srs != "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/sing/geo/geosite/cn.srs" {
+		t.Fatalf("unexpected mrs->srs mapping: %q (ok=%v)", srs, ok)
+	}
+	localRulePath := filepath.Join(app.DataDir, "configs", "mihomo", "rules", "my-custom.yaml")
+	if err := os.MkdirAll(filepath.Dir(localRulePath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(localRulePath, []byte("payload:\n  - '+.example.org'\n  - '198.51.100.0/24'\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	rules, ruleSets, finalOut := app.convertMihomoRulesToSingBox(
+		[]string{
+			"DOMAIN-SUFFIX,example.com,Proxies",
+			"GEOSITE,cn,DIRECT",
+			"RULE-SET,my-custom,Proxies",
+			"MATCH,Proxies",
+		},
+		map[string]any{
+			"my-custom": map[string]any{
+				"type":     "file",
+				"behavior": "classical",
+				"path":     "rules/my-custom.yaml",
+			},
+		},
+	)
+	if finalOut != "Proxies" || len(rules) != 3 || len(ruleSets) != 2 {
+		t.Fatalf("unexpected conversion result: rules=%d ruleSets=%d final=%q", len(rules), len(ruleSets), finalOut)
+	}
+	exported := exportSingBoxRulesToMihomo(rules, finalOut)
+	if len(exported) != 4 || exported[0] != "DOMAIN-SUFFIX,example.com,Proxies" {
+		t.Fatalf("unexpected Mihomo rule export: %+v", exported)
+	}
+
+	// 3. Independent node store prevents empty Proxies group; TUN interface name & FakeIP DNS aligned
+	if err := app.writeSingBoxNodeStore(SingBoxNodeStore{
+		CustomNodes: []map[string]any{
+			{
+				"type":        "trojan",
+				"tag":         "TestNode-1",
+				"server":      "node.example.com",
+				"server_port": 443,
+				"password":    "secret",
+			},
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	rendered := app.renderSingBoxJSON(SetupConfig{ProxyCore: "singbox", LinuxProxyMode: "tun", EnableIPv6: true})
+	var doc map[string]any
+	if err := json.Unmarshal([]byte(rendered), &doc); err != nil {
+		t.Fatalf("invalid rendered JSON: %v", err)
+	}
+	// Check Proxies outbound contains Auto + TestNode-1
+	foundProxiesWithNode := false
+	if obs, ok := doc["outbounds"].([]any); ok {
+		for _, item := range obs {
+			if m, ok := item.(map[string]any); ok && m["tag"] == "Proxies" {
+				if m["default"] == "Auto" {
+					foundProxiesWithNode = true
+				}
+			}
+		}
+	}
+	if !foundProxiesWithNode {
+		t.Fatalf("expected Proxies selector default=Auto when nodes exist; got outbounds=%v", doc["outbounds"])
+	}
+	// Check FakeIP enabled in DNS
+	dnsCfg, _ := doc["dns"].(map[string]any)
+	fakeIPCfg, _ := dnsCfg["fakeip"].(map[string]any)
+	if fakeIPCfg["enabled"] != true {
+		t.Fatalf("expected dns.fakeip.enabled=true, got %v", dnsCfg)
+	}
+	// Check Linux TUN interface_name unified to dockerHostTunInterface ("mihomo")
+	if !IsMacOSRuntime() {
+		foundUnifiedTUN := false
+		if inbs, ok := doc["inbounds"].([]any); ok {
+			for _, item := range inbs {
+				if m, ok := item.(map[string]any); ok && m["type"] == "tun" && m["interface_name"] == dockerHostTunInterface {
+					foundUnifiedTUN = true
+				}
+			}
+		}
+		if !foundUnifiedTUN {
+			t.Fatalf("expected tun inbound interface_name=%q, got inbounds=%v", dockerHostTunInterface, doc["inbounds"])
+		}
+	}
+}

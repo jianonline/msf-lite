@@ -1,20 +1,79 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import {
+  ArrowDown,
+  ArrowRightLeft,
+  ArrowUp,
   Box,
   CheckCircle2,
   Download,
   FileCode,
+  Lock,
+  Network,
   Play,
+  Plus,
   RefreshCw,
+  RotateCcw,
   Save,
   ScrollText,
+  Shield,
   Square,
+  Trash2,
   Wrench,
 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { api, apiData, formatBytes, formatPercent } from "@/lib/api";
 import { useApiPath } from "@/lib/use-api";
+
+type SingBoxTab = "overview" | "nodes" | "rules" | "config" | "logs";
+
+interface SingBoxSubItem {
+  id: string;
+  name: string;
+  url: string;
+  updated_at?: string;
+  node_count?: number;
+  last_error?: string;
+}
+
+interface SingBoxNodeSummary {
+  tag: string;
+  type: string;
+  server: string;
+  server_port: number;
+}
+
+interface SingBoxRuleItem {
+  id: string;
+  enabled: boolean;
+  type: string;
+  value: string;
+  outbound: string;
+  comment?: string;
+}
+
+interface SingBoxRuleSetItem {
+  tag: string;
+  type: string;
+  format: string;
+  url?: string;
+  path?: string;
+  source_provider?: string;
+}
+
+const RULE_TYPES = [
+  { value: "domain", label: "DOMAIN (精确域名)" },
+  { value: "domain_suffix", label: "DOMAIN-SUFFIX (域名后缀)" },
+  { value: "domain_keyword", label: "DOMAIN-KEYWORD (关键词)" },
+  { value: "domain_regex", label: "DOMAIN-REGEX (正则)" },
+  { value: "ip_cidr", label: "IP-CIDR (目标 IP 段)" },
+  { value: "source_ip_cidr", label: "SRC-IP-CIDR (源 IP 段)" },
+  { value: "port", label: "DST-PORT (目标端口)" },
+  { value: "process_name", label: "PROCESS-NAME (进程名)" },
+  { value: "rule_set", label: "RULE-SET (规则集)" },
+];
+
+const OUTBOUND_OPTIONS = ["Proxies", "direct", "block", "Final"];
 
 function displayUptime(value: unknown) {
   if (typeof value === "string" && value) return value;
@@ -27,7 +86,7 @@ function displayUptime(value: unknown) {
   return `${minutes} 分钟`;
 }
 
-export function SingBoxPage({ tab }: { tab: "overview" | "config" | "logs" }) {
+export function SingBoxPage({ tab }: { tab: SingBoxTab }) {
   const status = useApiPath<any>("/api/v1/singbox/status", [], 4000);
   const updateInfo = useApiPath<any>("/api/v1/component-updates/singbox", [], 15000);
   const data = apiData<any>(status.data, {});
@@ -35,36 +94,90 @@ export function SingBoxPage({ tab }: { tab: "overview" | "config" | "logs" }) {
 
   const [busy, setBusy] = useState("");
   const [notice, setNotice] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
+
+  // Config tab state
   const [configText, setConfigText] = useState("");
+  const [configMode, setConfigMode] = useState<"generated" | "custom">("generated");
   const [configLoaded, setConfigLoaded] = useState(false);
   const [configSaving, setConfigSaving] = useState(false);
+
+  // Nodes & subscriptions tab state
+  const [subscriptions, setSubscriptions] = useState<SingBoxSubItem[]>([]);
+  const [manualLinksText, setManualLinksText] = useState("");
+  const [parsedNodes, setParsedNodes] = useState<SingBoxNodeSummary[]>([]);
+  const [nodesLoaded, setNodesLoaded] = useState(false);
+
+  // Rules & rule_sets tab state
+  const [rules, setRules] = useState<SingBoxRuleItem[]>([]);
+  const [ruleSets, setRuleSets] = useState<SingBoxRuleSetItem[]>([]);
+  const [finalOutbound, setFinalOutbound] = useState("Proxies");
+  const [rulesLoaded, setRulesLoaded] = useState(false);
+  const [exportedMihomoYAML, setExportedMihomoYAML] = useState("");
+
+  // Logs tab state
   const [logs, setLogs] = useState<string[]>([]);
 
   const running = Boolean(data.running || data.status === "running");
   const installed = Boolean(data.installed);
+  const activeConfigMode = (data.config_mode || configMode) === "custom" ? "custom" : "generated";
   const ports: Array<{ port: number; name: string; listening: boolean }> = Array.isArray(data.health_ports)
     ? data.health_ports
     : [];
 
-  useEffect(() => {
-    if (tab !== "config") return;
-    let cancelled = false;
+  const loadConfig = useCallback(async () => {
     setConfigLoaded(false);
-    api<any>("/api/v1/singbox/config")
-      .then((res) => {
-        if (cancelled) return;
-        setConfigText(String(res?.content ?? res?.data?.content ?? ""));
-        setConfigLoaded(true);
-      })
-      .catch((err) => {
-        if (cancelled) return;
-        setNotice({ kind: "err", text: err instanceof Error ? err.message : "加载配置失败" });
-        setConfigLoaded(true);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [tab]);
+    try {
+      const res = await api<any>("/api/v1/singbox/config");
+      setConfigText(String(res?.content ?? res?.data?.content ?? ""));
+      setConfigMode((res?.config_mode ?? res?.data?.config_mode) === "custom" ? "custom" : "generated");
+    } catch (err) {
+      setNotice({ kind: "err", text: err instanceof Error ? err.message : "加载配置失败" });
+    } finally {
+      setConfigLoaded(true);
+    }
+  }, []);
+
+  const loadNodes = useCallback(async () => {
+    setNodesLoaded(false);
+    try {
+      const res = await api<any>("/api/v1/singbox/nodes");
+      const payload = apiData<any>(res, {});
+      setSubscriptions(Array.isArray(payload.subscriptions) ? payload.subscriptions : []);
+      setManualLinksText(Array.isArray(payload.manual_links) ? payload.manual_links.join("\n") : "");
+      setParsedNodes(Array.isArray(payload.nodes) ? payload.nodes : []);
+      if (payload.config_mode === "custom" || payload.config_mode === "generated") {
+        setConfigMode(payload.config_mode);
+      }
+    } catch (err) {
+      setNotice({ kind: "err", text: err instanceof Error ? err.message : "加载订阅与节点失败" });
+    } finally {
+      setNodesLoaded(true);
+    }
+  }, []);
+
+  const loadRules = useCallback(async () => {
+    setRulesLoaded(false);
+    try {
+      const res = await api<any>("/api/v1/singbox/rules");
+      const payload = apiData<any>(res, {});
+      setRules(Array.isArray(payload.rules) ? payload.rules : []);
+      setRuleSets(Array.isArray(payload.rule_sets) ? payload.rule_sets : []);
+      setFinalOutbound(String(payload.final || "Proxies"));
+      if (payload.config_mode === "custom" || payload.config_mode === "generated") {
+        setConfigMode(payload.config_mode);
+      }
+    } catch (err) {
+      setNotice({ kind: "err", text: err instanceof Error ? err.message : "加载规则失败" });
+    } finally {
+      setRulesLoaded(true);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (tab === "config") void loadConfig();
+    if (tab === "nodes") void loadNodes();
+    if (tab === "rules") void loadRules();
+  }, [tab, loadConfig, loadNodes, loadRules]);
 
   useEffect(() => {
     if (tab !== "logs") return;
@@ -90,9 +203,7 @@ export function SingBoxPage({ tab }: { tab: "overview" | "config" | "logs" }) {
     setNotice(null);
     try {
       const res = await api<any>(`/api/v1/singbox/${action}`, { method: "POST" });
-      if (res?.success === false) {
-        throw new Error(res.error || "操作失败");
-      }
+      if (res?.success === false) throw new Error(res.error || "操作失败");
       setNotice({
         kind: "ok",
         text: action === "start" ? "Sing-Box 已启动" : action === "stop" ? "Sing-Box 已停止" : "Sing-Box 已重启",
@@ -110,13 +221,143 @@ export function SingBoxPage({ tab }: { tab: "overview" | "config" | "logs" }) {
     setNotice(null);
     try {
       const res = await api<any>("/api/v1/component-updates/singbox/update", { method: "POST" });
-      if (res?.success === false) {
-        throw new Error(res.error || "安装或更新失败");
-      }
+      if (res?.success === false) throw new Error(res.error || "安装或更新失败");
       setNotice({ kind: "ok", text: "Sing-Box 已安装/更新完成" });
       await Promise.all([status.reload(), updateInfo.reload()]);
     } catch (err) {
       setNotice({ kind: "err", text: err instanceof Error ? err.message : "安装或更新失败" });
+    } finally {
+      setBusy("");
+    }
+  };
+
+  const syncFromMihomo = async (fetchSubscriptions = false) => {
+    setBusy("sync");
+    setNotice(null);
+    try {
+      const res = await api<any>("/api/v1/singbox/sync-from-mihomo", {
+        method: "POST",
+        body: JSON.stringify({ fetch_subscriptions: fetchSubscriptions, restart: running }),
+      });
+      if (res?.success === false) throw new Error(res.error || "从 Mihomo 同步失败");
+      const r = apiData<any>(res, {});
+      setNotice({
+        kind: "ok",
+        text: `已从 Mihomo 同步：${r.imported_nodes ?? 0} 个节点、${r.imported_rules ?? 0} 条规则、${r.imported_rule_sets ?? 0} 个规则集`,
+      });
+      await status.reload();
+      if (tab === "nodes") await loadNodes();
+      if (tab === "rules") await loadRules();
+      if (tab === "config") await loadConfig();
+    } catch (err) {
+      setNotice({ kind: "err", text: err instanceof Error ? err.message : "从 Mihomo 同步失败" });
+    } finally {
+      setBusy("");
+    }
+  };
+
+  const switchConfigMode = async (mode: "generated" | "custom") => {
+    setBusy("mode");
+    setNotice(null);
+    try {
+      const res = await api<any>("/api/v1/singbox/config-mode", {
+        method: "POST",
+        body: JSON.stringify({ mode, restart: running }),
+      });
+      if (res?.success === false) throw new Error(res.error || "切换配置模式失败");
+      setConfigMode(mode);
+      setNotice({
+        kind: "ok",
+        text:
+          mode === "custom"
+            ? "已切换为自定义保护模式，修改系统设置不会覆盖 config.json"
+            : "已切回托管生成模式，并按独立节点与规则重新生成 config.json",
+      });
+      await status.reload();
+      if (tab === "config") await loadConfig();
+    } catch (err) {
+      setNotice({ kind: "err", text: err instanceof Error ? err.message : "切换配置模式失败" });
+    } finally {
+      setBusy("");
+    }
+  };
+
+  const saveNodes = async (restart: boolean) => {
+    setBusy("save-nodes");
+    setNotice(null);
+    try {
+      const manualLinks = manualLinksText
+        .split(/\r?\n/)
+        .map((line) => line.trim())
+        .filter(Boolean);
+      const res = await api<any>("/api/v1/singbox/nodes", {
+        method: "PUT",
+        body: JSON.stringify({
+          subscriptions: subscriptions.map((s) => ({ id: s.id, name: s.name, url: s.url })),
+          manual_links: manualLinks,
+          apply: true,
+          restart,
+        }),
+      });
+      if (res?.success === false) throw new Error(res.error || "保存节点失败");
+      setNotice({ kind: "ok", text: `已保存，当前共 ${res?.data?.node_count ?? 0} 个可用节点` });
+      await Promise.all([loadNodes(), status.reload()]);
+    } catch (err) {
+      setNotice({ kind: "err", text: err instanceof Error ? err.message : "保存节点失败" });
+    } finally {
+      setBusy("");
+    }
+  };
+
+  const refreshSubscription = async (id: string) => {
+    setBusy(`refresh-${id}`);
+    setNotice(null);
+    try {
+      const res = await api<any>(`/api/v1/singbox/subscriptions/${encodeURIComponent(id)}/refresh?restart=${running ? "1" : "0"}`, {
+        method: "POST",
+      });
+      if (res?.success === false) throw new Error(res.error || "刷新订阅失败");
+      setNotice({ kind: "ok", text: `订阅刷新完成，共 ${res?.data?.node_count ?? 0} 个节点` });
+      await Promise.all([loadNodes(), status.reload()]);
+    } catch (err) {
+      setNotice({ kind: "err", text: err instanceof Error ? err.message : "刷新订阅失败" });
+    } finally {
+      setBusy("");
+    }
+  };
+
+  const saveRules = async (restart: boolean) => {
+    setBusy("save-rules");
+    setNotice(null);
+    try {
+      const res = await api<any>("/api/v1/singbox/rules", {
+        method: "PUT",
+        body: JSON.stringify({
+          rules,
+          rule_sets: ruleSets,
+          final: finalOutbound,
+          restart,
+        }),
+      });
+      if (res?.success === false) throw new Error(res.error || "保存规则失败");
+      setNotice({ kind: "ok", text: `规则已保存（${rules.length} 条规则，${ruleSets.length} 个规则集）` });
+      await Promise.all([loadRules(), status.reload()]);
+    } catch (err) {
+      setNotice({ kind: "err", text: err instanceof Error ? err.message : "保存规则失败" });
+    } finally {
+      setBusy("");
+    }
+  };
+
+  const exportMihomoRules = async () => {
+    setBusy("export");
+    setNotice(null);
+    try {
+      const res = await api<any>("/api/v1/singbox/rules/export-mihomo", { method: "POST" });
+      setExportedMihomoYAML(String(res?.data?.yaml || ""));
+      setNotice({ kind: "ok", text: "已生成兼容 Mihomo 的 YAML 规则列表" });
+    } catch (err) {
+      setNotice({ kind: "err", text: err instanceof Error ? err.message : "导出失败" });
     } finally {
       setBusy("");
     }
@@ -130,9 +371,7 @@ export function SingBoxPage({ tab }: { tab: "overview" | "config" | "logs" }) {
         method: "POST",
         body: JSON.stringify(content !== undefined ? { content } : {}),
       });
-      if (!res?.valid) {
-        throw new Error(res?.error || "配置校验失败");
-      }
+      if (!res?.valid) throw new Error(res?.error || "配置校验失败");
       setNotice({ kind: "ok", text: "Sing-Box 配置校验通过" });
     } catch (err) {
       setNotice({ kind: "err", text: err instanceof Error ? err.message : "配置校验失败" });
@@ -159,12 +398,13 @@ export function SingBoxPage({ tab }: { tab: "overview" | "config" | "logs" }) {
         method: "PUT",
         body: JSON.stringify({ content: configText, restart }),
       });
-      if (res?.success === false) {
-        throw new Error(res.message || res.error || "保存配置失败");
-      }
+      if (res?.success === false) throw new Error(res.message || res.error || "保存配置失败");
+      setConfigMode("custom");
       setNotice({
         kind: "ok",
-        text: restart && res?.restarted ? "配置已保存并重启 Sing-Box" : "配置已保存",
+        text: restart && res?.restarted
+          ? "配置已保存（已自动启用自定义保护模式）并重启 Sing-Box"
+          : "配置已保存（已自动启用自定义保护模式，设置页修改不会覆盖）",
       });
       await status.reload();
     } catch (err) {
@@ -172,6 +412,15 @@ export function SingBoxPage({ tab }: { tab: "overview" | "config" | "logs" }) {
     } finally {
       setConfigSaving(false);
     }
+  };
+
+  const moveRule = (index: number, delta: number) => {
+    const nextIdx = index + delta;
+    if (nextIdx < 0 || nextIdx >= rules.length) return;
+    const copy = [...rules];
+    const [item] = copy.splice(index, 1);
+    copy.splice(nextIdx, 0, item);
+    setRules(copy);
   };
 
   return (
@@ -184,38 +433,31 @@ export function SingBoxPage({ tab }: { tab: "overview" | "config" | "logs" }) {
             </div>
             <div>
               <h1 className="text-2xl font-bold">Sing-Box</h1>
-              <p className="text-sm text-muted-foreground">通用代理核心运行状态、配置与日志管理</p>
+              <p className="text-sm text-muted-foreground">独立节点存储、规则互转、配置保护与服务管理</p>
             </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <Link
-              href="/singbox/overview"
-              className={
-                "rounded-lg border px-3 py-1.5 text-sm font-medium transition " +
-                (tab === "overview" ? "border-primary bg-primary/10 text-primary" : "border-border hover:bg-accent")
-              }
-            >
-              概览
-            </Link>
-            <Link
-              href="/singbox/config"
-              className={
-                "rounded-lg border px-3 py-1.5 text-sm font-medium transition " +
-                (tab === "config" ? "border-primary bg-primary/10 text-primary" : "border-border hover:bg-accent")
-              }
-            >
-              配置管理
-            </Link>
-            <Link
-              href="/singbox/logs"
-              className={
-                "rounded-lg border px-3 py-1.5 text-sm font-medium transition " +
-                (tab === "logs" ? "border-primary bg-primary/10 text-primary" : "border-border hover:bg-accent")
-              }
-            >
-              日志查看
-            </Link>
+            {(
+              [
+                { key: "overview", label: "概览", href: "/singbox/overview" },
+                { key: "nodes", label: "订阅与节点", href: "/singbox/nodes" },
+                { key: "rules", label: "规则管理", href: "/singbox/rules" },
+                { key: "config", label: "配置管理", href: "/singbox/config" },
+                { key: "logs", label: "日志查看", href: "/singbox/logs" },
+              ] as const
+            ).map((item) => (
+              <Link
+                key={item.key}
+                href={item.href}
+                className={
+                  "rounded-lg border px-3 py-1.5 text-sm font-medium transition " +
+                  (tab === item.key ? "border-primary bg-primary/10 text-primary" : "border-border hover:bg-accent")
+                }
+              >
+                {item.label}
+              </Link>
+            ))}
           </div>
         </div>
 
@@ -243,6 +485,17 @@ export function SingBoxPage({ tab }: { tab: "overview" | "config" | "logs" }) {
                   }
                 >
                   {running ? "运行中" : installed ? "已停止" : "未安装"}
+                </span>
+                <span
+                  className={
+                    "inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs font-medium " +
+                    (activeConfigMode === "custom"
+                      ? "border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300"
+                      : "border-primary/30 bg-primary/10 text-primary")
+                  }
+                >
+                  <Lock className="h-3 w-3" />
+                  {activeConfigMode === "custom" ? "自定义保护模式" : "托管生成模式"}
                 </span>
                 {updateData?.has_update && installed && (
                   <span className="inline-flex items-center rounded-full bg-primary/10 px-2.5 py-0.5 text-xs font-medium text-primary">
@@ -272,12 +525,25 @@ export function SingBoxPage({ tab }: { tab: "overview" | "config" | "logs" }) {
                 </div>
               </div>
 
-              <div className="font-mono text-xs text-muted-foreground">
-                配置路径：{String(data.config_path || "configs/singbox/config.json")}
+              <div className="flex flex-wrap gap-4 text-xs text-muted-foreground">
+                <span>节点：{data.node_count ?? 0}</span>
+                <span>订阅：{data.subscription_count ?? 0}</span>
+                <span>规则：{data.rule_count ?? 0}</span>
+                <span>规则集：{data.rule_set_count ?? 0}</span>
+                <span className="font-mono">配置：{String(data.config_path || "configs/singbox/config.json")}</span>
               </div>
             </div>
 
             <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                disabled={!!busy}
+                onClick={() => void syncFromMihomo(true)}
+                className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-primary/40 bg-primary/10 px-3 text-sm font-medium text-primary transition hover:bg-primary/20 disabled:opacity-50"
+              >
+                <ArrowRightLeft className="h-4 w-4" />
+                {busy === "sync" ? "同步中..." : "从 Mihomo 同步"}
+              </button>
               {!installed || updateData?.has_update ? (
                 <button
                   type="button"
@@ -342,8 +608,395 @@ export function SingBoxPage({ tab }: { tab: "overview" | "config" | "logs" }) {
           )}
         </section>
 
+        {tab === "nodes" && (
+          <div className="space-y-4">
+            <section className="rounded-xl border bg-card p-5 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 font-semibold">
+                  <Network className="h-5 w-5 text-primary" />
+                  HTTP 订阅（支持 Clash YAML / Base64 / Sing-Box JSON）
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setSubscriptions((prev) => [
+                        ...prev,
+                        { id: `sub-${Date.now()}`, name: `订阅 ${prev.length + 1}`, url: "" },
+                      ])
+                    }
+                    className="inline-flex h-8 items-center gap-1 rounded-lg border border-input bg-background px-3 text-xs font-medium hover:bg-accent"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    添加订阅
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!!busy || subscriptions.length === 0}
+                    onClick={() => void refreshSubscription("all")}
+                    className="inline-flex h-8 items-center gap-1 rounded-lg border border-input bg-background px-3 text-xs font-medium hover:bg-accent disabled:opacity-50"
+                  >
+                    <RefreshCw className={"h-3.5 w-3.5 " + (busy === "refresh-all" ? "animate-spin" : "")} />
+                    刷新全部订阅
+                  </button>
+                </div>
+              </div>
+
+              {subscriptions.length === 0 ? (
+                <div className="rounded-lg border border-dashed p-4 text-center text-xs text-muted-foreground">
+                  暂无订阅。可点击“添加订阅”或顶部“从 Mihomo 同步”导入已有订阅与节点。
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  {subscriptions.map((sub, idx) => (
+                    <div key={sub.id || idx} className="grid gap-2 rounded-lg border p-3 sm:grid-cols-[160px_1fr_auto]">
+                      <input
+                        value={sub.name}
+                        onChange={(e) =>
+                          setSubscriptions((list) =>
+                            list.map((item, i) => (i === idx ? { ...item, name: e.target.value } : item))
+                          )
+                        }
+                        placeholder="订阅名称"
+                        className="h-9 rounded-md border bg-background px-2.5 text-xs"
+                      />
+                      <div className="space-y-1">
+                        <input
+                          value={sub.url}
+                          onChange={(e) =>
+                            setSubscriptions((list) =>
+                              list.map((item, i) => (i === idx ? { ...item, url: e.target.value } : item))
+                            )
+                          }
+                          placeholder="https://example.com/subscription"
+                          className="h-9 w-full rounded-md border bg-background px-2.5 font-mono text-xs"
+                        />
+                        <div className="flex flex-wrap gap-3 text-[11px] text-muted-foreground">
+                          <span>已解析节点：{sub.node_count ?? 0}</span>
+                          {sub.updated_at && <span>更新于：{sub.updated_at}</span>}
+                          {sub.last_error && <span className="text-destructive">{sub.last_error}</span>}
+                        </div>
+                      </div>
+                      <div className="flex items-start gap-1">
+                        <button
+                          type="button"
+                          disabled={!!busy || !sub.url}
+                          onClick={() => void refreshSubscription(sub.id)}
+                          className="inline-flex h-9 items-center rounded-md border px-2.5 text-xs hover:bg-accent disabled:opacity-50"
+                          title="拉取更新"
+                        >
+                          <RefreshCw className={"h-3.5 w-3.5 " + (busy === `refresh-${sub.id}` ? "animate-spin" : "")} />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setSubscriptions((list) => list.filter((_, i) => i !== idx))}
+                          className="inline-flex h-9 items-center rounded-md border px-2.5 text-xs text-destructive hover:bg-destructive/10"
+                          title="删除"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              <div className="space-y-2 border-t pt-4">
+                <label className="text-sm font-medium">手工节点分享链接（每行一条，支持协议：VLESS / VMess / Shadowsocks / Trojan / Hysteria2 / TUIC）</label>
+                <textarea
+                  value={manualLinksText}
+                  onChange={(e) => setManualLinksText(e.target.value)}
+                  disabled={!nodesLoaded}
+                  rows={5}
+                  spellCheck={false}
+                  placeholder="每行粘贴一条节点分享链接"
+                  className="w-full rounded-lg border bg-muted/30 p-3 font-mono text-xs focus:outline-none focus:ring-2 focus:ring-primary/40"
+                />
+              </div>
+
+              <div className="flex flex-wrap justify-end gap-2">
+                <button
+                  type="button"
+                  disabled={!!busy}
+                  onClick={() => void saveNodes(false)}
+                  className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-input bg-background px-3 text-xs font-medium hover:bg-accent disabled:opacity-50"
+                >
+                  <Save className="h-3.5 w-3.5" />
+                  保存节点库
+                </button>
+                <button
+                  type="button"
+                  disabled={!!busy}
+                  onClick={() => void saveNodes(true)}
+                  className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-primary px-3 text-xs font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+                >
+                  <Save className="h-3.5 w-3.5" />
+                  保存并应用重启
+                </button>
+              </div>
+            </section>
+
+            <section className="rounded-xl border bg-card p-5 space-y-3">
+              <div className="text-sm font-semibold">已生效节点列表（{parsedNodes.length}）</div>
+              {parsedNodes.length === 0 ? (
+                <div className="text-xs text-muted-foreground">暂无已解析节点。保存订阅后点击“刷新全部订阅”，或粘贴手工分享链接。</div>
+              ) : (
+                <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                  {parsedNodes.map((n) => (
+                    <div key={n.tag} className="rounded-lg border bg-muted/20 p-3 text-xs">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="truncate font-semibold">{n.tag}</span>
+                        <span className="rounded bg-primary/10 px-1.5 py-0.5 font-mono text-[10px] uppercase text-primary">{n.type}</span>
+                      </div>
+                      <div className="mt-1 truncate font-mono text-[11px] text-muted-foreground">
+                        {n.server}:{n.server_port}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
+          </div>
+        )}
+
+        {tab === "rules" && (
+          <div className="space-y-4">
+            <section className="rounded-xl border bg-card p-5 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 font-semibold">
+                  <Shield className="h-5 w-5 text-primary" />
+                  路由规则编辑器（支持与 Mihomo 互转）
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setRules((prev) => [
+                        ...prev,
+                        {
+                          id: `rule-${Date.now()}`,
+                          enabled: true,
+                          type: "domain_suffix",
+                          value: "",
+                          outbound: "Proxies",
+                        },
+                      ])
+                    }
+                    className="inline-flex h-8 items-center gap-1 rounded-lg border border-input bg-background px-3 text-xs font-medium hover:bg-accent"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    新增规则
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!!busy}
+                    onClick={() => void exportMihomoRules()}
+                    className="inline-flex h-8 items-center gap-1 rounded-lg border border-input bg-background px-3 text-xs font-medium hover:bg-accent disabled:opacity-50"
+                  >
+                    <ArrowRightLeft className="h-3.5 w-3.5" />
+                    导出为 Mihomo YAML
+                  </button>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-3 rounded-lg border bg-muted/20 p-3 text-xs">
+                <span className="font-medium">默认兜底出站（route.final）：</span>
+                <select
+                  value={finalOutbound}
+                  onChange={(e) => setFinalOutbound(e.target.value)}
+                  className="h-8 rounded-md border bg-background px-2 text-xs"
+                >
+                  {OUTBOUND_OPTIONS.map((opt) => (
+                    <option key={opt} value={opt}>{opt}</option>
+                  ))}
+                </select>
+              </div>
+
+              {!rulesLoaded ? (
+                <div className="text-xs text-muted-foreground">正在加载规则...</div>
+              ) : rules.length === 0 ? (
+                <div className="rounded-lg border border-dashed p-4 text-center text-xs text-muted-foreground">
+                  暂无自定义规则。可点击“新增规则”或顶部“从 Mihomo 同步”自动转换 Mihomo 规则与规则集。
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  {rules.map((rule, idx) => (
+                    <div key={rule.id || idx} className="grid items-center gap-2 rounded-lg border p-2.5 sm:grid-cols-[auto_170px_1fr_110px_auto]">
+                      <input
+                        type="checkbox"
+                        checked={rule.enabled}
+                        onChange={(e) =>
+                          setRules((list) =>
+                            list.map((r, i) => (i === idx ? { ...r, enabled: e.target.checked } : r))
+                          )
+                        }
+                        className="h-4 w-4 accent-primary"
+                      />
+                      <select
+                        value={rule.type}
+                        onChange={(e) =>
+                          setRules((list) =>
+                            list.map((r, i) => (i === idx ? { ...r, type: e.target.value } : r))
+                          )
+                        }
+                        className="h-8 rounded-md border bg-background px-2 text-xs"
+                      >
+                        {RULE_TYPES.map((t) => (
+                          <option key={t.value} value={t.value}>{t.label}</option>
+                        ))}
+                      </select>
+                      <input
+                        value={rule.value}
+                        onChange={(e) =>
+                          setRules((list) =>
+                            list.map((r, i) => (i === idx ? { ...r, value: e.target.value } : r))
+                          )
+                        }
+                        placeholder="域名 / IP CIDR / 规则集 tag"
+                        className="h-8 rounded-md border bg-background px-2.5 font-mono text-xs"
+                      />
+                      <select
+                        value={rule.outbound}
+                        onChange={(e) =>
+                          setRules((list) =>
+                            list.map((r, i) => (i === idx ? { ...r, outbound: e.target.value } : r))
+                          )
+                        }
+                        className="h-8 rounded-md border bg-background px-2 text-xs"
+                      >
+                        {OUTBOUND_OPTIONS.map((opt) => (
+                          <option key={opt} value={opt}>{opt}</option>
+                        ))}
+                      </select>
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => moveRule(idx, -1)}
+                          className="inline-flex h-8 w-8 items-center justify-center rounded-md border hover:bg-accent"
+                          title="上移"
+                        >
+                          <ArrowUp className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => moveRule(idx, 1)}
+                          className="inline-flex h-8 w-8 items-center justify-center rounded-md border hover:bg-accent"
+                          title="下移"
+                        >
+                          <ArrowDown className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setRules((list) => list.filter((_, i) => i !== idx))}
+                          className="inline-flex h-8 w-8 items-center justify-center rounded-md border text-destructive hover:bg-destructive/10"
+                          title="删除"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              <div className="flex flex-wrap justify-end gap-2">
+                <button
+                  type="button"
+                  disabled={!!busy}
+                  onClick={() => void saveRules(false)}
+                  className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-input bg-background px-3 text-xs font-medium hover:bg-accent disabled:opacity-50"
+                >
+                  <Save className="h-3.5 w-3.5" />
+                  保存规则
+                </button>
+                <button
+                  type="button"
+                  disabled={!!busy}
+                  onClick={() => void saveRules(true)}
+                  className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-primary px-3 text-xs font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+                >
+                  <Save className="h-3.5 w-3.5" />
+                  保存并应用重启
+                </button>
+              </div>
+            </section>
+
+            {exportedMihomoYAML && (
+              <section className="rounded-xl border bg-card p-5 space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-sm font-semibold">导出的 Mihomo YAML 规则</span>
+                  <button
+                    type="button"
+                    onClick={() => setExportedMihomoYAML("")}
+                    className="text-xs text-muted-foreground hover:text-foreground"
+                  >
+                    关闭
+                  </button>
+                </div>
+                <pre className="max-h-60 overflow-auto rounded-lg border bg-muted/30 p-3 font-mono text-xs">{exportedMihomoYAML}</pre>
+              </section>
+            )}
+
+            <section className="rounded-xl border bg-card p-5 space-y-3">
+              <div className="text-sm font-semibold">规则集（route.rule_set，共 {ruleSets.length} 个）</div>
+              <p className="text-xs text-muted-foreground">
+                从 Mihomo 同步时会自动将 MetaCubeX `.mrs` 规则集映射为 `.srs`，并将本地 `.yaml`/`.txt` 规则集转换为 Sing-Box `source` JSON。
+              </p>
+              {ruleSets.length === 0 ? (
+                <div className="text-xs text-muted-foreground">暂无规则集。</div>
+              ) : (
+                <div className="space-y-2">
+                  {ruleSets.map((rs) => (
+                    <div key={rs.tag} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-muted/20 px-3 py-2 text-xs">
+                      <div className="flex items-center gap-2">
+                        <span className="font-mono font-semibold">{rs.tag}</span>
+                        <span className="rounded bg-primary/10 px-1.5 py-0.5 text-[10px] text-primary">{rs.type} / {rs.format}</span>
+                      </div>
+                      <span className="truncate font-mono text-[11px] text-muted-foreground">{rs.url || rs.path}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
+          </div>
+        )}
+
         {tab === "config" && (
           <section className="rounded-xl border bg-card p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-muted/20 p-3 text-xs">
+              <div className="space-y-1">
+                <div className="font-semibold">
+                  当前配置模式：{activeConfigMode === "custom" ? "自定义保护模式 (custom)" : "托管生成模式 (generated)"}
+                </div>
+                <div className="text-muted-foreground">
+                  {activeConfigMode === "custom"
+                    ? "已保护：在系统设置中修改端口、IPv6、DNS 等选项不会覆盖你手工编辑的 config.json。"
+                    : "托管模式：由独立节点库、规则库与系统网络设置自动生成；手动保存下方 JSON 将自动切入自定义保护模式。"}
+                </div>
+              </div>
+              {activeConfigMode === "custom" ? (
+                <button
+                  type="button"
+                  disabled={!!busy}
+                  onClick={() => void switchConfigMode("generated")}
+                  className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-primary/40 bg-primary/10 px-3 text-xs font-medium text-primary hover:bg-primary/20 disabled:opacity-50"
+                >
+                  <RotateCcw className="h-3.5 w-3.5" />
+                  切回托管生成模式
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  disabled={!!busy}
+                  onClick={() => void switchConfigMode("custom")}
+                  className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-input bg-background px-3 text-xs font-medium hover:bg-accent disabled:opacity-50"
+                >
+                  <Lock className="h-3.5 w-3.5" />
+                  锁定为自定义模式
+                </button>
+              )}
+            </div>
+
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-2 font-semibold">
                 <FileCode className="h-5 w-5 text-primary" />

@@ -31,6 +31,15 @@ func (a *App) registerSingBoxRoutes(mux *http.ServeMux) {
 		mux.HandleFunc("POST "+prefix+"/config", a.handleSingBoxConfigSwitch)
 		mux.HandleFunc("PUT "+prefix+"/config/{path...}", a.handleSingBoxConfigPut)
 		mux.HandleFunc("POST "+prefix+"/config/{id}/rollback", a.handleSingBoxConfigRollback)
+		mux.HandleFunc("GET "+prefix+"/config-mode", a.handleSingBoxConfigModeGet)
+		mux.HandleFunc("POST "+prefix+"/config-mode", a.handleSingBoxConfigModeSet)
+		mux.HandleFunc("GET "+prefix+"/nodes", a.handleSingBoxNodesGet)
+		mux.HandleFunc("PUT "+prefix+"/nodes", a.handleSingBoxNodesPut)
+		mux.HandleFunc("POST "+prefix+"/subscriptions/{id}/refresh", a.handleSingBoxSubscriptionRefresh)
+		mux.HandleFunc("GET "+prefix+"/rules", a.handleSingBoxRulesGet)
+		mux.HandleFunc("PUT "+prefix+"/rules", a.handleSingBoxRulesPut)
+		mux.HandleFunc("POST "+prefix+"/rules/export-mihomo", a.handleSingBoxRulesExportMihomo)
+		mux.HandleFunc("POST "+prefix+"/sync-from-mihomo", a.handleSingBoxSyncFromMihomo)
 		mux.HandleFunc("POST "+prefix+"/validate", a.handleSingBoxValidate)
 		mux.HandleFunc("GET "+prefix+"/logs", a.handleSingBoxLogs)
 	}
@@ -38,8 +47,15 @@ func (a *App) registerSingBoxRoutes(mux *http.ServeMux) {
 
 func (a *App) handleSingBoxStatus(w http.ResponseWriter, r *http.Request) {
 	data := a.enhancedServiceStatus("singbox")
+	nodeStore := a.readSingBoxNodeStore()
+	ruleStore := a.readSingBoxRuleStore()
 	data["active_core"] = a.activeProxyCore()
 	data["is_active"] = a.activeProxyCore() == "singbox"
+	data["config_mode"] = a.singboxConfigMode()
+	data["node_count"] = len(nodeStore.collectAllNodes())
+	data["subscription_count"] = len(nodeStore.Subscriptions)
+	data["rule_count"] = len(ruleStore.Rules)
+	data["rule_set_count"] = len(ruleStore.RuleSets)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"success": true,
 		"data":    data,
@@ -210,12 +226,14 @@ func (a *App) handleSingBoxConfig(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"success": true,
-		"path":    rel,
-		"content": content,
+		"success":     true,
+		"path":        rel,
+		"content":     content,
+		"config_mode": a.singboxConfigMode(),
 		"data": map[string]any{
-			"path":    rel,
-			"content": content,
+			"path":        rel,
+			"content":     content,
+			"config_mode": a.singboxConfigMode(),
 		},
 	})
 }
@@ -227,9 +245,10 @@ func (a *App) handleSingBoxConfigPut(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req struct {
-		Content string `json:"content"`
-		Comment string `json:"comment"`
-		Restart bool   `json:"restart"`
+		Content       string `json:"content"`
+		Comment       string `json:"comment"`
+		Restart       bool   `json:"restart"`
+		KeepGenerated bool   `json:"keep_generated"`
 	}
 	if err := decodeJSON(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
@@ -252,13 +271,17 @@ func (a *App) handleSingBoxConfigPut(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "write_failed", err.Error())
 		return
 	}
+	if rel == singboxActiveConfigRelPath && !req.KeepGenerated {
+		a.setSingBoxConfigMode("custom")
+	}
 	restarted := false
 	if (req.Restart || isTruthy(r.URL.Query().Get("restart"))) && a.Services.Status("singbox").Running {
 		if _, err := a.Services.Restart(r.Context(), "singbox"); err != nil {
 			writeJSON(w, http.StatusOK, map[string]any{
-				"success":    false,
-				"error":      "saved but restart failed: " + err.Error(),
-				"history_id": historyID,
+				"success":     false,
+				"error":       "saved but restart failed: " + err.Error(),
+				"history_id":  historyID,
+				"config_mode": a.singboxConfigMode(),
 			})
 			return
 		}
@@ -268,10 +291,11 @@ func (a *App) handleSingBoxConfigPut(w http.ResponseWriter, r *http.Request) {
 		a.audit(user, "config.update", "config", rel, true, "")
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"success":    true,
-		"path":       rel,
-		"history_id": historyID,
-		"restarted":  restarted,
+		"success":     true,
+		"path":        rel,
+		"history_id":  historyID,
+		"restarted":   restarted,
+		"config_mode": a.singboxConfigMode(),
 	})
 }
 
@@ -448,4 +472,331 @@ func (a *App) validateSingBoxConfigContent(ctx context.Context, content string) 
 		return fmt.Errorf("sing-box check failed: %s", msg)
 	}
 	return nil
+}
+
+func (a *App) handleSingBoxConfigModeGet(w http.ResponseWriter, r *http.Request) {
+	nodeStore := a.readSingBoxNodeStore()
+	ruleStore := a.readSingBoxRuleStore()
+	writeJSON(w, http.StatusOK, map[string]any{
+		"success": true,
+		"data": map[string]any{
+			"mode":               a.singboxConfigMode(),
+			"node_count":         len(nodeStore.collectAllNodes()),
+			"subscription_count": len(nodeStore.Subscriptions),
+			"rule_count":         len(ruleStore.Rules),
+			"rule_set_count":     len(ruleStore.RuleSets),
+		},
+	})
+}
+
+func (a *App) handleSingBoxConfigModeSet(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Mode    string `json:"mode"`
+		Restart bool   `json:"restart"`
+	}
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
+		return
+	}
+	mode := strings.ToLower(strings.TrimSpace(req.Mode))
+	if mode != "generated" && mode != "custom" {
+		writeError(w, http.StatusBadRequest, "bad_request", "mode must be generated or custom")
+		return
+	}
+	a.setSingBoxConfigMode(mode)
+	if mode == "generated" {
+		if err := a.applyManagedSingBoxConfig(r.Context(), req.Restart); err != nil {
+			writeJSON(w, http.StatusOK, map[string]any{
+				"success": false,
+				"error":   err.Error(),
+				"mode":    a.singboxConfigMode(),
+			})
+			return
+		}
+	}
+	if user := currentUser(r); user != nil {
+		a.audit(user, "singbox.config_mode", "config", singboxActiveConfigRelPath, true, mode)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"success": true,
+		"data": map[string]any{
+			"mode": a.singboxConfigMode(),
+		},
+	})
+}
+
+func (a *App) handleSingBoxNodesGet(w http.ResponseWriter, r *http.Request) {
+	store := a.readSingBoxNodeStore()
+	nodes := store.collectAllNodes()
+	summaries := make([]map[string]any, 0, len(nodes))
+	for _, n := range nodes {
+		summaries = append(summaries, map[string]any{
+			"tag":         fmtAny(n["tag"]),
+			"type":        fmtAny(n["type"]),
+			"server":      fmtAny(n["server"]),
+			"server_port": n["server_port"],
+		})
+	}
+	subs := make([]map[string]any, 0, len(store.Subscriptions))
+	for _, s := range store.Subscriptions {
+		subs = append(subs, map[string]any{
+			"id":         s.ID,
+			"name":       s.Name,
+			"url":        s.URL,
+			"updated_at": s.UpdatedAt,
+			"node_count": len(s.Nodes),
+			"last_error": s.LastError,
+		})
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"success": true,
+		"data": map[string]any{
+			"subscriptions": subs,
+			"manual_links":  store.ManualLinks,
+			"custom_nodes":  store.CustomNodes,
+			"nodes":         summaries,
+			"node_count":    len(summaries),
+			"config_mode":   a.singboxConfigMode(),
+			"updated_at":    store.UpdatedAt,
+		},
+	})
+}
+
+func (a *App) handleSingBoxNodesPut(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Subscriptions []struct {
+			ID   string `json:"id"`
+			Name string `json:"name"`
+			URL  string `json:"url"`
+		} `json:"subscriptions"`
+		ManualLinks []string         `json:"manual_links"`
+		CustomNodes []map[string]any `json:"custom_nodes"`
+		Apply       bool             `json:"apply"`
+		Restart     bool             `json:"restart"`
+	}
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
+		return
+	}
+	existing := a.readSingBoxNodeStore()
+	byURL := map[string]SingBoxSubscription{}
+	for _, s := range existing.Subscriptions {
+		byURL[strings.TrimSpace(s.URL)] = s
+	}
+	nextSubs := make([]SingBoxSubscription, 0, len(req.Subscriptions))
+	for i, s := range req.Subscriptions {
+		u := strings.TrimSpace(s.URL)
+		if u == "" {
+			continue
+		}
+		id := sanitizeRuleSetTag(firstNonEmpty(s.ID, s.Name, fmt.Sprintf("sub-%d", i+1)))
+		if id == "" {
+			id = fmt.Sprintf("sub-%d", i+1)
+		}
+		item := SingBoxSubscription{
+			ID:   id,
+			Name: firstNonEmpty(strings.TrimSpace(s.Name), id),
+			URL:  u,
+		}
+		if prev, ok := byURL[u]; ok {
+			item.Nodes = prev.Nodes
+			item.NodeCount = len(prev.Nodes)
+			item.UpdatedAt = prev.UpdatedAt
+			item.LastError = prev.LastError
+		}
+		nextSubs = append(nextSubs, item)
+	}
+	links := make([]string, 0, len(req.ManualLinks))
+	for _, line := range req.ManualLinks {
+		line = strings.TrimSpace(line)
+		if line != "" && !strings.HasPrefix(line, "#") {
+			links = append(links, line)
+		}
+	}
+	nextStore := SingBoxNodeStore{
+		Subscriptions: nextSubs,
+		ManualLinks:   uniqueStrings(links),
+		CustomNodes:   existing.CustomNodes,
+	}
+	if req.CustomNodes != nil {
+		nextStore.CustomNodes = req.CustomNodes
+	}
+	if err := a.writeSingBoxNodeStore(nextStore); err != nil {
+		writeError(w, http.StatusInternalServerError, "write_failed", err.Error())
+		return
+	}
+	if req.Apply || a.singboxConfigMode() == "generated" {
+		if err := a.applyManagedSingBoxConfig(r.Context(), req.Restart); err != nil {
+			writeJSON(w, http.StatusOK, map[string]any{"success": false, "error": err.Error()})
+			return
+		}
+	}
+	if user := currentUser(r); user != nil {
+		a.audit(user, "singbox.nodes.update", "config", singboxNodesStoreRelPath, true, "")
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"success": true,
+		"data": map[string]any{
+			"node_count":         len(nextStore.collectAllNodes()),
+			"subscription_count": len(nextStore.Subscriptions),
+			"config_mode":        a.singboxConfigMode(),
+		},
+	})
+}
+
+func (a *App) handleSingBoxSubscriptionRefresh(w http.ResponseWriter, r *http.Request) {
+	targetID := strings.TrimSpace(r.PathValue("id"))
+	store := a.readSingBoxNodeStore()
+	updated := 0
+	var errs []string
+	for i := range store.Subscriptions {
+		if targetID != "all" && store.Subscriptions[i].ID != targetID {
+			continue
+		}
+		nodes, err := a.fetchSingBoxSubscription(r.Context(), store.Subscriptions[i].URL)
+		if err != nil {
+			store.Subscriptions[i].LastError = err.Error()
+			errs = append(errs, fmt.Sprintf("%s: %v", store.Subscriptions[i].Name, err))
+			continue
+		}
+		store.Subscriptions[i].Nodes = nodes
+		store.Subscriptions[i].NodeCount = len(nodes)
+		store.Subscriptions[i].LastError = ""
+		store.Subscriptions[i].UpdatedAt = nowString()
+		updated++
+	}
+	if err := a.writeSingBoxNodeStore(store); err != nil {
+		writeError(w, http.StatusInternalServerError, "write_failed", err.Error())
+		return
+	}
+	if a.singboxConfigMode() == "generated" {
+		_ = a.applyManagedSingBoxConfig(r.Context(), isTruthy(r.URL.Query().Get("restart")))
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"success": len(errs) == 0,
+		"error":   strings.Join(errs, "; "),
+		"data": map[string]any{
+			"updated":    updated,
+			"node_count": len(store.collectAllNodes()),
+			"errors":     errs,
+		},
+	})
+}
+
+func (a *App) handleSingBoxRulesGet(w http.ResponseWriter, r *http.Request) {
+	store := a.readSingBoxRuleStore()
+	writeJSON(w, http.StatusOK, map[string]any{
+		"success": true,
+		"data": map[string]any{
+			"rules":       store.Rules,
+			"rule_sets":   store.RuleSets,
+			"final":       store.Final,
+			"config_mode": a.singboxConfigMode(),
+			"updated_at":  store.UpdatedAt,
+		},
+	})
+}
+
+func (a *App) handleSingBoxRulesPut(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Rules    []SingBoxRuleItem    `json:"rules"`
+		RuleSets []SingBoxRuleSetItem `json:"rule_sets"`
+		Final    string               `json:"final"`
+		Restart  bool                 `json:"restart"`
+	}
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
+		return
+	}
+	existing := a.readSingBoxRuleStore()
+	next := SingBoxRuleStore{
+		Rules:    req.Rules,
+		RuleSets: req.RuleSets,
+		Final:    firstNonEmpty(strings.TrimSpace(req.Final), existing.Final, "Proxies"),
+	}
+	if next.Rules == nil {
+		next.Rules = []SingBoxRuleItem{}
+	}
+	if next.RuleSets == nil {
+		next.RuleSets = existing.RuleSets
+	}
+	for i := range next.Rules {
+		if strings.TrimSpace(next.Rules[i].ID) == "" {
+			next.Rules[i].ID = fmt.Sprintf("rule-%d", i+1)
+		}
+	}
+	if err := a.writeSingBoxRuleStore(next); err != nil {
+		writeError(w, http.StatusInternalServerError, "write_failed", err.Error())
+		return
+	}
+	if a.singboxConfigMode() == "generated" {
+		if err := a.applyManagedSingBoxConfig(r.Context(), req.Restart); err != nil {
+			writeJSON(w, http.StatusOK, map[string]any{"success": false, "error": err.Error()})
+			return
+		}
+	}
+	if user := currentUser(r); user != nil {
+		a.audit(user, "singbox.rules.update", "config", singboxRulesStoreRelPath, true, "")
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"success": true,
+		"data": map[string]any{
+			"rule_count":     len(next.Rules),
+			"rule_set_count": len(next.RuleSets),
+			"config_mode":    a.singboxConfigMode(),
+		},
+	})
+}
+
+func (a *App) handleSingBoxRulesExportMihomo(w http.ResponseWriter, r *http.Request) {
+	store := a.readSingBoxRuleStore()
+	exported := exportSingBoxRulesToMihomo(store.Rules, store.Final)
+	var b strings.Builder
+	b.WriteString("rules:\n")
+	for _, line := range exported {
+		b.WriteString("  - ")
+		b.WriteString(line)
+		b.WriteByte('\n')
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"success": true,
+		"data": map[string]any{
+			"rules": exported,
+			"yaml":  b.String(),
+		},
+	})
+}
+
+func (a *App) handleSingBoxSyncFromMihomo(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		FetchSubscriptions bool `json:"fetch_subscriptions"`
+		Restart            bool `json:"restart"`
+	}
+	_ = decodeJSON(r, &req)
+	report, err := a.syncSingBoxFromMihomo(r.Context(), req.FetchSubscriptions)
+	if err != nil {
+		writeJSON(w, http.StatusOK, map[string]any{
+			"success": false,
+			"error":   err.Error(),
+		})
+		return
+	}
+	if a.singboxConfigMode() == "generated" {
+		if err := a.applyManagedSingBoxConfig(r.Context(), req.Restart); err != nil {
+			writeJSON(w, http.StatusOK, map[string]any{
+				"success": false,
+				"error":   err.Error(),
+				"data":    report,
+			})
+			return
+		}
+	}
+	if user := currentUser(r); user != nil {
+		a.audit(user, "singbox.sync_from_mihomo", "config", singboxActiveConfigRelPath, true, "")
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"success":     true,
+		"data":        report,
+		"config_mode": a.singboxConfigMode(),
+	})
 }

@@ -2,6 +2,7 @@ package server
 
 import (
 	"bytes"
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -134,7 +135,9 @@ func (a *App) ensureDefaultConfigs() error {
 		"configs/app.yaml":             a.renderAppYAML(cfg),
 		"configs/mosdns/config.yaml":   a.renderMosDNSYAML(cfg),
 		"configs/network/network.yaml": a.renderNetworkYAML(cfg),
-		"configs/singbox/config.json":  a.renderSingBoxJSON(cfg),
+	}
+	if a.singboxConfigMode() != "custom" {
+		files["configs/singbox/config.json"] = a.renderSingBoxJSON(cfg)
 	}
 	mosDNSFiles, err := a.renderMosDNSManagedFiles(cfg)
 	if err != nil {
@@ -182,7 +185,12 @@ func (a *App) writeGeneratedConfigs(cfg SetupConfig) error {
 		"configs/app.yaml":             a.renderAppYAML(cfg),
 		"configs/mosdns/config.yaml":   a.renderMosDNSYAML(cfg),
 		"configs/network/network.yaml": a.renderNetworkYAML(cfg),
-		"configs/singbox/config.json":  a.renderSingBoxJSON(cfg),
+	}
+	if normalizeProxyCore(cfg.ProxyCore) == "singbox" && a.singboxConfigMode() != "custom" {
+		a.syncSingBoxFromMihomoIfEmpty(context.Background())
+	}
+	if a.singboxConfigMode() != "custom" {
+		files["configs/singbox/config.json"] = a.renderSingBoxJSON(cfg)
 	}
 	mosDNSFiles, err := a.renderMosDNSManagedFiles(cfg)
 	if err != nil {
@@ -500,8 +508,10 @@ func (a *App) renderSingBoxJSON(cfg SetupConfig) string {
 			"route_address":         mihomoTunRouteAddresses(cfg),
 			"route_exclude_address": mihomoTunRouteExcludeAddresses(cfg),
 		}
+		// Keep Linux TUN interface name aligned with Mihomo and docker_host_tun_route.go
+		// since only one proxy core runs at a time.
 		if !IsMacOSRuntime() {
-			tunInbound["interface_name"] = "singbox"
+			tunInbound["interface_name"] = dockerHostTunInterface
 		}
 		inbounds = append(inbounds, tunInbound)
 	} else {
@@ -522,6 +532,141 @@ func (a *App) renderSingBoxJSON(cfg SetupConfig) string {
 		)
 	}
 
+	// Collect independent Sing-Box nodes (subscriptions + manual links + custom nodes)
+	var nodeOutbounds []map[string]any
+	if a != nil {
+		nodeOutbounds = a.readSingBoxNodeStore().collectAllNodes()
+	}
+	nodeTags := make([]string, 0, len(nodeOutbounds))
+	for _, ob := range nodeOutbounds {
+		if tag := strings.TrimSpace(fmtAny(ob["tag"])); tag != "" {
+			nodeTags = append(nodeTags, tag)
+		}
+	}
+
+	outbounds := make([]map[string]any, 0, len(nodeOutbounds)+6)
+	if len(nodeTags) > 0 {
+		proxiesMembers := append([]string{"Auto", "Manual"}, nodeTags...)
+		proxiesMembers = append(proxiesMembers, "direct")
+		manualMembers := append([]string{}, nodeTags...)
+		manualMembers = append(manualMembers, "direct")
+		outbounds = append(outbounds,
+			map[string]any{
+				"type":      "selector",
+				"tag":       "Proxies",
+				"outbounds": proxiesMembers,
+				"default":   "Auto",
+			},
+			map[string]any{
+				"type":      "urltest",
+				"tag":       "Auto",
+				"outbounds": nodeTags,
+				"url":       "https://www.gstatic.com/generate_204",
+				"interval":  "5m",
+				"tolerance": 50,
+			},
+			map[string]any{
+				"type":      "selector",
+				"tag":       "Manual",
+				"outbounds": manualMembers,
+				"default":   nodeTags[0],
+			},
+		)
+	} else {
+		outbounds = append(outbounds,
+			map[string]any{
+				"type":      "selector",
+				"tag":       "Proxies",
+				"outbounds": []string{"direct"},
+				"default":   "direct",
+			},
+			map[string]any{
+				"type":      "selector",
+				"tag":       "Manual",
+				"outbounds": []string{"direct"},
+				"default":   "direct",
+			},
+		)
+	}
+	outbounds = append(outbounds,
+		map[string]any{
+			"type":      "selector",
+			"tag":       "Final",
+			"outbounds": []string{"Proxies", "Direct"},
+			"default":   "Proxies",
+		},
+		map[string]any{
+			"type":      "selector",
+			"tag":       "Direct",
+			"outbounds": []string{"direct"},
+			"default":   "direct",
+		},
+		map[string]any{
+			"type": "direct",
+			"tag":  "direct",
+		},
+	)
+	outbounds = append(outbounds, nodeOutbounds...)
+
+	// Collect managed rules and rule_sets
+	var ruleStore SingBoxRuleStore
+	if a != nil {
+		ruleStore = a.readSingBoxRuleStore()
+	}
+	routeRules := []map[string]any{
+		{"inbound": "dns-in", "action": "hijack-dns"},
+		{"ip_is_private": true, "outbound": "direct"},
+	}
+	for _, item := range ruleStore.Rules {
+		if r, ok := singBoxRuleItemToRouteRule(item); ok {
+			routeRules = append(routeRules, r)
+		}
+	}
+	routeRuleSets := make([]map[string]any, 0, len(ruleStore.RuleSets))
+	for _, rs := range ruleStore.RuleSets {
+		entry := map[string]any{
+			"tag":    rs.Tag,
+			"type":   rs.Type,
+			"format": rs.Format,
+		}
+		if rs.Type == "remote" {
+			entry["url"] = rs.URL
+			if rs.DownloadDetour != "" {
+				entry["download_detour"] = rs.DownloadDetour
+			}
+			if rs.UpdateInterval != "" {
+				entry["update_interval"] = rs.UpdateInterval
+			}
+		} else {
+			entry["path"] = rs.Path
+		}
+		routeRuleSets = append(routeRuleSets, entry)
+	}
+
+	finalOutbound := firstNonEmpty(strings.TrimSpace(ruleStore.Final), "Final")
+	route := map[string]any{
+		"auto_detect_interface": true,
+		"rules":                 routeRules,
+		"final":                 finalOutbound,
+	}
+	if len(routeRuleSets) > 0 {
+		route["rule_set"] = routeRuleSets
+	}
+	if !isTUNProxyMode(cfg.LinuxProxyMode) {
+		route["default_mark"] = 1
+	}
+
+	// DNS config aligned with MosDNS (:53 -> :6666 FakeIP handoff, :8888 direct resolver)
+	fakeIPCfg := map[string]any{
+		"enabled":     true,
+		"inet4_range": fakeIPv4RouteCIDR(cfg.FakeIPRangeV4),
+	}
+	fakeIPQueryTypes := []string{"A"}
+	if cfg.EnableIPv6 {
+		fakeIPCfg["inet6_range"] = fakeIPv6RouteCIDR(cfg.FakeIPRangeV6)
+		fakeIPQueryTypes = []string{"A", "AAAA"}
+	}
+
 	clashAPI := map[string]any{
 		"external_controller": "0.0.0.0:9090",
 		"external_ui":         "../mihomo/ui",
@@ -531,18 +676,6 @@ func (a *App) renderSingBoxJSON(cfg SetupConfig) string {
 		if secret := strings.TrimSpace(a.mihomoControllerSecret()); secret != "" {
 			clashAPI["secret"] = secret
 		}
-	}
-
-	route := map[string]any{
-		"auto_detect_interface": true,
-		"rules": []map[string]any{
-			{"inbound": "dns-in", "action": "hijack-dns"},
-			{"ip_is_private": true, "outbound": "direct"},
-		},
-		"final": "Proxies",
-	}
-	if !isTUNProxyMode(cfg.LinuxProxyMode) {
-		route["default_mark"] = 1
 	}
 
 	doc := map[string]any{
@@ -562,24 +695,34 @@ func (a *App) renderSingBoxJSON(cfg SetupConfig) string {
 					"address": "udp://127.0.0.1:3333",
 					"detour":  "direct",
 				},
+				{
+					"tag":     "fakeip",
+					"address": "fakeip",
+				},
 			},
-			"final": "mosdns-local",
+			"rules": []map[string]any{
+				{
+					"outbound": "any",
+					"server":   "mosdns-local",
+				},
+				{
+					"inbound":    []string{"dns-in"},
+					"query_type": fakeIPQueryTypes,
+					"server":     "fakeip",
+				},
+			},
+			"fakeip":            fakeIPCfg,
+			"independent_cache": true,
+			"final":             "mosdns-local",
 		},
-		"inbounds": inbounds,
-		"outbounds": []map[string]any{
-			{
-				"type":      "selector",
-				"tag":       "Proxies",
-				"outbounds": []string{"direct"},
-				"default":   "direct",
-			},
-			{
-				"type": "direct",
-				"tag":  "direct",
-			},
-		},
-		"route": route,
+		"inbounds":  inbounds,
+		"outbounds": outbounds,
+		"route":     route,
 		"experimental": map[string]any{
+			"cache_file": map[string]any{
+				"enabled":      true,
+				"store_fakeip": true,
+			},
 			"clash_api": clashAPI,
 		},
 	}

@@ -1,0 +1,834 @@
+package server
+
+import (
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+
+	"gopkg.in/yaml.v3"
+)
+
+// SingBoxRuleItem represents a managed routing rule editable in the UI and
+// convertible between Mihomo and Sing-Box formats.
+type SingBoxRuleItem struct {
+	ID       string `json:"id"`
+	Enabled  bool   `json:"enabled"`
+	Type     string `json:"type"` // domain, domain_suffix, domain_keyword, domain_regex, ip_cidr, source_ip_cidr, port, process_name, rule_set
+	Value    string `json:"value"`
+	Outbound string `json:"outbound"` // Proxies, Direct, block, Final, etc.
+	Comment  string `json:"comment,omitempty"`
+}
+
+// SingBoxRuleSetItem represents a Sing-Box 1.11+ route.rule_set entry.
+type SingBoxRuleSetItem struct {
+	Tag            string `json:"tag"`
+	Type           string `json:"type"`   // remote | local
+	Format         string `json:"format"` // binary (.srs) | source (.json)
+	URL            string `json:"url,omitempty"`
+	Path           string `json:"path,omitempty"`
+	DownloadDetour string `json:"download_detour,omitempty"`
+	UpdateInterval string `json:"update_interval,omitempty"`
+	SourceProvider string `json:"source_provider,omitempty"`
+}
+
+// mihomoProxyToSingBoxOutbound converts a Clash/Mihomo proxy map into a
+// Sing-Box outbound object. Returns (nil, false) for unsupported types.
+func mihomoProxyToSingBoxOutbound(proxy map[string]any) (map[string]any, bool) {
+	if len(proxy) == 0 {
+		return nil, false
+	}
+	typ := strings.ToLower(strings.TrimSpace(fmtAny(proxy["type"])))
+	name := strings.TrimSpace(fmtAny(proxy["name"]))
+	server := strings.TrimSpace(fmtAny(proxy["server"]))
+	port := parseProxyPort(fmtAny(proxy["port"]), 0)
+	if name == "" || server == "" || port <= 0 {
+		return nil, false
+	}
+
+	buildTLS := func(defaultEnabled bool) map[string]any {
+		tlsEnabled := defaultEnabled
+		if raw, ok := proxy["tls"]; ok {
+			tlsEnabled = isTruthy(fmtAny(raw))
+		}
+		if !tlsEnabled {
+			return nil
+		}
+		tlsCfg := map[string]any{"enabled": true}
+		if sni := firstNonEmpty(fmtAny(proxy["servername"]), fmtAny(proxy["sni"])); sni != "" {
+			tlsCfg["server_name"] = sni
+		}
+		if isTruthy(fmtAny(proxy["skip-cert-verify"])) {
+			tlsCfg["insecure"] = true
+		}
+		if alpn := stringSliceAny(proxy["alpn"]); len(alpn) > 0 {
+			tlsCfg["alpn"] = alpn
+		}
+		if fp := strings.TrimSpace(fmtAny(proxy["client-fingerprint"])); fp != "" {
+			tlsCfg["utls"] = map[string]any{"enabled": true, "fingerprint": fp}
+		}
+		if ro, ok := proxy["reality-opts"].(map[string]any); ok && len(ro) > 0 {
+			pub := strings.TrimSpace(fmtAny(ro["public-key"]))
+			if pub != "" {
+				reality := map[string]any{"enabled": true, "public_key": pub}
+				if sid := strings.TrimSpace(fmtAny(ro["short-id"])); sid != "" {
+					reality["short_id"] = sid
+				}
+				tlsCfg["reality"] = reality
+				if _, hasUTLS := tlsCfg["utls"]; !hasUTLS {
+					tlsCfg["utls"] = map[string]any{"enabled": true, "fingerprint": "chrome"}
+				}
+			}
+		}
+		return tlsCfg
+	}
+
+	buildTransport := func() map[string]any {
+		netType := strings.ToLower(strings.TrimSpace(fmtAny(proxy["network"])))
+		switch netType {
+		case "ws":
+			t := map[string]any{"type": "ws"}
+			if ws, ok := proxy["ws-opts"].(map[string]any); ok {
+				if p := strings.TrimSpace(fmtAny(ws["path"])); p != "" {
+					t["path"] = p
+				}
+				if hdrs, ok := ws["headers"].(map[string]any); ok && len(hdrs) > 0 {
+					t["headers"] = hdrs
+				}
+			}
+			return t
+		case "grpc":
+			t := map[string]any{"type": "grpc"}
+			if g, ok := proxy["grpc-opts"].(map[string]any); ok {
+				if sn := strings.TrimSpace(fmtAny(g["grpc-service-name"])); sn != "" {
+					t["service_name"] = sn
+				}
+			}
+			return t
+		case "h2", "http":
+			t := map[string]any{"type": "http"}
+			if h, ok := proxy["h2-opts"].(map[string]any); ok {
+				if p := strings.TrimSpace(fmtAny(h["path"])); p != "" {
+					t["path"] = p
+				}
+				if hosts := stringSliceAny(h["host"]); len(hosts) > 0 {
+					t["host"] = hosts
+				}
+			}
+			return t
+		case "httpupgrade":
+			t := map[string]any{"type": "httpupgrade"}
+			if ws, ok := proxy["ws-opts"].(map[string]any); ok {
+				if p := strings.TrimSpace(fmtAny(ws["path"])); p != "" {
+					t["path"] = p
+				}
+				if hdrs, ok := ws["headers"].(map[string]any); ok && len(hdrs) > 0 {
+					if host := strings.TrimSpace(fmtAny(hdrs["Host"])); host != "" {
+						t["host"] = host
+					}
+				}
+			}
+			return t
+		default:
+			return nil
+		}
+	}
+
+	switch typ {
+	case "ss", "shadowsocks":
+		method := firstNonEmpty(fmtAny(proxy["cipher"]), fmtAny(proxy["method"]))
+		password := fmtAny(proxy["password"])
+		if method == "" || password == "" {
+			return nil, false
+		}
+		out := map[string]any{
+			"type":        "shadowsocks",
+			"tag":         name,
+			"server":      server,
+			"server_port": port,
+			"method":      method,
+			"password":    password,
+		}
+		if plugin := strings.TrimSpace(fmtAny(proxy["plugin"])); plugin != "" {
+			out["plugin"] = plugin
+		}
+		return out, true
+
+	case "vmess":
+		uuid := strings.TrimSpace(fmtAny(proxy["uuid"]))
+		if uuid == "" {
+			return nil, false
+		}
+		out := map[string]any{
+			"type":        "vmess",
+			"tag":         name,
+			"server":      server,
+			"server_port": port,
+			"uuid":        uuid,
+			"security":    firstNonEmpty(fmtAny(proxy["cipher"]), "auto"),
+			"alter_id":    parseProxyPort(fmtAny(proxy["alterId"]), 0),
+		}
+		if tlsCfg := buildTLS(false); tlsCfg != nil {
+			out["tls"] = tlsCfg
+		}
+		if tr := buildTransport(); tr != nil {
+			out["transport"] = tr
+		}
+		return out, true
+
+	case "vless":
+		uuid := strings.TrimSpace(fmtAny(proxy["uuid"]))
+		if uuid == "" {
+			return nil, false
+		}
+		out := map[string]any{
+			"type":        "vless",
+			"tag":         name,
+			"server":      server,
+			"server_port": port,
+			"uuid":        uuid,
+		}
+		if flow := strings.TrimSpace(fmtAny(proxy["flow"])); flow != "" {
+			out["flow"] = flow
+		}
+		if tlsCfg := buildTLS(false); tlsCfg != nil {
+			out["tls"] = tlsCfg
+		}
+		if tr := buildTransport(); tr != nil {
+			out["transport"] = tr
+		}
+		return out, true
+
+	case "trojan":
+		password := fmtAny(proxy["password"])
+		if password == "" {
+			return nil, false
+		}
+		out := map[string]any{
+			"type":        "trojan",
+			"tag":         name,
+			"server":      server,
+			"server_port": port,
+			"password":    password,
+		}
+		if tlsCfg := buildTLS(true); tlsCfg != nil {
+			out["tls"] = tlsCfg
+		}
+		if tr := buildTransport(); tr != nil {
+			out["transport"] = tr
+		}
+		return out, true
+
+	case "hysteria2", "hy2":
+		password := firstNonEmpty(fmtAny(proxy["password"]), fmtAny(proxy["auth"]))
+		if password == "" {
+			return nil, false
+		}
+		out := map[string]any{
+			"type":        "hysteria2",
+			"tag":         name,
+			"server":      server,
+			"server_port": port,
+			"password":    password,
+		}
+		if obfs := strings.TrimSpace(fmtAny(proxy["obfs"])); obfs != "" {
+			obfsMap := map[string]any{"type": obfs}
+			if pw := strings.TrimSpace(fmtAny(proxy["obfs-password"])); pw != "" {
+				obfsMap["password"] = pw
+			}
+			out["obfs"] = obfsMap
+		}
+		if tlsCfg := buildTLS(true); tlsCfg != nil {
+			out["tls"] = tlsCfg
+		}
+		return out, true
+
+	case "tuic":
+		uuid := strings.TrimSpace(fmtAny(proxy["uuid"]))
+		if uuid == "" {
+			return nil, false
+		}
+		out := map[string]any{
+			"type":               "tuic",
+			"tag":                name,
+			"server":             server,
+			"server_port":        port,
+			"uuid":               uuid,
+			"password":           fmtAny(proxy["password"]),
+			"congestion_control": firstNonEmpty(fmtAny(proxy["congestion-controller"]), "bbr"),
+		}
+		if tlsCfg := buildTLS(true); tlsCfg != nil {
+			out["tls"] = tlsCfg
+		}
+		return out, true
+
+	case "socks5", "socks":
+		out := map[string]any{
+			"type":        "socks",
+			"tag":         name,
+			"server":      server,
+			"server_port": port,
+		}
+		if u := strings.TrimSpace(fmtAny(proxy["username"])); u != "" {
+			out["username"] = u
+		}
+		if p := fmtAny(proxy["password"]); p != "" {
+			out["password"] = p
+		}
+		return out, true
+
+	case "http":
+		out := map[string]any{
+			"type":        "http",
+			"tag":         name,
+			"server":      server,
+			"server_port": port,
+		}
+		if u := strings.TrimSpace(fmtAny(proxy["username"])); u != "" {
+			out["username"] = u
+		}
+		if p := fmtAny(proxy["password"]); p != "" {
+			out["password"] = p
+		}
+		if tlsCfg := buildTLS(false); tlsCfg != nil {
+			out["tls"] = tlsCfg
+		}
+		return out, true
+
+	default:
+		return nil, false
+	}
+}
+
+func stringSliceAny(v any) []string {
+	switch arr := v.(type) {
+	case []string:
+		return uniqueStrings(arr)
+	case []any:
+		out := make([]string, 0, len(arr))
+		for _, item := range arr {
+			if s := strings.TrimSpace(fmtAny(item)); s != "" {
+				out = append(out, s)
+			}
+		}
+		return uniqueStrings(out)
+	default:
+		if s := strings.TrimSpace(fmtAny(v)); s != "" {
+			return []string{s}
+		}
+		return nil
+	}
+}
+
+// parseSingBoxSubscriptionContent parses raw subscription content (Sing-Box JSON,
+// Clash/Mihomo YAML, or Base64/plain share links) into Sing-Box outbounds.
+func parseSingBoxSubscriptionContent(raw string) []map[string]any {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return nil
+	}
+	// 1. Sing-Box JSON
+	if strings.HasPrefix(trimmed, "{") || strings.HasPrefix(trimmed, "[") {
+		var doc map[string]any
+		if err := json.Unmarshal([]byte(trimmed), &doc); err == nil {
+			if list, ok := doc["outbounds"].([]any); ok {
+				return filterUsableSingBoxNodeOutbounds(list)
+			}
+		}
+		var arr []any
+		if err := json.Unmarshal([]byte(trimmed), &arr); err == nil {
+			return filterUsableSingBoxNodeOutbounds(arr)
+		}
+	}
+	// 2. Clash / Mihomo YAML (proxies: [...])
+	var yamlDoc map[string]any
+	if err := yaml.Unmarshal([]byte(trimmed), &yamlDoc); err == nil {
+		if list, ok := yamlDoc["proxies"].([]any); ok && len(list) > 0 {
+			out := make([]map[string]any, 0, len(list))
+			for _, item := range list {
+				if m, ok := item.(map[string]any); ok {
+					if ob, ok := mihomoProxyToSingBoxOutbound(m); ok {
+						out = append(out, ob)
+					}
+				}
+			}
+			if len(out) > 0 {
+				return out
+			}
+		}
+	}
+	// 3. Plain or Base64 share links
+	text := trimmed
+	if !strings.Contains(text, "://") {
+		if decoded, ok := decodeBase64Subscription(text); ok {
+			text = decoded
+		}
+	}
+	proxies := parseMihomoManualProxyLinks(text)
+	out := make([]map[string]any, 0, len(proxies))
+	for _, p := range proxies {
+		if ob, ok := mihomoProxyToSingBoxOutbound(p); ok {
+			out = append(out, ob)
+		}
+	}
+	return out
+}
+
+func decodeBase64Subscription(raw string) (string, bool) {
+	cleaned := strings.ReplaceAll(strings.ReplaceAll(strings.TrimSpace(raw), "\r", ""), "\n", "")
+	for _, enc := range []*base64.Encoding{base64.StdEncoding, base64.RawStdEncoding, base64.URLEncoding, base64.RawURLEncoding} {
+		if b, err := enc.DecodeString(cleaned); err == nil && strings.Contains(string(b), "://") {
+			return string(b), true
+		}
+	}
+	return "", false
+}
+
+func filterUsableSingBoxNodeOutbounds(raw []any) []map[string]any {
+	skipTypes := map[string]bool{
+		"direct": true, "block": true, "dns": true, "selector": true, "urltest": true,
+	}
+	out := make([]map[string]any, 0, len(raw))
+	for _, item := range raw {
+		m, ok := item.(map[string]any)
+		if !ok {
+			continue
+		}
+		typ := strings.ToLower(strings.TrimSpace(fmtAny(m["type"])))
+		tag := strings.TrimSpace(fmtAny(m["tag"]))
+		if typ == "" || tag == "" || skipTypes[typ] {
+			continue
+		}
+		out = append(out, m)
+	}
+	return out
+}
+
+// mapMihomoTargetToSingBoxOutbound normalizes a Mihomo rule target to a
+// Sing-Box outbound tag used by MSF's generated layout.
+func mapMihomoTargetToSingBoxOutbound(target string) string {
+	t := strings.TrimSpace(target)
+	switch strings.ToUpper(t) {
+	case "DIRECT":
+		return "direct"
+	case "REJECT", "REJECT-DROP", "BLOCK":
+		return "block"
+	case "", "PROXY", "PROXIES":
+		return "Proxies"
+	case "FINAL":
+		return "Final"
+	default:
+		return "Proxies"
+	}
+}
+
+func mapSingBoxOutboundToMihomoTarget(outbound string) string {
+	switch strings.ToLower(strings.TrimSpace(outbound)) {
+	case "direct":
+		return "DIRECT"
+	case "block", "reject":
+		return "REJECT"
+	case "final":
+		return "Final"
+	default:
+		return "Proxies"
+	}
+}
+
+// convertMihomoRuleProviderToSingBox converts a single Mihomo rule-provider entry
+// (remote .mrs/.yaml or local file) into a Sing-Box rule_set entry. For local
+// YAML/text rule files it writes a Sing-Box headless source JSON under
+// configs/singbox/rule_sets/<tag>.json.
+func (a *App) convertMihomoRuleProviderToSingBox(tag string, provider map[string]any) (SingBoxRuleSetItem, bool) {
+	tag = sanitizeRuleSetTag(tag)
+	if tag == "" {
+		return SingBoxRuleSetItem{}, false
+	}
+	rawURL := strings.TrimSpace(fmtAny(provider["url"]))
+	rawPath := strings.TrimSpace(fmtAny(provider["path"]))
+	behavior := strings.ToLower(strings.TrimSpace(fmtAny(provider["behavior"])))
+
+	// 1. Remote .srs directly supported
+	if strings.HasSuffix(strings.ToLower(rawURL), ".srs") {
+		return SingBoxRuleSetItem{
+			Tag:            tag,
+			Type:           "remote",
+			Format:         "binary",
+			URL:            rawURL,
+			DownloadDetour: "Proxies",
+			UpdateInterval: "24h",
+			SourceProvider: tag,
+		}, true
+	}
+
+	// 2. Map MetaCubeX/meta-rules-dat .mrs URLs to official sing-box .srs branch
+	if srsURL, ok := mapMihomoMRSURLToSingBoxSRS(rawURL); ok {
+		return SingBoxRuleSetItem{
+			Tag:            tag,
+			Type:           "remote",
+			Format:         "binary",
+			URL:            srsURL,
+			DownloadDetour: "Proxies",
+			UpdateInterval: "24h",
+			SourceProvider: tag,
+		}, true
+	}
+
+	// 3. Try local Mihomo rule file (.yaml / .txt) and convert to Sing-Box source JSON
+	if rawPath != "" {
+		candidates := []string{rawPath}
+		if !filepath.IsAbs(rawPath) {
+			candidates = append(candidates,
+				filepath.Join(a.DataDir, "configs", "mihomo", rawPath),
+				filepath.Join(a.DataDir, rawPath),
+			)
+		}
+		for _, p := range candidates {
+			if body, err := os.ReadFile(p); err == nil && len(body) > 0 {
+				if sourceJSON, ok := convertMihomoRuleFileToSingBoxSourceJSON(string(body), behavior); ok {
+					relPath := filepath.ToSlash(filepath.Join("rule_sets", tag+".json"))
+					dst := filepath.Join(a.DataDir, "configs", "singbox", filepath.FromSlash(relPath))
+					if err := os.MkdirAll(filepath.Dir(dst), 0o755); err == nil {
+						if err := os.WriteFile(dst, sourceJSON, 0o644); err == nil {
+							return SingBoxRuleSetItem{
+								Tag:            tag,
+								Type:           "local",
+								Format:         "source",
+								Path:           relPath,
+								SourceProvider: tag,
+							}, true
+						}
+					}
+				}
+			}
+		}
+	}
+
+	return SingBoxRuleSetItem{}, false
+}
+
+// mapMihomoMRSURLToSingBoxSRS rewrites MetaCubeX/meta-rules-dat .mrs URLs
+// (geo/geosite/*.mrs, geo/geoip/*.mrs, geo-lite/*) to the matching sing branch .srs URL.
+func mapMihomoMRSURLToSingBoxSRS(rawURL string) (string, bool) {
+	u := strings.TrimSpace(rawURL)
+	lower := strings.ToLower(u)
+	if !strings.HasSuffix(lower, ".mrs") {
+		return "", false
+	}
+	if strings.Contains(lower, "metacubex/meta-rules-dat") {
+		converted := u
+		converted = strings.Replace(converted, "/meta/", "/sing/", 1)
+		converted = strings.Replace(converted, "/refs/heads/meta/", "/refs/heads/sing/", 1)
+		converted = strings.TrimSuffix(converted, ".mrs") + ".srs"
+		return converted, true
+	}
+	return "", false
+}
+
+// convertMihomoRuleFileToSingBoxSourceJSON converts a Clash/Mihomo YAML
+// (payload: [...]) or line-based text rule provider into Sing-Box headless
+// rule-set source JSON (version 2).
+func convertMihomoRuleFileToSingBoxSourceJSON(content, behavior string) ([]byte, bool) {
+	var entries []string
+	var doc struct {
+		Payload []string `yaml:"payload"`
+	}
+	if err := yaml.Unmarshal([]byte(content), &doc); err == nil && len(doc.Payload) > 0 {
+		entries = doc.Payload
+	} else {
+		for _, line := range strings.Split(content, "\n") {
+			line = strings.TrimSpace(line)
+			if line == "" || strings.HasPrefix(line, "#") || strings.HasPrefix(line, "payload:") {
+				continue
+			}
+			line = strings.TrimPrefix(line, "- ")
+			line = strings.Trim(line, `"' `)
+			if line != "" {
+				entries = append(entries, line)
+			}
+		}
+	}
+	if len(entries) == 0 {
+		return nil, false
+	}
+
+	domains := []string{}
+	suffixes := []string{}
+	keywords := []string{}
+	cidrs := []string{}
+
+	for _, entry := range entries {
+		entry = strings.TrimSpace(entry)
+		if entry == "" {
+			continue
+		}
+		if strings.Contains(entry, ",") {
+			parts := strings.Split(entry, ",")
+			if len(parts) >= 2 {
+				kind := strings.ToUpper(strings.TrimSpace(parts[0]))
+				val := strings.TrimSpace(parts[1])
+				switch kind {
+				case "DOMAIN":
+					domains = append(domains, val)
+				case "DOMAIN-SUFFIX":
+					suffixes = append(suffixes, strings.TrimPrefix(val, "."))
+				case "DOMAIN-KEYWORD":
+					keywords = append(keywords, val)
+				case "IP-CIDR", "IP-CIDR6":
+					cidrs = append(cidrs, val)
+				}
+				continue
+			}
+		}
+		switch behavior {
+		case "ipcidr":
+			cidrs = append(cidrs, entry)
+		default:
+			if strings.Contains(entry, "/") && (strings.Contains(entry, ".") || strings.Contains(entry, ":")) {
+				cidrs = append(cidrs, entry)
+			} else if strings.HasPrefix(entry, "+.") {
+				suffixes = append(suffixes, strings.TrimPrefix(entry, "+."))
+			} else if strings.HasPrefix(entry, ".") {
+				suffixes = append(suffixes, strings.TrimPrefix(entry, "."))
+			} else {
+				domains = append(domains, entry)
+			}
+		}
+	}
+
+	rule := map[string]any{}
+	if len(domains) > 0 {
+		rule["domain"] = uniqueStrings(domains)
+	}
+	if len(suffixes) > 0 {
+		rule["domain_suffix"] = uniqueStrings(suffixes)
+	}
+	if len(keywords) > 0 {
+		rule["domain_keyword"] = uniqueStrings(keywords)
+	}
+	if len(cidrs) > 0 {
+		rule["ip_cidr"] = uniqueStrings(cidrs)
+	}
+	if len(rule) == 0 {
+		return nil, false
+	}
+	payload := map[string]any{
+		"version": 2,
+		"rules":   []map[string]any{rule},
+	}
+	raw, err := json.MarshalIndent(payload, "", "  ")
+	if err != nil {
+		return nil, false
+	}
+	return append(raw, '\n'), true
+}
+
+func sanitizeRuleSetTag(raw string) string {
+	raw = strings.ToLower(strings.TrimSpace(raw))
+	var b strings.Builder
+	for _, r := range raw {
+		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') || r == '-' || r == '_' {
+			b.WriteRune(r)
+		} else if r == '.' || r == ' ' || r == '/' {
+			b.WriteByte('-')
+		}
+	}
+	return strings.Trim(b.String(), "-_")
+}
+
+func builtinGeoRuleSet(kind, name string) SingBoxRuleSetItem {
+	name = sanitizeRuleSetTag(name)
+	tag := kind + "-" + name
+	url := fmt.Sprintf("https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/sing/geo/%s/%s.srs", kind, name)
+	return SingBoxRuleSetItem{
+		Tag:            tag,
+		Type:           "remote",
+		Format:         "binary",
+		URL:            url,
+		DownloadDetour: "Proxies",
+		UpdateInterval: "24h",
+		SourceProvider: tag,
+	}
+}
+
+// convertMihomoRulesToSingBox translates a Mihomo YAML rules list plus optional
+// rule-providers map into Sing-Box rules and rule_sets.
+func (a *App) convertMihomoRulesToSingBox(mihomoRules []string, ruleProviders map[string]any) ([]SingBoxRuleItem, []SingBoxRuleSetItem, string) {
+	ruleSetsMap := map[string]SingBoxRuleSetItem{}
+	providerTagMap := map[string]string{}
+	for name, raw := range ruleProviders {
+		if m, ok := raw.(map[string]any); ok {
+			if rs, converted := a.convertMihomoRuleProviderToSingBox(name, m); converted {
+				ruleSetsMap[rs.Tag] = rs
+				providerTagMap[name] = rs.Tag
+				providerTagMap[strings.ToLower(name)] = rs.Tag
+			}
+		}
+	}
+
+	rules := make([]SingBoxRuleItem, 0, len(mihomoRules))
+	finalOutbound := "Proxies"
+	seq := 1
+	addRule := func(typ, val, outbound, comment string) {
+		rules = append(rules, SingBoxRuleItem{
+			ID:       fmt.Sprintf("rule-%d", seq),
+			Enabled:  true,
+			Type:     typ,
+			Value:    val,
+			Outbound: outbound,
+			Comment:  comment,
+		})
+		seq++
+	}
+
+	for _, line := range mihomoRules {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		parts := strings.Split(line, ",")
+		kind := strings.ToUpper(strings.TrimSpace(parts[0]))
+		if kind == "MATCH" && len(parts) >= 2 {
+			finalOutbound = mapMihomoTargetToSingBoxOutbound(parts[1])
+			continue
+		}
+		if len(parts) < 3 {
+			continue
+		}
+		val := strings.TrimSpace(parts[1])
+		outbound := mapMihomoTargetToSingBoxOutbound(parts[2])
+		switch kind {
+		case "DOMAIN":
+			addRule("domain", val, outbound, "imported from Mihomo")
+		case "DOMAIN-SUFFIX":
+			addRule("domain_suffix", strings.TrimPrefix(val, "."), outbound, "imported from Mihomo")
+		case "DOMAIN-KEYWORD":
+			addRule("domain_keyword", val, outbound, "imported from Mihomo")
+		case "DOMAIN-REGEX":
+			addRule("domain_regex", val, outbound, "imported from Mihomo")
+		case "IP-CIDR", "IP-CIDR6":
+			addRule("ip_cidr", val, outbound, "imported from Mihomo")
+		case "SRC-IP-CIDR":
+			addRule("source_ip_cidr", val, outbound, "imported from Mihomo")
+		case "DST-PORT":
+			addRule("port", val, outbound, "imported from Mihomo")
+		case "PROCESS-NAME":
+			addRule("process_name", val, outbound, "imported from Mihomo")
+		case "GEOSITE":
+			rs := builtinGeoRuleSet("geosite", val)
+			ruleSetsMap[rs.Tag] = rs
+			addRule("rule_set", rs.Tag, outbound, "converted from GEOSITE,"+val)
+		case "GEOIP":
+			if strings.EqualFold(val, "private") {
+				continue
+			}
+			rs := builtinGeoRuleSet("geoip", val)
+			ruleSetsMap[rs.Tag] = rs
+			addRule("rule_set", rs.Tag, outbound, "converted from GEOIP,"+val)
+		case "RULE-SET":
+			rsTag, ok := providerTagMap[val]
+			if !ok {
+				rsTag = providerTagMap[strings.ToLower(val)]
+			}
+			if rsTag != "" {
+				addRule("rule_set", rsTag, outbound, "converted from RULE-SET,"+val)
+			}
+		}
+	}
+
+	ruleSets := make([]SingBoxRuleSetItem, 0, len(ruleSetsMap))
+	for _, rs := range ruleSetsMap {
+		ruleSets = append(ruleSets, rs)
+	}
+	return rules, ruleSets, finalOutbound
+}
+
+// exportSingBoxRulesToMihomo exports managed Sing-Box rules back into Mihomo
+// YAML rule strings for bidirectional compatibility.
+func exportSingBoxRulesToMihomo(rules []SingBoxRuleItem, finalOutbound string) []string {
+	out := make([]string, 0, len(rules)+1)
+	for _, item := range rules {
+		if !item.Enabled || strings.TrimSpace(item.Value) == "" {
+			continue
+		}
+		target := mapSingBoxOutboundToMihomoTarget(item.Outbound)
+		switch strings.ToLower(strings.TrimSpace(item.Type)) {
+		case "domain":
+			out = append(out, fmt.Sprintf("DOMAIN,%s,%s", item.Value, target))
+		case "domain_suffix":
+			out = append(out, fmt.Sprintf("DOMAIN-SUFFIX,%s,%s", item.Value, target))
+		case "domain_keyword":
+			out = append(out, fmt.Sprintf("DOMAIN-KEYWORD,%s,%s", item.Value, target))
+		case "domain_regex":
+			out = append(out, fmt.Sprintf("DOMAIN-REGEX,%s,%s", item.Value, target))
+		case "ip_cidr":
+			if strings.Contains(item.Value, ":") {
+				out = append(out, fmt.Sprintf("IP-CIDR6,%s,%s,no-resolve", item.Value, target))
+			} else {
+				out = append(out, fmt.Sprintf("IP-CIDR,%s,%s,no-resolve", item.Value, target))
+			}
+		case "source_ip_cidr":
+			out = append(out, fmt.Sprintf("SRC-IP-CIDR,%s,%s", item.Value, target))
+		case "port":
+			out = append(out, fmt.Sprintf("DST-PORT,%s,%s", item.Value, target))
+		case "process_name":
+			out = append(out, fmt.Sprintf("PROCESS-NAME,%s,%s", item.Value, target))
+		case "rule_set":
+			val := item.Value
+			if strings.HasPrefix(val, "geosite-") {
+				out = append(out, fmt.Sprintf("GEOSITE,%s,%s", strings.TrimPrefix(val, "geosite-"), target))
+			} else if strings.HasPrefix(val, "geoip-") {
+				out = append(out, fmt.Sprintf("GEOIP,%s,%s,no-resolve", strings.TrimPrefix(val, "geoip-"), target))
+			} else {
+				out = append(out, fmt.Sprintf("RULE-SET,%s,%s", val, target))
+			}
+		}
+	}
+	out = append(out, "MATCH,"+mapSingBoxOutboundToMihomoTarget(finalOutbound))
+	return out
+}
+
+func singBoxRuleItemToRouteRule(item SingBoxRuleItem) (map[string]any, bool) {
+	if !item.Enabled {
+		return nil, false
+	}
+	val := strings.TrimSpace(item.Value)
+	if val == "" {
+		return nil, false
+	}
+	outbound := firstNonEmpty(strings.TrimSpace(item.Outbound), "Proxies")
+	r := map[string]any{"outbound": outbound}
+	if strings.EqualFold(outbound, "block") {
+		r = map[string]any{"action": "reject"}
+	}
+	switch strings.ToLower(strings.TrimSpace(item.Type)) {
+	case "domain":
+		r["domain"] = []string{val}
+	case "domain_suffix":
+		r["domain_suffix"] = []string{val}
+	case "domain_keyword":
+		r["domain_keyword"] = []string{val}
+	case "domain_regex":
+		r["domain_regex"] = []string{val}
+	case "ip_cidr":
+		r["ip_cidr"] = []string{val}
+	case "source_ip_cidr":
+		r["source_ip_cidr"] = []string{val}
+	case "process_name":
+		r["process_name"] = []string{val}
+	case "rule_set":
+		r["rule_set"] = []string{val}
+	case "port":
+		p, err := strconv.Atoi(val)
+		if err != nil || p <= 0 {
+			return nil, false
+		}
+		r["port"] = []int{p}
+	default:
+		return nil, false
+	}
+	return r, true
+}

@@ -214,14 +214,16 @@ export function App() {
 
       <Route path="/mihomo" element={proxyCore === "singbox" ? <Navigate to="/singbox/overview" replace /> : protectedRoute(<MihomoPage />)} />
       <Route path="/mihomo/overview" element={proxyCore === "singbox" ? <Navigate to="/singbox/overview" replace /> : protectedRoute(<MihomoOverviewPage />)} />
-      <Route path="/mihomo/proxies" element={proxyCore === "singbox" ? <Navigate to="/singbox/overview" replace /> : protectedRoute(<MihomoProxiesPage />)} />
-      <Route path="/mihomo/rules" element={proxyCore === "singbox" ? <Navigate to="/singbox/overview" replace /> : protectedRoute(<MihomoRulesPage />)} />
+      <Route path="/mihomo/proxies" element={proxyCore === "singbox" ? <Navigate to="/singbox/nodes" replace /> : protectedRoute(<MihomoProxiesPage />)} />
+      <Route path="/mihomo/rules" element={proxyCore === "singbox" ? <Navigate to="/singbox/rules" replace /> : protectedRoute(<MihomoRulesPage />)} />
       <Route path="/mihomo/connections" element={proxyCore === "singbox" ? <Navigate to="/singbox/overview" replace /> : protectedRoute(<MihomoConnectionsPage />)} />
       <Route path="/mihomo/config" element={proxyCore === "singbox" ? <Navigate to="/singbox/config" replace /> : protectedRoute(<MihomoConfigPage />)} />
       <Route path="/mihomo/logs" element={proxyCore === "singbox" ? <Navigate to="/singbox/logs" replace /> : protectedRoute(<MihomoLogsPage />)} />
 
       <Route path="/singbox" element={proxyCore === "mihomo" ? <Navigate to="/mihomo/overview" replace /> : <Navigate to="/singbox/overview" replace />} />
       <Route path="/singbox/overview" element={protectedRoute(<SingBoxPage tab="overview" />)} />
+      <Route path="/singbox/nodes" element={protectedRoute(<SingBoxPage tab="nodes" />)} />
+      <Route path="/singbox/rules" element={protectedRoute(<SingBoxPage tab="rules" />)} />
       <Route path="/singbox/config" element={protectedRoute(<SingBoxPage tab="config" />)} />
       <Route path="/singbox/logs" element={protectedRoute(<LogsPage initialService="singbox" />)} />
 

@@ -177,6 +177,7 @@ func (a *App) EnsureBaseLayout() error {
 		"configs/network",
 		"configs/network/history",
 		"configs/singbox",
+		"configs/singbox/rule_sets",
 		"configs/supervisor/services",
 		"data/binaries/mosdns",
 		"data/binaries/mihomo",

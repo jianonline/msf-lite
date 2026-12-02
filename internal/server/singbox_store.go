@@ -1,0 +1,445 @@
+package server
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"time"
+
+	"gopkg.in/yaml.v3"
+)
+
+const (
+	singboxConfigModeSettingKey = "singbox.config_mode"
+	singboxNodesStoreRelPath    = "configs/singbox/nodes.json"
+	singboxRulesStoreRelPath    = "configs/singbox/rules.json"
+)
+
+type SingBoxSubscription struct {
+	ID        string           `json:"id"`
+	Name      string           `json:"name"`
+	URL       string           `json:"url"`
+	UpdatedAt string           `json:"updated_at,omitempty"`
+	NodeCount int              `json:"node_count"`
+	LastError string           `json:"last_error,omitempty"`
+	Nodes     []map[string]any `json:"nodes,omitempty"`
+}
+
+type SingBoxNodeStore struct {
+	Subscriptions []SingBoxSubscription `json:"subscriptions"`
+	ManualLinks   []string              `json:"manual_links"`
+	CustomNodes   []map[string]any      `json:"custom_nodes,omitempty"`
+	UpdatedAt     string                `json:"updated_at,omitempty"`
+}
+
+type SingBoxRuleStore struct {
+	Rules     []SingBoxRuleItem    `json:"rules"`
+	RuleSets  []SingBoxRuleSetItem `json:"rule_sets"`
+	Final     string               `json:"final"`
+	UpdatedAt string               `json:"updated_at,omitempty"`
+}
+
+func (a *App) singboxConfigMode() string {
+	if a == nil || a.DB == nil {
+		return "generated"
+	}
+	if strings.EqualFold(strings.TrimSpace(a.setting(singboxConfigModeSettingKey, "generated")), "custom") {
+		return "custom"
+	}
+	return "generated"
+}
+
+func (a *App) setSingBoxConfigMode(mode string) {
+	if a == nil || a.DB == nil {
+		return
+	}
+	if strings.EqualFold(strings.TrimSpace(mode), "custom") {
+		a.setSetting(singboxConfigModeSettingKey, "custom")
+		return
+	}
+	a.setSetting(singboxConfigModeSettingKey, "generated")
+}
+
+func (a *App) readSingBoxNodeStore() SingBoxNodeStore {
+	store := SingBoxNodeStore{
+		Subscriptions: []SingBoxSubscription{},
+		ManualLinks:   []string{},
+		CustomNodes:   []map[string]any{},
+	}
+	if a == nil {
+		return store
+	}
+	path := filepath.Join(a.DataDir, filepath.FromSlash(singboxNodesStoreRelPath))
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return store
+	}
+	_ = json.Unmarshal(raw, &store)
+	if store.Subscriptions == nil {
+		store.Subscriptions = []SingBoxSubscription{}
+	}
+	if store.ManualLinks == nil {
+		store.ManualLinks = []string{}
+	}
+	if store.CustomNodes == nil {
+		store.CustomNodes = []map[string]any{}
+	}
+	return store
+}
+
+func (a *App) writeSingBoxNodeStore(store SingBoxNodeStore) error {
+	store.UpdatedAt = nowString()
+	path := filepath.Join(a.DataDir, filepath.FromSlash(singboxNodesStoreRelPath))
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+	raw, err := json.MarshalIndent(store, "", "  ")
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(path, append(raw, '\n'), 0o644)
+}
+
+func (a *App) readSingBoxRuleStore() SingBoxRuleStore {
+	store := SingBoxRuleStore{
+		Rules:    []SingBoxRuleItem{},
+		RuleSets: []SingBoxRuleSetItem{},
+		Final:    "Proxies",
+	}
+	if a == nil {
+		return store
+	}
+	path := filepath.Join(a.DataDir, filepath.FromSlash(singboxRulesStoreRelPath))
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return store
+	}
+	_ = json.Unmarshal(raw, &store)
+	if store.Rules == nil {
+		store.Rules = []SingBoxRuleItem{}
+	}
+	if store.RuleSets == nil {
+		store.RuleSets = []SingBoxRuleSetItem{}
+	}
+	if strings.TrimSpace(store.Final) == "" {
+		store.Final = "Proxies"
+	}
+	return store
+}
+
+func (a *App) writeSingBoxRuleStore(store SingBoxRuleStore) error {
+	store.UpdatedAt = nowString()
+	if strings.TrimSpace(store.Final) == "" {
+		store.Final = "Proxies"
+	}
+	path := filepath.Join(a.DataDir, filepath.FromSlash(singboxRulesStoreRelPath))
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+	raw, err := json.MarshalIndent(store, "", "  ")
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(path, append(raw, '\n'), 0o644)
+}
+
+// collectAllNodes flattens subscriptions, manual links, and custom nodes into
+// deduplicated Sing-Box outbound objects with unique tags.
+func (s SingBoxNodeStore) collectAllNodes() []map[string]any {
+	reserved := map[string]bool{
+		"direct": true, "block": true, "dns-out": true,
+		"Proxies": true, "Auto": true, "Manual": true, "Direct": true, "Final": true,
+	}
+	used := map[string]int{}
+	out := make([]map[string]any, 0)
+	add := func(node map[string]any) {
+		if len(node) == 0 {
+			return
+		}
+		clone := make(map[string]any, len(node))
+		for k, v := range node {
+			clone[k] = v
+		}
+		tag := strings.TrimSpace(fmtAny(clone["tag"]))
+		if tag == "" {
+			tag = fmt.Sprintf("node-%d", len(out)+1)
+		}
+		base := tag
+		for reserved[tag] || used[tag] > 0 {
+			used[base]++
+			tag = fmt.Sprintf("%s-%d", base, used[base])
+		}
+		used[tag] = 1
+		clone["tag"] = tag
+		out = append(out, clone)
+	}
+
+	for _, sub := range s.Subscriptions {
+		for _, node := range sub.Nodes {
+			add(node)
+		}
+	}
+	if len(s.ManualLinks) > 0 {
+		for _, p := range parseMihomoManualProxyLinks(strings.Join(s.ManualLinks, "\n")) {
+			if ob, ok := mihomoProxyToSingBoxOutbound(p); ok {
+				add(ob)
+			}
+		}
+	}
+	for _, node := range s.CustomNodes {
+		add(node)
+	}
+	return out
+}
+
+func (a *App) fetchSingBoxSubscription(ctx context.Context, rawURL string) ([]map[string]any, error) {
+	rawURL = strings.TrimSpace(rawURL)
+	if rawURL == "" {
+		return nil, fmt.Errorf("subscription URL is empty")
+	}
+	reqCtx, cancel := context.WithTimeout(ctx, 25*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, rawURL, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("User-Agent", "sing-box/1.11.0 clash-verge/v1.7.7")
+	client := a.downloadHTTPClient()
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode >= 300 {
+		return nil, fmt.Errorf("subscription fetch failed: %s", resp.Status)
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 16<<20))
+	if err != nil {
+		return nil, err
+	}
+	nodes := parseSingBoxSubscriptionContent(string(body))
+	if len(nodes) == 0 {
+		return nil, fmt.Errorf("no supported proxy nodes found in subscription")
+	}
+	return nodes, nil
+}
+
+type SingBoxSyncReport struct {
+	ImportedSubscriptions int `json:"imported_subscriptions"`
+	ImportedNodes         int `json:"imported_nodes"`
+	ImportedRules         int `json:"imported_rules"`
+	ImportedRuleSets      int `json:"imported_rule_sets"`
+}
+
+// syncSingBoxFromMihomo imports nodes/subscriptions and converts rules/rule-providers
+// from the active Mihomo config and setup snapshot into Sing-Box's independent stores.
+func (a *App) syncSingBoxFromMihomo(ctx context.Context, fetchRemoteSubs bool) (SingBoxSyncReport, error) {
+	var report SingBoxSyncReport
+	nodeStore := a.readSingBoxNodeStore()
+	ruleStore := a.readSingBoxRuleStore()
+
+	existingSubByURL := map[string]int{}
+	for i, s := range nodeStore.Subscriptions {
+		existingSubByURL[strings.TrimSpace(s.URL)] = i
+	}
+	existingLinks := map[string]bool{}
+	for _, l := range nodeStore.ManualLinks {
+		existingLinks[strings.TrimSpace(l)] = true
+	}
+
+	// 1. Read Mihomo setup subscriptions & manual proxies
+	if cfg, ok := a.latestSetupConfig(); ok {
+		for name, rawURL := range parseSubscriptionProviders(cfg.SubscriptionURLs) {
+			u := strings.TrimSpace(rawURL)
+			if u == "" {
+				continue
+			}
+			if _, exists := existingSubByURL[u]; !exists {
+				nodeStore.Subscriptions = append(nodeStore.Subscriptions, SingBoxSubscription{
+					ID:   sanitizeRuleSetTag(firstNonEmpty(name, fmt.Sprintf("sub-%d", len(nodeStore.Subscriptions)+1))),
+					Name: firstNonEmpty(name, "订阅"),
+					URL:  u,
+				})
+				existingSubByURL[u] = len(nodeStore.Subscriptions) - 1
+				report.ImportedSubscriptions++
+			}
+		}
+		for _, line := range strings.Split(cfg.MihomoProxies, "\n") {
+			line = strings.TrimSpace(line)
+			if line == "" || strings.HasPrefix(line, "#") || !strings.Contains(line, "://") {
+				continue
+			}
+			if !existingLinks[line] {
+				nodeStore.ManualLinks = append(nodeStore.ManualLinks, line)
+				existingLinks[line] = true
+			}
+		}
+	}
+
+	// 2. Read active Mihomo config.yaml for inline proxies, proxy-providers, rules, and rule-providers
+	mihomoPath := filepath.Join(a.DataDir, mihomoActiveConfigRelPath)
+	if raw, err := os.ReadFile(mihomoPath); err == nil && len(raw) > 0 {
+		var mihomoDoc map[string]any
+		if err := yaml.Unmarshal(raw, &mihomoDoc); err == nil {
+			// Inline proxies
+			if list, ok := mihomoDoc["proxies"].([]any); ok {
+				existingCustom := map[string]bool{}
+				for _, n := range nodeStore.CustomNodes {
+					existingCustom[strings.TrimSpace(fmtAny(n["tag"]))] = true
+				}
+				for _, item := range list {
+					if m, ok := item.(map[string]any); ok {
+						if ob, converted := mihomoProxyToSingBoxOutbound(m); converted {
+							tag := strings.TrimSpace(fmtAny(ob["tag"]))
+							if !existingCustom[tag] {
+								nodeStore.CustomNodes = append(nodeStore.CustomNodes, ob)
+								existingCustom[tag] = true
+							}
+						}
+					}
+				}
+			}
+
+			// Proxy providers (load cached YAML files directly so offline / switch works immediately)
+			if providers, ok := mihomoDoc["proxy-providers"].(map[string]any); ok {
+				for name, rawProv := range providers {
+					pm, ok := rawProv.(map[string]any)
+					if !ok {
+						continue
+					}
+					u := strings.TrimSpace(fmtAny(pm["url"]))
+					pPath := strings.TrimSpace(fmtAny(pm["path"]))
+					var cachedNodes []map[string]any
+					if pPath != "" {
+						full := pPath
+						if !filepath.IsAbs(full) {
+							full = filepath.Join(a.DataDir, "configs", "mihomo", pPath)
+						}
+						if b, err := os.ReadFile(full); err == nil {
+							cachedNodes = parseSingBoxSubscriptionContent(string(b))
+						}
+					}
+					if u != "" {
+						idx, exists := existingSubByURL[u]
+						if !exists {
+							sub := SingBoxSubscription{
+								ID:        sanitizeRuleSetTag(name),
+								Name:      name,
+								URL:       u,
+								Nodes:     cachedNodes,
+								NodeCount: len(cachedNodes),
+							}
+							if len(cachedNodes) > 0 {
+								sub.UpdatedAt = nowString()
+							}
+							nodeStore.Subscriptions = append(nodeStore.Subscriptions, sub)
+							existingSubByURL[u] = len(nodeStore.Subscriptions) - 1
+							report.ImportedSubscriptions++
+						} else if len(cachedNodes) > 0 && len(nodeStore.Subscriptions[idx].Nodes) == 0 {
+							nodeStore.Subscriptions[idx].Nodes = cachedNodes
+							nodeStore.Subscriptions[idx].NodeCount = len(cachedNodes)
+							nodeStore.Subscriptions[idx].UpdatedAt = nowString()
+						}
+					} else if len(cachedNodes) > 0 {
+						existingCustom := map[string]bool{}
+						for _, n := range nodeStore.CustomNodes {
+							existingCustom[strings.TrimSpace(fmtAny(n["tag"]))] = true
+						}
+						for _, ob := range cachedNodes {
+							tag := strings.TrimSpace(fmtAny(ob["tag"]))
+							if !existingCustom[tag] {
+								nodeStore.CustomNodes = append(nodeStore.CustomNodes, ob)
+								existingCustom[tag] = true
+							}
+						}
+					}
+				}
+			}
+
+			// Rules & rule-providers
+			mihomoRules := stringSliceAny(mihomoDoc["rules"])
+			ruleProviders, _ := mihomoDoc["rule-providers"].(map[string]any)
+			if len(mihomoRules) > 0 || len(ruleProviders) > 0 {
+				convertedRules, convertedRuleSets, finalOut := a.convertMihomoRulesToSingBox(mihomoRules, ruleProviders)
+				sort.Slice(convertedRuleSets, func(i, j int) bool {
+					return convertedRuleSets[i].Tag < convertedRuleSets[j].Tag
+				})
+				ruleStore.Rules = convertedRules
+				ruleStore.RuleSets = convertedRuleSets
+				ruleStore.Final = finalOut
+				report.ImportedRules = len(convertedRules)
+				report.ImportedRuleSets = len(convertedRuleSets)
+			}
+		}
+	}
+
+	// Optionally fetch remote subscriptions that still have 0 cached nodes
+	if fetchRemoteSubs {
+		for i := range nodeStore.Subscriptions {
+			if len(nodeStore.Subscriptions[i].Nodes) > 0 || strings.TrimSpace(nodeStore.Subscriptions[i].URL) == "" {
+				continue
+			}
+			nodes, err := a.fetchSingBoxSubscription(ctx, nodeStore.Subscriptions[i].URL)
+			if err != nil {
+				nodeStore.Subscriptions[i].LastError = err.Error()
+				continue
+			}
+			nodeStore.Subscriptions[i].Nodes = nodes
+			nodeStore.Subscriptions[i].NodeCount = len(nodes)
+			nodeStore.Subscriptions[i].LastError = ""
+			nodeStore.Subscriptions[i].UpdatedAt = nowString()
+		}
+	}
+
+	report.ImportedNodes = len(nodeStore.collectAllNodes())
+	if err := a.writeSingBoxNodeStore(nodeStore); err != nil {
+		return report, err
+	}
+	if err := a.writeSingBoxRuleStore(ruleStore); err != nil {
+		return report, err
+	}
+	return report, nil
+}
+
+// syncSingBoxFromMihomoIfEmpty ensures switching to Sing-Box never lands on an
+// empty shell when the user already has Mihomo nodes or rules configured.
+func (a *App) syncSingBoxFromMihomoIfEmpty(ctx context.Context) {
+	nodeStore := a.readSingBoxNodeStore()
+	ruleStore := a.readSingBoxRuleStore()
+	if len(nodeStore.collectAllNodes()) > 0 && len(ruleStore.Rules) > 0 {
+		return
+	}
+	_, _ = a.syncSingBoxFromMihomo(ctx, false)
+}
+
+// applyManagedSingBoxConfig regenerates configs/singbox/config.json from the
+// current SetupConfig + independent node/rule stores when in generated mode.
+func (a *App) applyManagedSingBoxConfig(ctx context.Context, restart bool) error {
+	if a.singboxConfigMode() == "custom" {
+		return nil
+	}
+	cfg, ok := a.latestSetupConfig()
+	if !ok {
+		cfg = SetupConfig{ProxyCore: "singbox"}
+	}
+	cfg.defaults()
+	content := a.renderSingBoxJSON(cfg)
+	path := filepath.Join(a.DataDir, filepath.FromSlash(singboxActiveConfigRelPath))
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		return err
+	}
+	if restart && a.Services != nil && a.Services.Status("singbox").Running {
+		_, err := a.Services.Restart(ctx, "singbox")
+		return err
+	}
+	return nil
+}

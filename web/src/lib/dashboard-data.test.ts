@@ -21,6 +21,8 @@ describe("proxy core navigation switching", () => {
     expect(sb?.label).toBe("Sing-Box");
     expect(sb?.children?.map((c) => c.href)).toEqual([
       "/singbox/overview",
+      "/singbox/nodes",
+      "/singbox/rules",
       "/singbox/config",
       "/singbox/logs",
     ]);
