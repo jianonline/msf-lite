@@ -1663,7 +1663,7 @@ func defaultGitHubRepo() string {
 	if v := strings.TrimSpace(os.Getenv("MSF_GITHUB_REPO")); v != "" {
 		return v
 	}
-	return "scoltzero/msf"
+	return "jianonline/msf"
 }
 
 func isUnraidRuntime() bool {

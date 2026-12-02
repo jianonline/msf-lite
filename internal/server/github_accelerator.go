@@ -14,7 +14,7 @@ import (
 )
 
 const (
-	manualAcceleratorProbeTarget  = "https://raw.githubusercontent.com/scoltzero/msf/main/README.md"
+	manualAcceleratorProbeTarget  = "https://raw.githubusercontent.com/jianonline/msf/main/README.md"
 	manualAcceleratorProbeTimeout = 6 * time.Second
 )
 
