@@ -1,5 +1,23 @@
 # 更新日志
 
+## v0.2.3 - 2026-12-02
+
+### 中文
+
+- 修复 Sing-Box 配置被系统设置保存无条件覆盖的问题：新增 `singbox.config_mode`（`generated` / `custom`）托管与自定义保护模式，手动编辑保存 `configs/singbox/config.json` 后自动切入 `custom` 豁免覆盖。
+- 新增 Sing-Box 独立节点/订阅存储（`configs/singbox/nodes.json`）与规则/规则集存储（`configs/singbox/rules.json`），切换至 Sing-Box 时自动从 Mihomo 同步订阅、手动节点、策略规则及规则集，避免切换后空壳配置断连。
+- 新增 Mihomo 与 Sing-Box 规则及规则集双向兼容转换：支持 Clash/Mihomo 代理节点与订阅（Sing-Box JSON / Clash YAML / 分享链接）导入转换、`.mrs` 规则集自动映射为 MetaCubeX `sing` 分支 `.srs`、本地 `.yaml`/`.txt` 规则集自动转换为 Sing-Box v2 headless `source` JSON（`configs/singbox/rule_sets/`），并支持导出回 Mihomo 规则格式。
+- 前端 Sing-Box 页面新增「节点与订阅」(`/singbox/nodes`) 与「规则与规则集」(`/singbox/rules`) 可视化编辑标签页，支持一键从 Mihomo 同步、订阅刷新、导出 Mihomo 规则及配置保护模式切换。
+- 统一 Linux TUN 网卡名为 `mihomo`（与 Mihomo 互斥共用，保持 Docker host-tun 路由与诊断脚本兼容），并完善 Sing-Box FakeIP 与 MosDNS（`:6666` -> `fakeip`，`outbound: any` -> `127.0.0.1:8888`）DNS 链路。
+
+### English
+
+- Fix unconditional overwrite of `configs/singbox/config.json` when saving settings: add `singbox.config_mode` (`generated` / `custom`) protection and automatically switch to `custom` mode upon manual config saves.
+- Add dedicated Sing-Box node/subscription (`configs/singbox/nodes.json`) and rule/rule-set (`configs/singbox/rules.json`) stores, with automatic sync from Mihomo when switching to Sing-Box so the proxy group is populated instead of falling back to an empty `direct`-only template.
+- Add bidirectional Mihomo <-> Sing-Box conversion for proxies, subscriptions (Sing-Box JSON, Clash YAML, share links), routing rules, and rule-sets (`.mrs` -> MetaCubeX `sing` branch `.srs`, local `.yaml`/`.txt` -> Sing-Box v2 headless `source` JSON under `configs/singbox/rule_sets/`).
+- Add visual **Nodes & Subscriptions** (`/singbox/nodes`) and **Rules & Rule Sets** (`/singbox/rules`) editors to the Sing-Box WebUI with one-click Mihomo sync, subscription refresh, Mihomo rule export, and config-mode protection controls.
+- Unify the Linux TUN interface name to `mihomo` across both cores and configure Sing-Box FakeIP DNS handoff with MosDNS (`:6666` -> `fakeip`, `outbound: any` -> `127.0.0.1:8888`).
+
 ## v0.2.2 - 2026-12-02
 
 ### 中文
