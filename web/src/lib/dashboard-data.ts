@@ -42,6 +42,7 @@ const singboxNavItem: NavItem = {
     { label: "概览", href: "/singbox/overview", icon: ChartColumn },
     { label: "订阅与节点", href: "/singbox/nodes", icon: Network },
     { label: "规则管理", href: "/singbox/rules", icon: Shield },
+    { label: "连接管理", href: "/singbox/connections", icon: Cable },
     { label: "配置管理", href: "/singbox/config", icon: FileCog },
     { label: "日志查看", href: "/singbox/logs", icon: FileCode },
   ],

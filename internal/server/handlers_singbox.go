@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -42,6 +43,10 @@ func (a *App) registerSingBoxRoutes(mux *http.ServeMux) {
 		mux.HandleFunc("POST "+prefix+"/sync-from-mihomo", a.handleSingBoxSyncFromMihomo)
 		mux.HandleFunc("POST "+prefix+"/validate", a.handleSingBoxValidate)
 		mux.HandleFunc("GET "+prefix+"/logs", a.handleSingBoxLogs)
+		mux.HandleFunc("GET "+prefix+"/connections", a.handleSingBoxConnections)
+		mux.HandleFunc("DELETE "+prefix+"/connections", a.handleSingBoxConnectionsClose)
+		mux.HandleFunc("DELETE "+prefix+"/connections/{id}", a.handleSingBoxConnectionClose)
+		mux.HandleFunc("GET "+prefix+"/traffic", a.handleSingBoxTraffic)
 	}
 }
 
@@ -837,4 +842,77 @@ func (a *App) handleSingBoxSyncFromMihomo(w http.ResponseWriter, r *http.Request
 		"data":        report,
 		"config_mode": a.singboxConfigMode(),
 	})
+}
+
+// singboxConnectionsPayload mirrors mihomoConnectionsPayload against the
+// sing-box clash_api controller. Both cores expose the same /connections shape,
+// so the shared normalizeMihomoConnectionList/filterMihomoConnections helpers
+// apply unchanged.
+func (a *App) singboxConnectionsPayload(r *http.Request) map[string]any {
+	raw, available := a.singboxControllerMap("/connections")
+	if !available {
+		raw = map[string]any{"connections": []any{}, "downloadTotal": 0, "uploadTotal": 0}
+	}
+	connections := normalizeMihomoConnectionList(anySlice(raw["connections"]))
+	filtered := filterMihomoConnections(connections, r)
+	page, limit := 1, len(filtered)
+	if r != nil {
+		page = queryInt(r, "page", 1)
+		limit = queryInt(r, "page_size", queryInt(r, "limit", len(filtered)))
+	}
+	if limit <= 0 {
+		limit = 100
+	}
+	total := len(filtered)
+	start := (page - 1) * limit
+	if start > total {
+		start = total
+	}
+	end := start + limit
+	if end > total {
+		end = total
+	}
+	items := filtered[start:end]
+	return map[string]any{
+		"available":     available,
+		"connections":   items,
+		"total":         total,
+		"active_count":  len(connections),
+		"downloadTotal": numericMapValue(raw, "downloadTotal"),
+		"uploadTotal":   numericMapValue(raw, "uploadTotal"),
+		"pagination": map[string]any{
+			"page": page, "limit": limit, "page_size": limit, "total": total, "total_pages": (total + limit - 1) / limit,
+		},
+	}
+}
+
+func (a *App) handleSingBoxConnections(w http.ResponseWriter, r *http.Request) {
+	payload := a.singboxConnectionsPayload(r)
+	writeJSON(w, http.StatusOK, map[string]any{"success": true, "data": payload, "connections": payload["connections"], "items": payload["items"], "pagination": payload["pagination"]})
+}
+
+func (a *App) handleSingBoxConnectionsClose(w http.ResponseWriter, r *http.Request) {
+	if _, ok, err := a.singboxControllerJSON(http.MethodDelete, "/connections", nil); !ok {
+		writeJSON(w, http.StatusOK, map[string]any{"success": false, "error": errString(err, "sing-box controller unavailable"), "data": map[string]any{"closed": false}})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"success": true})
+}
+
+func (a *App) handleSingBoxConnectionClose(w http.ResponseWriter, r *http.Request) {
+	path := "/connections/" + url.PathEscape(r.PathValue("id"))
+	if _, ok, err := a.singboxControllerJSON(http.MethodDelete, path, nil); !ok {
+		writeJSON(w, http.StatusOK, map[string]any{"success": false, "error": errString(err, "sing-box controller unavailable"), "data": map[string]any{"closed": false}})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"success": true, "data": map[string]any{"closed": true}})
+}
+
+func (a *App) handleSingBoxTraffic(w http.ResponseWriter, r *http.Request) {
+	raw, ok := a.singboxControllerMap("/traffic")
+	if !ok {
+		writeJSON(w, http.StatusOK, map[string]any{"success": true, "data": map[string]any{"up": 0, "down": 0}})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"success": true, "data": raw})
 }

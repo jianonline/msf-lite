@@ -1,5 +1,15 @@
 # 更新日志
 
+## v0.2.10 - 2026-12-02
+
+### 中文
+
+- 新增 Sing-Box 连接管理：左侧导航与 Sing-Box 页面新增「连接管理」入口，实时查看活跃连接（源/目标 IP、主机、协议、入站、规则、代理链、上下行速度与流量），支持搜索过滤、协议筛选、按目标/主机/规则/代理链分组、多列排序、自动/表格/卡片三种视图，并可关闭单条或全部活跃连接，补齐与 Mihomo 一致的连接管理能力。
+
+### English
+
+- Add Sing-Box connection management: a new "Connections" entry in the sidebar and Sing-Box page shows live active connections (source/destination IP, host, protocol, inbound, rule, proxy chain, upload/download speed and traffic), with search/filter, protocol filter, grouping by destination/host/rule/chain, multi-column sorting, auto/table/card views, and close single/all active connections — completing connection-management parity with Mihomo.
+
 ## v0.2.9 - 2026-12-02
 
 ### 中文

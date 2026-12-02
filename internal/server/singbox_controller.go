@@ -1,0 +1,149 @@
+package server
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+)
+
+// singboxConfigMap reads configs/singbox/config.json as a generic map. The
+// active configuration is the source of truth for the clash_api block, mirroring
+// how mihomo reads its external-controller + secret from config.yaml.
+func (a *App) singboxConfigMap() map[string]any {
+	cfg := map[string]any{}
+	if a == nil {
+		return cfg
+	}
+	path := filepath.Join(a.DataDir, filepath.FromSlash(singboxActiveConfigRelPath))
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return cfg
+	}
+	_ = json.Unmarshal(raw, &cfg)
+	return cfg
+}
+
+// singboxClashAPI returns the experimental.clash_api block, if present.
+func (a *App) singboxClashAPI() map[string]any {
+	cfg := a.singboxConfigMap()
+	experimental, _ := cfg["experimental"].(map[string]any)
+	if experimental == nil {
+		return nil
+	}
+	clash, _ := experimental["clash_api"].(map[string]any)
+	return clash
+}
+
+// singboxControllerBase derives the external-controller base URL from the
+// sing-box experimental.clash_api block (defaults to 127.0.0.1:9090).
+func (a *App) singboxControllerBase() string {
+	clash := a.singboxClashAPI()
+	controller := "127.0.0.1:9090"
+	if clash != nil {
+		controller = firstNonEmpty(stringMapValue(clash, "external_controller"), controller)
+	}
+	controller = strings.TrimSpace(controller)
+	if strings.HasPrefix(controller, ":") {
+		controller = "127.0.0.1" + controller
+	}
+	if strings.HasPrefix(controller, "0.0.0.0:") {
+		controller = "127.0.0.1:" + strings.TrimPrefix(controller, "0.0.0.0:")
+	}
+	if !strings.Contains(controller, "://") {
+		controller = "http://" + controller
+	}
+	base := strings.TrimRight(controller, "/")
+	if _, err := url.ParseRequestURI(base); err != nil {
+		return "http://127.0.0.1:9090"
+	}
+	return base
+}
+
+func (a *App) singboxControllerURL(path string) string {
+	if path == "" {
+		return a.singboxControllerBase()
+	}
+	if !strings.HasPrefix(path, "/") {
+		path = "/" + path
+	}
+	return a.singboxControllerBase() + path
+}
+
+func (a *App) singboxSecret() string {
+	clash := a.singboxClashAPI()
+	if clash == nil {
+		return ""
+	}
+	return strings.TrimSpace(stringMapValue(clash, "secret"))
+}
+
+type singboxControllerHTTPError struct {
+	StatusCode int
+	Message    string
+}
+
+func (e *singboxControllerHTTPError) Error() string {
+	message := strings.TrimSpace(e.Message)
+	if message == "" {
+		return fmt.Sprintf("sing-box controller http %d", e.StatusCode)
+	}
+	return fmt.Sprintf("sing-box controller http %d: %s", e.StatusCode, message)
+}
+
+func (a *App) singboxControllerJSON(method, path string, body []byte) (any, bool, error) {
+	return a.singboxControllerJSONWithTimeout(method, path, body, 1500*time.Millisecond)
+}
+
+func (a *App) singboxControllerJSONWithTimeout(method, path string, body []byte, timeout time.Duration) (any, bool, error) {
+	client := &http.Client{Timeout: timeout}
+	req, err := http.NewRequest(method, a.singboxControllerURL(path), bytes.NewReader(body))
+	if err != nil {
+		return nil, false, err
+	}
+	if len(body) > 0 {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	if secret := a.singboxSecret(); secret != "" {
+		req.Header.Set("Authorization", "Bearer "+secret)
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, false, err
+	}
+	defer resp.Body.Close()
+	responseBody, readErr := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
+	if readErr != nil {
+		return nil, false, readErr
+	}
+	if resp.StatusCode >= 300 {
+		return nil, false, &singboxControllerHTTPError{StatusCode: resp.StatusCode, Message: mihomoControllerErrorMessage(responseBody)}
+	}
+	if len(responseBody) == 0 {
+		return map[string]any{"ok": true}, true, nil
+	}
+	var raw any
+	if err := json.Unmarshal(responseBody, &raw); err != nil {
+		return map[string]any{"ok": true}, true, nil
+	}
+	return raw, true, nil
+}
+
+func (a *App) singboxControllerMap(path string) (map[string]any, bool) {
+	raw, ok, _ := a.singboxControllerJSON(http.MethodGet, path, nil)
+	if !ok {
+		return nil, false
+	}
+	switch v := raw.(type) {
+	case map[string]any:
+		return v, true
+	default:
+		return map[string]any{"data": v}, true
+	}
+}

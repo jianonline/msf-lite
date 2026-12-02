@@ -453,6 +453,7 @@ export function SingBoxPage({ tab }: { tab: SingBoxTab }) {
                 { key: "overview", label: "概览", href: "/singbox/overview" },
                 { key: "nodes", label: "订阅与节点", href: "/singbox/nodes" },
                 { key: "rules", label: "规则管理", href: "/singbox/rules" },
+                { key: "connections", label: "连接管理", href: "/singbox/connections" },
                 { key: "config", label: "配置管理", href: "/singbox/config" },
                 { key: "logs", label: "日志查看", href: "/singbox/logs" },
               ] as const

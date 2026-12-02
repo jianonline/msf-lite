@@ -23,6 +23,7 @@ describe("proxy core navigation switching", () => {
       "/singbox/overview",
       "/singbox/nodes",
       "/singbox/rules",
+      "/singbox/connections",
       "/singbox/config",
       "/singbox/logs",
     ]);

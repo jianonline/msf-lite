@@ -35,6 +35,7 @@ const LogsPage = lazy(() => import("@/app/logs/page"));
 const SettingsClient = lazy(() => import("@/app/settings/SettingsClient").then((m) => ({ default: m.SettingsClient })));
 const SetupPage = lazy(() => import("@/pages/SetupPage").then((m) => ({ default: m.SetupPage })));
 const SingBoxPage = lazy(() => import("@/pages/SingBoxPage").then((m) => ({ default: m.SingBoxPage })));
+const SingBoxConnectionsPage = lazy(() => import("@/app/singbox/connections/page"));
 const LiquidGlassLab = lazy(() => import("@/pages/LiquidGlassLab").then((m) => ({ default: m.LiquidGlassLab })));
 
 function Splash() {
@@ -226,6 +227,7 @@ export function App() {
       <Route path="/singbox/rules" element={protectedRoute(<SingBoxPage tab="rules" />)} />
       <Route path="/singbox/config" element={protectedRoute(<SingBoxPage tab="config" />)} />
       <Route path="/singbox/logs" element={protectedRoute(<LogsPage initialService="singbox" />)} />
+      <Route path="/singbox/connections" element={protectedRoute(<SingBoxConnectionsPage />)} />
 
       <Route path="/process" element={protectedRoute(<ProcessPage />)} />
       <Route path="/config" element={protectedRoute(<ConfigPage />)} />
