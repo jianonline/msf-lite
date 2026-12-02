@@ -491,6 +491,18 @@ func (a *App) renderSingBoxJSON(cfg SetupConfig) string {
 	}
 	inbounds := []map[string]any{
 		{
+			"type":        "http",
+			"tag":         "http-in",
+			"listen":      listenAddr,
+			"listen_port": 7890,
+		},
+		{
+			"type":        "socks",
+			"tag":         "socks-in",
+			"listen":      listenAddr,
+			"listen_port": 7891,
+		},
+		{
 			"type":        "mixed",
 			"tag":         "mixed-in",
 			"listen":      listenAddr,
@@ -553,85 +565,26 @@ func (a *App) renderSingBoxJSON(cfg SetupConfig) string {
 			nodeTags = append(nodeTags, tag)
 		}
 	}
-
-	outbounds := make([]map[string]any, 0, len(nodeOutbounds)+6)
-	if len(nodeTags) > 0 {
-		proxiesMembers := append([]string{"Auto", "Manual"}, nodeTags...)
-		proxiesMembers = append(proxiesMembers, "direct")
-		manualMembers := append([]string{}, nodeTags...)
-		manualMembers = append(manualMembers, "direct")
-		outbounds = append(outbounds,
-			map[string]any{
-				"type":      "selector",
-				"tag":       "Proxies",
-				"outbounds": proxiesMembers,
-				"default":   "Auto",
-			},
-			map[string]any{
-				"type":      "urltest",
-				"tag":       "Auto",
-				"outbounds": nodeTags,
-				"url":       "https://www.gstatic.com/generate_204",
-				"interval":  "5m",
-				"tolerance": 50,
-			},
-			map[string]any{
-				"type":      "selector",
-				"tag":       "Manual",
-				"outbounds": manualMembers,
-				"default":   nodeTags[0],
-			},
-		)
-	} else {
-		if a != nil && normalizeProxyCore(cfg.ProxyCore) == "singbox" {
-			log.Printf("warning: sing-box generated config has 0 proxy nodes; Proxies group falls back to direct")
-		}
-		outbounds = append(outbounds,
-			map[string]any{
-				"type":      "selector",
-				"tag":       "Proxies",
-				"outbounds": []string{"direct"},
-				"default":   "direct",
-			},
-			map[string]any{
-				"type":      "selector",
-				"tag":       "Manual",
-				"outbounds": []string{"direct"},
-				"default":   "direct",
-			},
-		)
+	if len(nodeTags) == 0 && a != nil && normalizeProxyCore(cfg.ProxyCore) == "singbox" {
+		log.Printf("warning: sing-box generated config has 0 proxy nodes; Proxies group falls back to direct")
 	}
-	outbounds = append(outbounds,
-		map[string]any{
-			"type":      "selector",
-			"tag":       "Final",
-			"outbounds": []string{"Proxies", "Direct"},
-			"default":   "Proxies",
-		},
-		map[string]any{
-			"type":      "selector",
-			"tag":       "Direct",
-			"outbounds": []string{"direct"},
-			"default":   "direct",
-		},
-		map[string]any{
-			"type": "direct",
-			"tag":  "direct",
-		},
-	)
-	outbounds = append(outbounds, nodeOutbounds...)
 
-	// Collect managed rules and rule_sets
+	// Collect managed proxy-groups, rules, and rule_sets
 	var ruleStore SingBoxRuleStore
 	if a != nil {
 		ruleStore = a.readSingBoxRuleStore()
 	}
+	outbounds, definedOutbounds := buildSingBoxOutbounds(nodeOutbounds, nodeTags, ruleStore.ProxyGroups)
+
 	routeRules := []map[string]any{
 		{"inbound": "dns-in", "action": "hijack-dns"},
 		{"ip_is_private": true, "outbound": "direct"},
 	}
 	for _, item := range ruleStore.Rules {
 		if r, ok := singBoxRuleItemToRouteRule(item); ok {
+			if obTag, hasOb := r["outbound"].(string); hasOb && !definedOutbounds[obTag] {
+				r["outbound"] = "Proxies"
+			}
 			routeRules = append(routeRules, r)
 		}
 	}
@@ -657,6 +610,9 @@ func (a *App) renderSingBoxJSON(cfg SetupConfig) string {
 	}
 
 	finalOutbound := firstNonEmpty(strings.TrimSpace(ruleStore.Final), "Final")
+	if !definedOutbounds[finalOutbound] {
+		finalOutbound = "Final"
+	}
 	route := map[string]any{
 		"auto_detect_interface":   true,
 		"default_domain_resolver": "mosdns-local",

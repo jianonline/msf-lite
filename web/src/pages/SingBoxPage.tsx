@@ -112,11 +112,13 @@ export function SingBoxPage({ tab }: { tab: SingBoxTab }) {
   const [nodesLoaded, setNodesLoaded] = useState(false);
 
   // Rules & rule_sets tab state
+  const [proxyGroupTags, setProxyGroupTags] = useState<string[]>([]);
   const [rules, setRules] = useState<SingBoxRuleItem[]>([]);
   const [ruleSets, setRuleSets] = useState<SingBoxRuleSetItem[]>([]);
   const [finalOutbound, setFinalOutbound] = useState("Proxies");
   const [rulesLoaded, setRulesLoaded] = useState(false);
   const [exportedMihomoYAML, setExportedMihomoYAML] = useState("");
+  const outboundOptions = Array.from(new Set([...OUTBOUND_OPTIONS, ...proxyGroupTags]));
 
   // Logs tab state
   const [logs, setLogs] = useState<string[]>([]);
@@ -164,6 +166,8 @@ export function SingBoxPage({ tab }: { tab: SingBoxTab }) {
     try {
       const res = await api<any>("/api/v1/singbox/rules");
       const payload = apiData<any>(res, {});
+      const groups = Array.isArray(payload.proxy_groups) ? payload.proxy_groups : [];
+      setProxyGroupTags(groups.map((g: any) => String(g?.tag || "")).filter(Boolean));
       setRules(Array.isArray(payload.rules) ? payload.rules : []);
       setRuleSets(Array.isArray(payload.rule_sets) ? payload.rule_sets : []);
       setFinalOutbound(String(payload.final || "Proxies"));
@@ -842,10 +846,13 @@ export function SingBoxPage({ tab }: { tab: SingBoxTab }) {
                   onChange={(e) => setFinalOutbound(e.target.value)}
                   className="h-8 rounded-md border bg-background px-2 text-xs"
                 >
-                  {OUTBOUND_OPTIONS.map((opt) => (
+                  {outboundOptions.map((opt) => (
                     <option key={opt} value={opt}>{opt}</option>
                   ))}
                 </select>
+                {proxyGroupTags.length > 0 && (
+                  <span className="text-muted-foreground">已同步策略组：{proxyGroupTags.length} 个</span>
+                )}
               </div>
 
               {!rulesLoaded ? (
@@ -857,7 +864,7 @@ export function SingBoxPage({ tab }: { tab: SingBoxTab }) {
               ) : (
                 <div className="space-y-2">
                   {rules.map((rule, idx) => (
-                    <div key={rule.id || idx} className="grid items-center gap-2 rounded-lg border p-2.5 sm:grid-cols-[auto_170px_1fr_110px_auto]">
+                    <div key={rule.id || idx} className="grid items-center gap-2 rounded-lg border p-2.5 sm:grid-cols-[auto_170px_1fr_130px_auto]">
                       <input
                         type="checkbox"
                         checked={rule.enabled}
@@ -900,7 +907,7 @@ export function SingBoxPage({ tab }: { tab: SingBoxTab }) {
                         }
                         className="h-8 rounded-md border bg-background px-2 text-xs"
                       >
-                        {OUTBOUND_OPTIONS.map((opt) => (
+                        {outboundOptions.map((opt) => (
                           <option key={opt} value={opt}>{opt}</option>
                         ))}
                       </select>

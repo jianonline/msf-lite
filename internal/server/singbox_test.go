@@ -223,6 +223,7 @@ func TestSingBoxCustomModeProtectionAndConversion(t *testing.T) {
 				"path":     "rules/my-custom.yaml",
 			},
 		},
+		nil,
 	)
 	if finalOut != "Proxies" || len(rules) != 3 || len(ruleSets) != 2 {
 		t.Fatalf("unexpected conversion result: rules=%d ruleSets=%d final=%q", len(rules), len(ruleSets), finalOut)
@@ -362,6 +363,7 @@ func TestSingBoxHardeningFixes(t *testing.T) {
 				"url":  "https://example.com/custom.yaml",
 			},
 		},
+		nil,
 	)
 	if len(rules) != 4 {
 		t.Fatalf("expected 4 converted rules (PROCESS-PATH, SRC-PORT, NETWORK, GEOSITE), got %d: %+v", len(rules), rules)
@@ -476,8 +478,18 @@ func TestSingBoxHardeningFixes(t *testing.T) {
 		t.Fatalf("legacy polluted outbound was not healed: %s", string(healedJSON))
 	}
 
-	// 6. Binary .mrs (zstd) rule-provider files must never be converted as text source JSON
-	mrsPath := filepath.Join(app.DataDir, "configs", "mihomo", "rules", "Netflix.mrs")
+	// 6. Unknown binary .mrs (zstd) rule-provider files must never be converted as text source JSON,
+	// while known 666OS Netflix/Speedtest and MetaCubeX @meta/ jsDelivr .mrs map cleanly to .srs.
+	if srs, ok := mapMihomoMRSURLToSingBoxSRS("https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo/geosite/cn.mrs"); !ok || !strings.Contains(srs, "@sing/geo/geosite/cn.srs") {
+		t.Fatalf("expected jsDelivr @meta/ .mrs to map to @sing/ .srs, got %q (ok=%v)", srs, ok)
+	}
+	if srs, ok := mapMihomoMRSURLToSingBoxSRS("https://cdn.jsdelivr.net/gh/666OS/rules@refs/heads/release/mihomo/domain/Netflix.mrs"); !ok || !strings.HasSuffix(srs, "/geosite/netflix.srs") {
+		t.Fatalf("expected 666OS Netflix.mrs to map to netflix.srs, got %q (ok=%v)", srs, ok)
+	}
+	if srs, ok := mapMihomoMRSURLToSingBoxSRS("https://cdn.jsdelivr.net/gh/666OS/rules@refs/heads/release/mihomo/domain/Speedtest.mrs"); !ok || !strings.HasSuffix(srs, "/geosite/category-speedtest.srs") {
+		t.Fatalf("expected 666OS Speedtest.mrs to map to category-speedtest.srs, got %q (ok=%v)", srs, ok)
+	}
+	mrsPath := filepath.Join(app.DataDir, "configs", "mihomo", "rules", "UnknownBin.mrs")
 	if err := os.MkdirAll(filepath.Dir(mrsPath), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -485,17 +497,82 @@ func TestSingBoxHardeningFixes(t *testing.T) {
 	if err := os.WriteFile(mrsPath, zstdDummy, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	_, converted, warn := app.convertMihomoRuleProviderToSingBox("Netflix", map[string]any{
+	_, converted, warn := app.convertMihomoRuleProviderToSingBox("UnknownBin", map[string]any{
 		"type":     "http",
 		"format":   "mrs",
 		"behavior": "domain",
-		"url":      "https://cdn.jsdelivr.net/gh/666OS/rules@refs/heads/release/mihomo/domain/Netflix.mrs",
-		"path":     "./rules/Netflix.mrs",
+		"url":      "https://example.com/unknown/custom.mrs",
+		"path":     "./rules/UnknownBin.mrs",
 	})
 	if converted || warn == "" {
-		t.Fatalf("expected binary .mrs provider to be skipped with warning, got converted=%v warn=%q", converted, warn)
+		t.Fatalf("expected unknown binary .mrs provider to be skipped with warning, got converted=%v warn=%q", converted, warn)
 	}
 	if _, ok := convertMihomoRuleFileToSingBoxSourceJSON(string(zstdDummy), "ipcidr"); ok {
 		t.Fatalf("expected convertMihomoRuleFileToSingBoxSourceJSON to reject zstd binary payload")
+	}
+
+	// 7. Full Mihomo parity: 7890/7891/7892 inbounds + per-app proxy-groups & rule outbounds preserved
+	app.setSingBoxConfigMode("generated")
+	_ = app.writeSingBoxNodeStore(SingBoxNodeStore{
+		CustomNodes: []map[string]any{
+			{"type": "trojan", "tag": "HK-01", "server": "hk.example.com", "server_port": 443, "password": "pw"},
+			{"type": "trojan", "tag": "US-01", "server": "us.example.com", "server_port": 443, "password": "pw"},
+		},
+	})
+	_ = app.writeSingBoxRuleStore(SingBoxRuleStore{})
+	richMihomoYAML := `proxy-groups:
+  - {name: Proxies, type: select, proxies: [香港节点, 美国节点, DIRECT]}
+  - {name: AI, type: select, proxies: [美国节点, Proxies]}
+  - {name: Netflix, type: select, proxies: [香港节点, Proxies]}
+  - {name: 香港节点, type: url-test, include-all: true, filter: "HK|香港"}
+  - {name: 美国节点, type: url-test, include-all: true, filter: "US|美国"}
+  - {name: 日本节点, type: url-test, include-all: true, filter: "JP|日本"}
+rules:
+  - DOMAIN-SUFFIX,openai.com,AI
+  - DOMAIN-SUFFIX,netflix.com,Netflix
+  - MATCH,Proxies
+`
+	if err := os.WriteFile(mihomoPath, []byte(richMihomoYAML), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := app.syncSingBoxFromMihomo(context.Background(), false); err != nil {
+		t.Fatalf("syncSingBoxFromMihomo parity failed: %v", err)
+	}
+	renderedParity := app.renderSingBoxJSON(SetupConfig{ProxyCore: "singbox", LinuxProxyMode: "tun"})
+	var parityDoc map[string]any
+	if err := json.Unmarshal([]byte(renderedParity), &parityDoc); err != nil {
+		t.Fatalf("invalid parity JSON: %v", err)
+	}
+	// Verify 7890 http, 7891 socks, 7892 mixed
+	inboundPorts := map[int]string{}
+	for _, item := range parityDoc["inbounds"].([]any) {
+		m := item.(map[string]any)
+		if p, ok := m["listen_port"].(float64); ok {
+			inboundPorts[int(p)] = fmtAny(m["type"])
+		}
+	}
+	if inboundPorts[7890] != "http" || inboundPorts[7891] != "socks" || inboundPorts[7892] != "mixed" {
+		t.Fatalf("expected 7890=http, 7891=socks, 7892=mixed, got %+v", inboundPorts)
+	}
+	// Verify AI and Netflix groups exist and rules target them verbatim
+	outboundTags := map[string]bool{}
+	for _, item := range parityDoc["outbounds"].([]any) {
+		m := item.(map[string]any)
+		outboundTags[fmtAny(m["tag"])] = true
+	}
+	for _, want := range []string{"Proxies", "AI", "Netflix", "香港节点", "美国节点", "日本节点", "HK-01", "US-01"} {
+		if !outboundTags[want] {
+			t.Fatalf("expected outbound tag %q in parity config, got %v", want, outboundTags)
+		}
+	}
+	foundAIRule := false
+	for _, item := range parityDoc["route"].(map[string]any)["rules"].([]any) {
+		m := item.(map[string]any)
+		if m["outbound"] == "AI" {
+			foundAIRule = true
+		}
+	}
+	if !foundAIRule {
+		t.Fatalf("expected rule targeting AI outbound group verbatim")
 	}
 }

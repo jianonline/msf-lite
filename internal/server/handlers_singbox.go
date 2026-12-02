@@ -699,25 +699,28 @@ func (a *App) handleSingBoxSubscriptionRefresh(w http.ResponseWriter, r *http.Re
 }
 
 func (a *App) handleSingBoxRulesGet(w http.ResponseWriter, r *http.Request) {
+	_ = a.singboxConfigProtected()
 	store := a.readSingBoxRuleStore()
 	writeJSON(w, http.StatusOK, map[string]any{
 		"success": true,
 		"data": map[string]any{
-			"rules":       store.Rules,
-			"rule_sets":   store.RuleSets,
-			"final":       store.Final,
-			"config_mode": a.singboxConfigMode(),
-			"updated_at":  store.UpdatedAt,
+			"proxy_groups": store.ProxyGroups,
+			"rules":        store.Rules,
+			"rule_sets":    store.RuleSets,
+			"final":        store.Final,
+			"config_mode":  a.singboxConfigMode(),
+			"updated_at":   store.UpdatedAt,
 		},
 	})
 }
 
 func (a *App) handleSingBoxRulesPut(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		Rules    []SingBoxRuleItem    `json:"rules"`
-		RuleSets []SingBoxRuleSetItem `json:"rule_sets"`
-		Final    string               `json:"final"`
-		Restart  bool                 `json:"restart"`
+		ProxyGroups []SingBoxProxyGroup  `json:"proxy_groups"`
+		Rules       []SingBoxRuleItem    `json:"rules"`
+		RuleSets    []SingBoxRuleSetItem `json:"rule_sets"`
+		Final       string               `json:"final"`
+		Restart     bool                 `json:"restart"`
 	}
 	if err := decodeJSON(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
@@ -725,9 +728,13 @@ func (a *App) handleSingBoxRulesPut(w http.ResponseWriter, r *http.Request) {
 	}
 	existing := a.readSingBoxRuleStore()
 	next := SingBoxRuleStore{
-		Rules:    req.Rules,
-		RuleSets: req.RuleSets,
-		Final:    firstNonEmpty(strings.TrimSpace(req.Final), existing.Final, "Proxies"),
+		ProxyGroups: req.ProxyGroups,
+		Rules:       req.Rules,
+		RuleSets:    req.RuleSets,
+		Final:       firstNonEmpty(strings.TrimSpace(req.Final), existing.Final, "Proxies"),
+	}
+	if next.ProxyGroups == nil {
+		next.ProxyGroups = existing.ProxyGroups
 	}
 	if next.Rules == nil {
 		next.Rules = []SingBoxRuleItem{}

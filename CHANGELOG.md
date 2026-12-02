@@ -1,5 +1,21 @@
 # 更新日志
 
+## v0.2.6 - 2026-12-02
+
+### 中文
+
+- 完整对齐 Mihomo 策略组与分流能力：同步 Mihomo 配置时自动导入全部 `proxy-groups`（含 `Google`、`AI`、`Netflix`、`Disney+`、`BiliBili`、`GlobalMedia`、`Game`、`Scholar`、`Speedtest`、`Apple`、`Microsoft`、`TikTok`、`Spotify`、`PT`、`Telegram`、`X/Twitter` 及各地区正则过滤 `urltest` 节点组），规则出口不再被压平为 `Proxies`，而是完整保留各自策略组并在 Sing-Box 生成配置中自动物化（含空组/悬空引用兜底保护）。
+- 对齐 Mihomo 入站端口：Sing-Box 生成配置新增 `7890`（HTTP）与 `7891`（SOCKS）入站，与 `7892`（Mixed）共同保持端口完全兼容。
+- 完善 `.mrs → .srs` 规则集映射：支持 jsDelivr `@meta/` → `@sing/` 改写，并将 `666OS/rules` 的 `Netflix.mrs` 与 `Speedtest.mrs` 自动映射到 MetaCubeX `sing` 分支的 `netflix.srs` 与 `category-speedtest.srs`，同步时自动升级旧版损坏的本地规则集条目。
+- 前端 Sing-Box 规则页动态加载已同步的全部策略组供规则出站下拉选择。
+
+### English
+
+- Achieve full Mihomo proxy-group and per-app routing parity in Sing-Box: import all Mihomo `proxy-groups` (per-app selectors and regex-filtered regional `urltest` groups) into `configs/singbox/rules.json`, preserve per-group rule outbound targets verbatim instead of flattening to `Proxies`, and materialize them safely in generated Sing-Box configs (with empty-group and dangling-reference guards).
+- Align Sing-Box inbound ports with Mihomo by adding `7890` (HTTP) and `7891` (SOCKS) alongside `7892` (Mixed).
+- Expand `.mrs -> .srs` mapping to support jsDelivr `@meta/` -> `@sing/` URLs and map `666OS/rules` `Netflix.mrs` / `Speedtest.mrs` to official MetaCubeX `sing` branch `.srs` rule-sets, auto-upgrading previously broken local rule-set entries on sync.
+- Dynamically populate Sing-Box WebUI rule outbound selectors with all synced proxy groups.
+
 ## v0.2.5 - 2026-12-02
 
 ### 中文

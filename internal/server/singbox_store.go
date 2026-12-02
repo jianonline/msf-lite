@@ -43,10 +43,11 @@ type SingBoxNodeStore struct {
 }
 
 type SingBoxRuleStore struct {
-	Rules     []SingBoxRuleItem    `json:"rules"`
-	RuleSets  []SingBoxRuleSetItem `json:"rule_sets"`
-	Final     string               `json:"final"`
-	UpdatedAt string               `json:"updated_at,omitempty"`
+	ProxyGroups []SingBoxProxyGroup  `json:"proxy_groups,omitempty"`
+	Rules       []SingBoxRuleItem    `json:"rules"`
+	RuleSets    []SingBoxRuleSetItem `json:"rule_sets"`
+	Final       string               `json:"final"`
+	UpdatedAt   string               `json:"updated_at,omitempty"`
 }
 
 func sha256HexString(content string) string {
@@ -494,12 +495,51 @@ func (a *App) syncSingBoxFromMihomo(ctx context.Context, fetchRemoteSubs bool) (
 				}
 			}
 
+			// Proxy groups (import Mihomo proxy-groups so per-app & regional groups are preserved)
+			knownGroups := map[string]bool{}
+			for _, g := range ruleStore.ProxyGroups {
+				if g.Tag != "" {
+					knownGroups[g.Tag] = true
+				}
+			}
+			hadProxyGroups := len(ruleStore.ProxyGroups) > 0
+			if rawGroups, ok := mihomoDoc["proxy-groups"].([]any); ok && len(rawGroups) > 0 {
+				convertedGroups := convertMihomoProxyGroupsToSingBox(rawGroups)
+				for _, g := range convertedGroups {
+					if !knownGroups[g.Tag] {
+						ruleStore.ProxyGroups = append(ruleStore.ProxyGroups, g)
+						knownGroups[g.Tag] = true
+					}
+				}
+			}
+
 			// Rules & rule-providers (merge with existing user rules instead of overwriting)
 			mihomoRules := stringSliceAny(mihomoDoc["rules"])
 			ruleProviders, _ := mihomoDoc["rule-providers"].(map[string]any)
 			if len(mihomoRules) > 0 || len(ruleProviders) > 0 {
-				convertedRules, convertedRuleSets, finalOut, ruleWarnings := a.convertMihomoRulesToSingBox(mihomoRules, ruleProviders)
+				convertedRules, convertedRuleSets, finalOut, ruleWarnings := a.convertMihomoRulesToSingBox(mihomoRules, ruleProviders, knownGroups)
 				report.Warnings = append(report.Warnings, ruleWarnings...)
+
+				// If upgrading from an older rules.json that had no proxy_groups
+				// (so Mihomo-imported rules were flattened to "Proxies"), upgrade
+				// those imported rules to their real group outbound while keeping
+				// any user-defined custom rules intact.
+				if !hadProxyGroups && len(ruleStore.ProxyGroups) > 0 && len(ruleStore.Rules) > 0 {
+					byTypeVal := make(map[string]string, len(convertedRules))
+					for _, cr := range convertedRules {
+						k := strings.ToLower(strings.TrimSpace(cr.Type)) + "|" + strings.TrimSpace(cr.Value)
+						byTypeVal[k] = cr.Outbound
+					}
+					for i := range ruleStore.Rules {
+						r := &ruleStore.Rules[i]
+						if strings.HasPrefix(r.Comment, "imported from Mihomo") || strings.HasPrefix(r.Comment, "converted from ") {
+							k := strings.ToLower(strings.TrimSpace(r.Type)) + "|" + strings.TrimSpace(r.Value)
+							if target, ok := byTypeVal[k]; ok && target != "" {
+								r.Outbound = target
+							}
+						}
+					}
+				}
 
 				hadExistingRules := len(ruleStore.Rules) > 0
 				existingRuleKeys := make(map[string]bool, len(ruleStore.Rules))
@@ -532,10 +572,13 @@ func (a *App) syncSingBoxFromMihomo(ctx context.Context, fetchRemoteSubs bool) (
 				}
 				addedRuleSets := 0
 				for _, rs := range convertedRuleSets {
-					if _, exists := existingRuleSetByTag[rs.Tag]; !exists {
+					if idx, exists := existingRuleSetByTag[rs.Tag]; !exists {
 						ruleStore.RuleSets = append(ruleStore.RuleSets, rs)
 						existingRuleSetByTag[rs.Tag] = len(ruleStore.RuleSets) - 1
 						addedRuleSets++
+					} else if rs.Type == "remote" && ruleStore.RuleSets[idx].Type == "local" {
+						// Upgrade previously broken local .mrs-as-text rule-sets to remote .srs
+						ruleStore.RuleSets[idx] = rs
 					}
 				}
 				sort.Slice(ruleStore.RuleSets, func(i, j int) bool {

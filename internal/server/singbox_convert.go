@@ -8,6 +8,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -36,6 +37,21 @@ type SingBoxRuleSetItem struct {
 	DownloadDetour string `json:"download_detour,omitempty"`
 	UpdateInterval string `json:"update_interval,omitempty"`
 	SourceProvider string `json:"source_provider,omitempty"`
+}
+
+// SingBoxProxyGroup represents a managed selector/urltest outbound group
+// imported from Mihomo proxy-groups or defined for Sing-Box routing.
+type SingBoxProxyGroup struct {
+	Tag             string   `json:"tag"`
+	Type            string   `json:"type"` // selector | urltest
+	Outbounds       []string `json:"outbounds,omitempty"`
+	Filter          string   `json:"filter,omitempty"`
+	ExcludeFilter   string   `json:"exclude_filter,omitempty"`
+	IncludeAllNodes bool     `json:"include_all_nodes,omitempty"`
+	Default         string   `json:"default,omitempty"`
+	URL             string   `json:"url,omitempty"`
+	Interval        string   `json:"interval,omitempty"`
+	Tolerance       int      `json:"tolerance,omitempty"`
 }
 
 // mihomoProxyToSingBoxOutbound converts a Clash/Mihomo proxy map into a
@@ -434,16 +450,84 @@ func filterUsableSingBoxNodeOutbounds(raw []any) []map[string]any {
 	return out
 }
 
+// convertMihomoProxyGroupsToSingBox translates Mihomo proxy-groups into
+// SingBoxProxyGroup entries so per-app and regional routing groups (Google, AI,
+// Netflix, BiliBili, 香港节点, etc.) survive switching to Sing-Box.
+func convertMihomoProxyGroupsToSingBox(rawGroups []any) []SingBoxProxyGroup {
+	out := make([]SingBoxProxyGroup, 0, len(rawGroups))
+	seen := map[string]bool{}
+	for _, item := range rawGroups {
+		m, ok := item.(map[string]any)
+		if !ok {
+			continue
+		}
+		tag := strings.TrimSpace(fmtAny(m["name"]))
+		if tag == "" || seen[tag] {
+			continue
+		}
+		seen[tag] = true
+		rawType := strings.ToLower(strings.TrimSpace(fmtAny(m["type"])))
+		sbType := "selector"
+		if rawType == "url-test" || rawType == "urltest" || rawType == "fallback" || rawType == "load-balance" {
+			sbType = "urltest"
+		}
+		rawProxies := stringSliceAny(m["proxies"])
+		members := make([]string, 0, len(rawProxies))
+		for _, p := range rawProxies {
+			switch strings.ToUpper(strings.TrimSpace(p)) {
+			case "DIRECT":
+				members = append(members, "direct")
+			case "REJECT", "REJECT-DROP", "BLOCK":
+				continue
+			default:
+				members = append(members, strings.TrimSpace(p))
+			}
+		}
+		filter := strings.TrimSpace(fmtAny(m["filter"]))
+		excludeFilter := strings.TrimSpace(fmtAny(m["exclude-filter"]))
+		includeAll := isTruthy(fmtAny(m["include-all"])) || isTruthy(fmtAny(m["include-all-proxies"])) || isTruthy(fmtAny(m["include-all-providers"])) || len(stringSliceAny(m["use"])) > 0 || (sbType == "urltest" && len(members) == 0)
+		interval := strings.TrimSpace(fmtAny(m["interval"]))
+		if interval != "" {
+			if secs, err := strconv.Atoi(interval); err == nil && secs > 0 {
+				interval = fmt.Sprintf("%ds", secs)
+			}
+		}
+		tol, _ := strconv.Atoi(strings.TrimSpace(fmtAny(m["tolerance"])))
+		g := SingBoxProxyGroup{
+			Tag:             tag,
+			Type:            sbType,
+			Outbounds:       uniqueStrings(members),
+			Filter:          filter,
+			ExcludeFilter:   excludeFilter,
+			IncludeAllNodes: includeAll,
+			URL:             strings.TrimSpace(fmtAny(m["url"])),
+			Interval:        interval,
+			Tolerance:       tol,
+		}
+		if len(g.Outbounds) > 0 && sbType == "selector" {
+			g.Default = g.Outbounds[0]
+		}
+		out = append(out, g)
+	}
+	return out
+}
+
 // mapMihomoTargetToSingBoxOutbound normalizes a Mihomo rule target to a
-// Sing-Box outbound tag used by MSF's generated layout.
-func mapMihomoTargetToSingBoxOutbound(target string) string {
+// Sing-Box outbound tag, preserving any known proxy-group name verbatim.
+func mapMihomoTargetToSingBoxOutbound(target string, knownGroups map[string]bool) string {
 	t := strings.TrimSpace(target)
+	if t == "" {
+		return "Proxies"
+	}
+	if knownGroups != nil && knownGroups[t] {
+		return t
+	}
 	switch strings.ToUpper(t) {
 	case "DIRECT":
 		return "direct"
 	case "REJECT", "REJECT-DROP", "BLOCK":
 		return "block"
-	case "", "PROXY", "PROXIES":
+	case "PROXY", "PROXIES":
 		return "Proxies"
 	case "FINAL":
 		return "Final"
@@ -453,15 +537,16 @@ func mapMihomoTargetToSingBoxOutbound(target string) string {
 }
 
 func mapSingBoxOutboundToMihomoTarget(outbound string) string {
-	switch strings.ToLower(strings.TrimSpace(outbound)) {
+	t := strings.TrimSpace(outbound)
+	switch strings.ToLower(t) {
 	case "direct":
 		return "DIRECT"
 	case "block", "reject":
 		return "REJECT"
-	case "final":
-		return "Final"
-	default:
+	case "":
 		return "Proxies"
+	default:
+		return t
 	}
 }
 
@@ -566,7 +651,8 @@ func (a *App) convertMihomoRuleProviderToSingBox(tag string, provider map[string
 }
 
 // mapMihomoMRSURLToSingBoxSRS rewrites MetaCubeX/meta-rules-dat .mrs URLs
-// (geo/geosite/*.mrs, geo/geoip/*.mrs, geo-lite/*) to the matching sing branch .srs URL.
+// (including jsDelivr @meta/ URLs) and known 666OS/rules .mrs entries to the
+// matching official MetaCubeX sing-box .srs URL.
 func mapMihomoMRSURLToSingBoxSRS(rawURL string) (string, bool) {
 	u := strings.TrimSpace(rawURL)
 	lower := strings.ToLower(u)
@@ -576,9 +662,18 @@ func mapMihomoMRSURLToSingBoxSRS(rawURL string) (string, bool) {
 	if strings.Contains(lower, "metacubex/meta-rules-dat") {
 		converted := u
 		converted = strings.Replace(converted, "/meta/", "/sing/", 1)
+		converted = strings.Replace(converted, "@meta/", "@sing/", 1)
 		converted = strings.Replace(converted, "/refs/heads/meta/", "/refs/heads/sing/", 1)
 		converted = strings.TrimSuffix(converted, ".mrs") + ".srs"
 		return converted, true
+	}
+	if strings.Contains(lower, "666os/rules") {
+		switch {
+		case strings.HasSuffix(lower, "/netflix.mrs"):
+			return "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/sing/geo/geosite/netflix.srs", true
+		case strings.HasSuffix(lower, "/speedtest.mrs"):
+			return "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/sing/geo/geosite/category-speedtest.srs", true
+		}
 	}
 	return "", false
 }
@@ -759,7 +854,7 @@ func (a *App) builtinGeoRuleSet(kind, name string) SingBoxRuleSetItem {
 
 // convertMihomoRulesToSingBox translates a Mihomo YAML rules list plus optional
 // rule-providers map into Sing-Box rules, rule_sets, final outbound, and warnings.
-func (a *App) convertMihomoRulesToSingBox(mihomoRules []string, ruleProviders map[string]any) ([]SingBoxRuleItem, []SingBoxRuleSetItem, string, []string) {
+func (a *App) convertMihomoRulesToSingBox(mihomoRules []string, ruleProviders map[string]any, knownGroups map[string]bool) ([]SingBoxRuleItem, []SingBoxRuleSetItem, string, []string) {
 	ruleSetsMap := map[string]SingBoxRuleSetItem{}
 	providerTagMap := map[string]string{}
 	warnings := make([]string, 0)
@@ -800,7 +895,7 @@ func (a *App) convertMihomoRulesToSingBox(mihomoRules []string, ruleProviders ma
 		parts := strings.Split(line, ",")
 		kind := strings.ToUpper(strings.TrimSpace(parts[0]))
 		if kind == "MATCH" && len(parts) >= 2 {
-			finalOutbound = mapMihomoTargetToSingBoxOutbound(parts[1])
+			finalOutbound = mapMihomoTargetToSingBoxOutbound(parts[1], knownGroups)
 			continue
 		}
 		if len(parts) < 3 {
@@ -810,7 +905,7 @@ func (a *App) convertMihomoRulesToSingBox(mihomoRules []string, ruleProviders ma
 			continue
 		}
 		val := strings.TrimSpace(parts[1])
-		outbound := mapMihomoTargetToSingBoxOutbound(parts[2])
+		outbound := mapMihomoTargetToSingBoxOutbound(parts[2], knownGroups)
 		switch kind {
 		case "DOMAIN":
 			addRule("domain", val, outbound, "imported from Mihomo")
@@ -984,4 +1079,224 @@ func singBoxRuleItemToRouteRule(item SingBoxRuleItem) (map[string]any, bool) {
 		return nil, false
 	}
 	return r, true
+}
+
+func filterSingBoxNodeTags(nodeTags []string, filterPattern, excludePattern string) []string {
+	if len(nodeTags) == 0 {
+		return nil
+	}
+	var incRe, excRe *regexp.Regexp
+	if p := strings.TrimSpace(filterPattern); p != "" {
+		if re, err := regexp.Compile(p); err == nil {
+			incRe = re
+		} else if re2, err2 := regexp.Compile("(?i)" + p); err2 == nil {
+			incRe = re2
+		}
+	}
+	if p := strings.TrimSpace(excludePattern); p != "" {
+		if re, err := regexp.Compile(p); err == nil {
+			excRe = re
+		} else if re2, err2 := regexp.Compile("(?i)" + p); err2 == nil {
+			excRe = re2
+		}
+	}
+	out := make([]string, 0, len(nodeTags))
+	for _, tag := range nodeTags {
+		if incRe != nil && !incRe.MatchString(tag) {
+			continue
+		}
+		if excRe != nil && excRe.MatchString(tag) {
+			continue
+		}
+		out = append(out, tag)
+	}
+	return out
+}
+
+// buildSingBoxOutbounds materializes Sing-Box outbounds from nodeOutbounds and
+// optional imported Mihomo proxy-groups, guaranteeing non-empty members, no
+// dangling tag references, and presence of Proxies/Final/Direct/direct.
+func buildSingBoxOutbounds(nodeOutbounds []map[string]any, nodeTags []string, groups []SingBoxProxyGroup) ([]map[string]any, map[string]bool) {
+	defined := map[string]bool{"direct": true}
+	for _, tag := range nodeTags {
+		defined[tag] = true
+	}
+
+	if len(groups) == 0 {
+		outbounds := make([]map[string]any, 0, len(nodeOutbounds)+6)
+		if len(nodeTags) > 0 {
+			proxiesMembers := append([]string{"Auto", "Manual"}, nodeTags...)
+			proxiesMembers = append(proxiesMembers, "direct")
+			manualMembers := append([]string{}, nodeTags...)
+			manualMembers = append(manualMembers, "direct")
+			outbounds = append(outbounds,
+				map[string]any{
+					"type":      "selector",
+					"tag":       "Proxies",
+					"outbounds": proxiesMembers,
+					"default":   "Auto",
+				},
+				map[string]any{
+					"type":      "urltest",
+					"tag":       "Auto",
+					"outbounds": nodeTags,
+					"url":       "https://www.gstatic.com/generate_204",
+					"interval":  "5m",
+					"tolerance": 50,
+				},
+				map[string]any{
+					"type":      "selector",
+					"tag":       "Manual",
+					"outbounds": manualMembers,
+					"default":   nodeTags[0],
+				},
+			)
+			defined["Auto"] = true
+		} else {
+			outbounds = append(outbounds,
+				map[string]any{
+					"type":      "selector",
+					"tag":       "Proxies",
+					"outbounds": []string{"direct"},
+					"default":   "direct",
+				},
+				map[string]any{
+					"type":      "selector",
+					"tag":       "Manual",
+					"outbounds": []string{"direct"},
+					"default":   "direct",
+				},
+			)
+		}
+		outbounds = append(outbounds,
+			map[string]any{
+				"type":      "selector",
+				"tag":       "Final",
+				"outbounds": []string{"Proxies", "Direct"},
+				"default":   "Proxies",
+			},
+			map[string]any{
+				"type":      "selector",
+				"tag":       "Direct",
+				"outbounds": []string{"direct"},
+				"default":   "direct",
+			},
+			map[string]any{
+				"type": "direct",
+				"tag":  "direct",
+			},
+		)
+		for _, t := range []string{"Proxies", "Manual", "Final", "Direct"} {
+			defined[t] = true
+		}
+		outbounds = append(outbounds, nodeOutbounds...)
+		return outbounds, defined
+	}
+
+	// Register all group tags up front so cross-group references validate cleanly.
+	knownTags := map[string]bool{"direct": true, "Proxies": true, "Final": true, "Direct": true}
+	for _, tag := range nodeTags {
+		knownTags[tag] = true
+	}
+	for _, g := range groups {
+		if t := strings.TrimSpace(g.Tag); t != "" {
+			knownTags[t] = true
+		}
+	}
+
+	outbounds := make([]map[string]any, 0, len(groups)+len(nodeOutbounds)+4)
+	emitted := map[string]bool{}
+	for _, g := range groups {
+		tag := strings.TrimSpace(g.Tag)
+		if tag == "" || tag == "direct" || emitted[tag] {
+			continue
+		}
+		emitted[tag] = true
+		defined[tag] = true
+
+		members := make([]string, 0, len(g.Outbounds)+len(nodeTags))
+		seenMember := map[string]bool{}
+		addMember := func(m string) {
+			m = strings.TrimSpace(m)
+			if m == "" || m == tag || seenMember[m] || !knownTags[m] {
+				return
+			}
+			seenMember[m] = true
+			members = append(members, m)
+		}
+		for _, m := range g.Outbounds {
+			addMember(m)
+		}
+		if g.IncludeAllNodes || strings.TrimSpace(g.Filter) != "" || strings.TrimSpace(g.ExcludeFilter) != "" {
+			for _, nt := range filterSingBoxNodeTags(nodeTags, g.Filter, g.ExcludeFilter) {
+				addMember(nt)
+			}
+		}
+
+		if g.Type == "urltest" && len(members) > 0 {
+			tol := g.Tolerance
+			if tol <= 0 {
+				tol = 50
+			}
+			outbounds = append(outbounds, map[string]any{
+				"type":      "urltest",
+				"tag":       tag,
+				"outbounds": members,
+				"url":       firstNonEmpty(strings.TrimSpace(g.URL), "https://www.gstatic.com/generate_204"),
+				"interval":  firstNonEmpty(strings.TrimSpace(g.Interval), "5m"),
+				"tolerance": tol,
+			})
+			continue
+		}
+
+		if len(members) == 0 {
+			members = []string{"direct"}
+		}
+		def := members[0]
+		if g.Default != "" && seenMember[g.Default] {
+			def = g.Default
+		}
+		outbounds = append(outbounds, map[string]any{
+			"type":      "selector",
+			"tag":       tag,
+			"outbounds": members,
+			"default":   def,
+		})
+	}
+
+	if !emitted["Proxies"] {
+		members := append([]string{}, nodeTags...)
+		members = append(members, "direct")
+		outbounds = append(outbounds, map[string]any{
+			"type":      "selector",
+			"tag":       "Proxies",
+			"outbounds": members,
+			"default":   members[0],
+		})
+		defined["Proxies"] = true
+	}
+	if !emitted["Direct"] {
+		outbounds = append(outbounds, map[string]any{
+			"type":      "selector",
+			"tag":       "Direct",
+			"outbounds": []string{"direct"},
+			"default":   "direct",
+		})
+		defined["Direct"] = true
+	}
+	if !emitted["Final"] {
+		outbounds = append(outbounds, map[string]any{
+			"type":      "selector",
+			"tag":       "Final",
+			"outbounds": []string{"Proxies", "Direct"},
+			"default":   "Proxies",
+		})
+		defined["Final"] = true
+	}
+	outbounds = append(outbounds, map[string]any{
+		"type": "direct",
+		"tag":  "direct",
+	})
+	outbounds = append(outbounds, nodeOutbounds...)
+	return outbounds, defined
 }
