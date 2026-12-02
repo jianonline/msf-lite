@@ -146,7 +146,14 @@ func (a *App) runLocalLoopDiagnostics(ctx context.Context, emit localLoopEmitter
 			add(a.checkMarkedRouteLookup(ctx, cfg))
 		}
 	} else if strings.EqualFold(cfg.ProxyCore, "singbox") || strings.EqualFold(cfg.ProxyCore, "sing-box") {
-		add(blockedCheck("proxy.unsupported", "proxy", "代理核心", "代理核心支持状态", "当前配置选择了 Sing-box，但此构建尚未支持该本机代理回路。", "受支持的已启用代理核心", cfg.ProxyCore, "managedServiceNames 当前仅包含 mosdns 与 mihomo"))
+		st := a.Services.Status("singbox")
+		if !st.Installed {
+			add(blockedCheck("proxy.singbox.binary", "proxy", "Sing-Box 代理核心", "二进制安装状态", "Sing-Box 尚未安装，请先在系统设置 → 系统更新中安装或上传 Sing-Box。", "已安装 sing-box 二进制", "not-installed", st.BinaryPath))
+		} else if !st.Running {
+			add(blockedCheck("proxy.singbox.running", "proxy", "Sing-Box 代理核心", "运行状态", "Sing-Box 当前未运行，请启动 Sing-Box 服务。", "running", st.Status, st.ConfigPath))
+		} else {
+			add(passedCheck("proxy.singbox.running", "proxy", "Sing-Box 代理核心", "运行状态", fmt.Sprintf("Sing-Box 正在运行 (PID %d)。", st.PID)))
+		}
 	} else {
 		add(notApplicableCheck("proxy.disabled", "proxy", "代理核心", "代理核心", "当前配置没有启用代理核心。"))
 	}

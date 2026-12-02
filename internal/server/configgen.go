@@ -89,9 +89,7 @@ func (c *SetupConfig) defaults() {
 	if c.NFTProxyPolicy == "" {
 		c.NFTProxyPolicy = "direct_default"
 	}
-	if c.ProxyCore == "" || c.ProxyCore == "singbox" {
-		c.ProxyCore = "mihomo"
-	}
+	c.ProxyCore = normalizeProxyCore(c.ProxyCore)
 	c.MosDNSEnabled = true
 	if IsMacOSRuntime() {
 		// The macOS daemon owns DNS while TUN is active and restores the
@@ -136,7 +134,7 @@ func (a *App) ensureDefaultConfigs() error {
 		"configs/app.yaml":             a.renderAppYAML(cfg),
 		"configs/mosdns/config.yaml":   a.renderMosDNSYAML(cfg),
 		"configs/network/network.yaml": a.renderNetworkYAML(cfg),
-		"configs/singbox/config.json":  renderDisabledSingBoxJSON(),
+		"configs/singbox/config.json":  a.renderSingBoxJSON(cfg),
 	}
 	mosDNSFiles, err := a.renderMosDNSManagedFiles(cfg)
 	if err != nil {
@@ -184,7 +182,7 @@ func (a *App) writeGeneratedConfigs(cfg SetupConfig) error {
 		"configs/app.yaml":             a.renderAppYAML(cfg),
 		"configs/mosdns/config.yaml":   a.renderMosDNSYAML(cfg),
 		"configs/network/network.yaml": a.renderNetworkYAML(cfg),
-		"configs/singbox/config.json":  renderDisabledSingBoxJSON(),
+		"configs/singbox/config.json":  a.renderSingBoxJSON(cfg),
 	}
 	mosDNSFiles, err := a.renderMosDNSManagedFiles(cfg)
 	if err != nil {
@@ -465,6 +463,131 @@ func renderDisabledSingBoxJSON() string {
   }
 }
 `
+}
+
+func (a *App) renderSingBoxJSON(cfg SetupConfig) string {
+	cfg.defaults()
+	listenAddr := "::"
+	if !cfg.EnableIPv6 {
+		listenAddr = "0.0.0.0"
+	}
+	inbounds := []map[string]any{
+		{
+			"type":        "mixed",
+			"tag":         "mixed-in",
+			"listen":      listenAddr,
+			"listen_port": 7892,
+		},
+		{
+			"type":        "direct",
+			"tag":         "dns-in",
+			"listen":      "0.0.0.0",
+			"listen_port": 6666,
+		},
+	}
+	if isTUNProxyMode(cfg.LinuxProxyMode) {
+		addresses := []string{"172.19.0.1/30"}
+		if cfg.EnableIPv6 {
+			addresses = append(addresses, "fdfe:dcba:9876::1/126")
+		}
+		tunInbound := map[string]any{
+			"type":                  "tun",
+			"tag":                   "tun-in",
+			"address":               addresses,
+			"auto_route":            true,
+			"strict_route":          false,
+			"stack":                 "system",
+			"route_address":         mihomoTunRouteAddresses(cfg),
+			"route_exclude_address": mihomoTunRouteExcludeAddresses(cfg),
+		}
+		if !IsMacOSRuntime() {
+			tunInbound["interface_name"] = "singbox"
+		}
+		inbounds = append(inbounds, tunInbound)
+	} else {
+		inbounds = append(inbounds,
+			map[string]any{
+				"type":        "redirect",
+				"tag":         "redirect-in",
+				"listen":      listenAddr,
+				"listen_port": 7877,
+			},
+			map[string]any{
+				"type":        "tproxy",
+				"tag":         "tproxy-in",
+				"listen":      listenAddr,
+				"listen_port": 7896,
+				"network":     "udp",
+			},
+		)
+	}
+
+	clashAPI := map[string]any{
+		"external_controller": "0.0.0.0:9090",
+		"external_ui":         "../mihomo/ui",
+		"default_mode":        "rule",
+	}
+	if a != nil {
+		if secret := strings.TrimSpace(a.mihomoControllerSecret()); secret != "" {
+			clashAPI["secret"] = secret
+		}
+	}
+
+	route := map[string]any{
+		"auto_detect_interface": true,
+		"rules": []map[string]any{
+			{"inbound": "dns-in", "action": "hijack-dns"},
+			{"ip_is_private": true, "outbound": "direct"},
+		},
+		"final": "Proxies",
+	}
+	if !isTUNProxyMode(cfg.LinuxProxyMode) {
+		route["default_mark"] = 1
+	}
+
+	doc := map[string]any{
+		"log": map[string]any{
+			"level":     "info",
+			"timestamp": true,
+		},
+		"dns": map[string]any{
+			"servers": []map[string]any{
+				{
+					"tag":     "mosdns-local",
+					"address": "udp://127.0.0.1:8888",
+					"detour":  "direct",
+				},
+				{
+					"tag":     "mosdns-nocn",
+					"address": "udp://127.0.0.1:3333",
+					"detour":  "direct",
+				},
+			},
+			"final": "mosdns-local",
+		},
+		"inbounds": inbounds,
+		"outbounds": []map[string]any{
+			{
+				"type":      "selector",
+				"tag":       "Proxies",
+				"outbounds": []string{"direct"},
+				"default":   "direct",
+			},
+			{
+				"type": "direct",
+				"tag":  "direct",
+			},
+		},
+		"route": route,
+		"experimental": map[string]any{
+			"clash_api": clashAPI,
+		},
+	}
+	raw, err := json.MarshalIndent(doc, "", "  ")
+	if err != nil {
+		return renderDisabledSingBoxJSON()
+	}
+	return string(raw) + "\n"
 }
 
 func (a *App) renderAppYAML(cfg SetupConfig) string {

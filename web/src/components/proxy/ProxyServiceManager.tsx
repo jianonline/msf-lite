@@ -1,12 +1,13 @@
 "use client";
 
-import { useState } from "react";
-import { Network, Play, RefreshCw, Square, TriangleAlert, Zap } from "lucide-react";
+import { useEffect, useState } from "react";
+import { Box, Check, Network, Play, RefreshCw, Square, Zap } from "lucide-react";
 import { api, apiData, formatBytes, formatPercent } from "@/lib/api";
+import { useAuth, type ProxyCore } from "@/lib/auth";
 import { useApiPath } from "@/lib/use-api";
 import { ToastStack, type ToastItem } from "@/components/rules/RuleDialogs";
 
-type Engine = "mihomo" | "singbox";
+type Engine = ProxyCore;
 
 function InfoBit({ label, value }: { label: string; value: string }) {
   return (
@@ -33,14 +34,19 @@ function displayUptime(value: unknown) {
 }
 
 export function ProxyServiceManager() {
-  const [engine, setEngine] = useState<Engine>("mihomo");
+  const { proxyCore, setProxyCore } = useAuth();
+  const [engine, setEngine] = useState<Engine>(proxyCore);
   const [busy, setBusy] = useState("");
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const mihomo = useApiPath<any>("/api/v1/mihomo/status", [], 3000);
   const singbox = useApiPath<any>("/api/v1/singbox/status", [], 5000);
   const current = engine === "mihomo" ? normalizeStatus(mihomo.data) : normalizeStatus(singbox.data);
   const running = Boolean(current.running || current.status === "running");
-  const installed = current.installed !== false;
+  const installed = Boolean(current.installed);
+
+  useEffect(() => {
+    setEngine(proxyCore);
+  }, [proxyCore]);
 
   const showToast = (message: string) => {
     const id = Date.now() + Math.random();
@@ -69,6 +75,28 @@ export function ProxyServiceManager() {
     }
   };
 
+  const activateCore = async (next: Engine) => {
+    if (next === proxyCore) return;
+    setBusy("switch");
+    try {
+      const payload = await api<any>("/api/v1/setup/config", {
+        method: "PUT",
+        body: JSON.stringify({ proxy_core: next }),
+      });
+      if (payload?.success === false) {
+        throw new Error(payload.message || payload.error || "切换代理核心失败");
+      }
+      setProxyCore(next);
+      setEngine(next);
+      showToast(`已切换当前代理核心为 ${next === "singbox" ? "Sing-Box" : "Mihomo"}`);
+      reload();
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy("");
+    }
+  };
+
   return (
     <div className="space-y-6 animate-fade-in pb-6">
       <ToastStack toasts={toasts} />
@@ -85,10 +113,11 @@ export function ProxyServiceManager() {
       <div className="grid gap-3 md:grid-cols-2">
         {[
           { key: "mihomo" as Engine, label: "Mihomo", data: normalizeStatus(mihomo.data), icon: Zap },
-          { key: "singbox" as Engine, label: "Sing-Box", data: normalizeStatus(singbox.data), icon: TriangleAlert },
+          { key: "singbox" as Engine, label: "Sing-Box", data: normalizeStatus(singbox.data), icon: Box },
         ].map(({ key, label, data, icon: Icon }) => {
           const isRunning = Boolean(data.running || data.status === "running");
-          const isInstalled = data.installed !== false;
+          const isInstalled = Boolean(data.installed);
+          const isCurrentCore = proxyCore === key;
           return (
             <button
               key={key}
@@ -103,6 +132,12 @@ export function ProxyServiceManager() {
                   <Icon className="h-4 w-4 text-primary" />
                   <h3 className="text-base font-bold">{label}</h3>
                   <div className={(isRunning ? "bg-primary animate-pulse" : "bg-gray-400") + " h-2 w-2 rounded-full"} />
+                  {isCurrentCore && (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-primary/15 px-2 py-0.5 text-[11px] font-medium text-primary">
+                      <Check className="h-3 w-3" />
+                      当前核心
+                    </span>
+                  )}
                 </div>
                 <div className={(isRunning ? "bg-green-600 dark:bg-green-500" : isInstalled ? "bg-gray-500" : "bg-secondary text-secondary-foreground") + " inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold border-transparent text-white"}>
                   {isRunning ? "运行中" : isInstalled ? "已停止" : "未安装"}
@@ -133,6 +168,16 @@ export function ProxyServiceManager() {
               <div className="text-xs text-muted-foreground font-mono truncate">{current.config_path || current.path || (engine === "mihomo" ? "configs/mihomo/config.yaml" : "configs/singbox/config.json")}</div>
             </div>
             <div className="flex flex-wrap gap-2">
+              {engine !== proxyCore && (
+                <button
+                  onClick={() => void activateCore(engine)}
+                  disabled={!!busy}
+                  className="inline-flex items-center justify-center text-sm font-medium border border-primary/40 bg-primary/10 text-primary hover:bg-primary/20 h-9 rounded-[8px] px-3 shadow-sm transition disabled:opacity-50"
+                >
+                  <Check className="h-4 w-4 mr-1.5" />
+                  设为当前核心
+                </button>
+              )}
               <button
                 onClick={() => void runAction("restart")}
                 disabled={!!busy || !installed}
@@ -153,12 +198,6 @@ export function ProxyServiceManager() {
           </div>
         </div>
       </div>
-
-      {engine === "singbox" && (
-        <div className="rounded-xl border border-yellow-500/30 bg-yellow-500/10 p-4 text-sm text-yellow-800 dark:text-yellow-200">
-          {current.message || "Sing-Box 当前为兼容占位状态，后端暂未实现完整管理能力。"}
-        </div>
-      )}
     </div>
   );
 }

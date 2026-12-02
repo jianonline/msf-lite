@@ -5,18 +5,19 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { ChevronDown } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { navItems } from "@/lib/dashboard-data";
+import { getNavItems } from "@/lib/dashboard-data";
+import { useAuth } from "@/lib/auth";
 import type { NavItem } from "@/types";
 import { GlassSurface } from "@/components/liquid-glass/GlassSurface";
 
 const GROUP_STATE_STORAGE_KEY = "msf-sidebar-group-open";
 
-function defaultGroupState() {
-  return Object.fromEntries(navItems.filter((item) => item.children?.length).map((item) => [item.href, true]));
+function defaultGroupState(items: NavItem[]) {
+  return Object.fromEntries(items.filter((item) => item.children?.length).map((item) => [item.href, true]));
 }
 
-function readGroupState() {
-  const defaults = defaultGroupState();
+function readGroupState(items: NavItem[]) {
+  const defaults = defaultGroupState(items);
   if (typeof window === "undefined") return defaults;
 
   try {
@@ -126,17 +127,23 @@ function NavGroup({
 
 export function Sidebar({ hidden = false }: { hidden?: boolean }) {
   const pathname = usePathname();
+  const { proxyCore } = useAuth();
+  const items = getNavItems(proxyCore);
   const navRef = useRef<HTMLElement | null>(null);
   const previouslyHiddenRef = useRef(hidden);
-  const [groupOpen, setGroupOpen] = useState<Record<string, boolean>>(readGroupState);
+  const [groupOpen, setGroupOpen] = useState<Record<string, boolean>>(() => readGroupState(items));
 
   const toggleGroup = (key: string) => {
     setGroupOpen((current) => {
-      const next = { ...defaultGroupState(), ...current, [key]: !current[key] };
+      const next = { ...defaultGroupState(items), ...current, [key]: !(current[key] ?? true) };
       writeGroupState(next);
       return next;
     });
   };
+
+  useEffect(() => {
+    setGroupOpen((current) => ({ ...defaultGroupState(items), ...current }));
+  }, [proxyCore]);
 
   useEffect(() => {
     const nav = navRef.current;
@@ -149,12 +156,12 @@ export function Sidebar({ hidden = false }: { hidden?: boolean }) {
 
   useEffect(() => {
     if (previouslyHiddenRef.current && !hidden) {
-      const expanded = defaultGroupState();
+      const expanded = defaultGroupState(items);
       setGroupOpen(expanded);
       writeGroupState(expanded);
     }
     previouslyHiddenRef.current = hidden;
-  }, [hidden]);
+  }, [hidden, proxyCore]);
 
   return (
     <aside
@@ -179,7 +186,7 @@ export function Sidebar({ hidden = false }: { hidden?: boolean }) {
             }}
             className="scrollbar-thin space-y-1 overflow-x-hidden overflow-y-auto px-3 py-4"
           >
-            {navItems.map((item) => {
+            {items.map((item) => {
               const active = itemMatchesPath(item, pathname);
               return item.children ? (
                 <NavGroup

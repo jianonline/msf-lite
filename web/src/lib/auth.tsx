@@ -18,12 +18,24 @@ export interface CurrentUser {
   is_active?: boolean;
 }
 
+export type ProxyCore = "mihomo" | "singbox";
+
+export function normalizeProxyCore(value: unknown): ProxyCore {
+  const raw = String(value ?? "").trim().toLowerCase();
+  if (raw === "singbox" || raw === "sing-box") {
+    return "singbox";
+  }
+  return "mihomo";
+}
+
 interface AuthContextValue {
   loading: boolean;
   initialized: boolean | null;
   initializationError: string | null;
   setupNeedsRecovery: boolean;
   setupDownloadComponents: string[];
+  proxyCore: ProxyCore;
+  setProxyCore: (core: ProxyCore) => void;
   user: CurrentUser | null;
   refresh: () => Promise<void>;
   login: (username: string, password: string) => Promise<CurrentUser>;
@@ -38,7 +50,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [initializationError, setInitializationError] = useState<string | null>(null);
   const [setupNeedsRecovery, setSetupNeedsRecovery] = useState(false);
   const [setupDownloadComponents, setSetupDownloadComponents] = useState<string[]>([]);
+  const [proxyCore, setProxyCoreState] = useState<ProxyCore>("mihomo");
   const [user, setUser] = useState<CurrentUser | null>(null);
+
+  const setProxyCore = useCallback((core: ProxyCore) => {
+    setProxyCoreState(normalizeProxyCore(core));
+  }, []);
 
   const refresh = useCallback(async () => {
     setLoading(true);
@@ -56,6 +73,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setInitialized(ready);
       setSetupNeedsRecovery(Boolean(setup?.needs_recovery || setup?.needs_download));
       setSetupDownloadComponents(components);
+      setProxyCoreState(normalizeProxyCore(setup?.proxy_core ?? setup?.existing_config?.proxy_core ?? setup?.existing_config?.proxyCore));
       if (!ready || !getToken()) {
         setUser(null);
         return;
@@ -116,12 +134,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       initializationError,
       setupNeedsRecovery,
       setupDownloadComponents,
+      proxyCore,
+      setProxyCore,
       user,
       refresh,
       login,
       logout,
     }),
-    [loading, initialized, initializationError, setupNeedsRecovery, setupDownloadComponents, user, refresh, login, logout]
+    [loading, initialized, initializationError, setupNeedsRecovery, setupDownloadComponents, proxyCore, setProxyCore, user, refresh, login, logout]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

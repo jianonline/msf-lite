@@ -1,6 +1,7 @@
 package server
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -255,6 +256,22 @@ func (a *App) validateMihomoContentForTargetIPv6(cfg SetupConfig, content []byte
 }
 
 func (a *App) ensureProxyModeConsistency(cfg SetupConfig, repairGenerated bool) error {
+	if normalizeProxyCore(cfg.ProxyCore) == "singbox" {
+		path := filepath.Join(a.DataDir, "configs", "singbox", "config.json")
+		raw, err := os.ReadFile(path)
+		if err != nil || !json.Valid(raw) {
+			if !repairGenerated {
+				if err != nil {
+					return fmt.Errorf("read sing-box config: %w", err)
+				}
+				return fmt.Errorf("sing-box config is not valid JSON")
+			}
+			if writeErr := a.writeGeneratedConfigs(cfg); writeErr != nil {
+				return fmt.Errorf("repair generated sing-box config: %w", writeErr)
+			}
+		}
+		return nil
+	}
 	if a.mihomoConfigMode() == "custom" {
 		err := a.validateActiveRuntimeIdentity(cfg)
 		if err == nil || !repairGenerated {

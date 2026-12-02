@@ -150,7 +150,7 @@ function protectedRoute(element: React.ReactNode) {
 
 export function App() {
   const { pathname } = useLocation();
-  const { user, initialized, loading } = useAuth();
+  const { user, initialized, loading, proxyCore } = useAuth();
   const [sceneReady, setSceneReady] = useState(false);
   useEffect(() => {
     // Public route code loads alongside auth; protected API calls still wait.
@@ -203,8 +203,8 @@ export function App() {
 
       <Route path="/proxy" element={protectedRoute(<ProxyPage />)} />
       <Route path="/proxy/overview" element={<Navigate to="/proxy" replace />} />
-      <Route path="/proxy/config" element={<Navigate to="/mihomo/config" replace />} />
-      <Route path="/proxy/logs" element={<Navigate to="/mihomo/logs" replace />} />
+      <Route path="/proxy/config" element={<Navigate to={proxyCore === "singbox" ? "/singbox/config" : "/mihomo/config"} replace />} />
+      <Route path="/proxy/logs" element={<Navigate to={proxyCore === "singbox" ? "/singbox/logs" : "/mihomo/logs"} replace />} />
       <Route path="/proxy/mihomo" element={<Navigate to="/mihomo/overview" replace />} />
       <Route path="/proxy/mihomo/proxies" element={<Navigate to="/mihomo/proxies" replace />} />
       <Route path="/proxy/mihomo/rules" element={<Navigate to="/mihomo/rules" replace />} />
@@ -212,14 +212,15 @@ export function App() {
       <Route path="/proxy/mihomo/logs" element={<Navigate to="/mihomo/logs" replace />} />
       <Route path="/proxy/mihomo/config" element={<Navigate to="/mihomo/config" replace />} />
 
-      <Route path="/mihomo" element={protectedRoute(<MihomoPage />)} />
-      <Route path="/mihomo/overview" element={protectedRoute(<MihomoOverviewPage />)} />
-      <Route path="/mihomo/proxies" element={protectedRoute(<MihomoProxiesPage />)} />
-      <Route path="/mihomo/rules" element={protectedRoute(<MihomoRulesPage />)} />
-      <Route path="/mihomo/connections" element={protectedRoute(<MihomoConnectionsPage />)} />
-      <Route path="/mihomo/config" element={protectedRoute(<MihomoConfigPage />)} />
-      <Route path="/mihomo/logs" element={protectedRoute(<MihomoLogsPage />)} />
+      <Route path="/mihomo" element={proxyCore === "singbox" ? <Navigate to="/singbox/overview" replace /> : protectedRoute(<MihomoPage />)} />
+      <Route path="/mihomo/overview" element={proxyCore === "singbox" ? <Navigate to="/singbox/overview" replace /> : protectedRoute(<MihomoOverviewPage />)} />
+      <Route path="/mihomo/proxies" element={proxyCore === "singbox" ? <Navigate to="/singbox/overview" replace /> : protectedRoute(<MihomoProxiesPage />)} />
+      <Route path="/mihomo/rules" element={proxyCore === "singbox" ? <Navigate to="/singbox/overview" replace /> : protectedRoute(<MihomoRulesPage />)} />
+      <Route path="/mihomo/connections" element={proxyCore === "singbox" ? <Navigate to="/singbox/overview" replace /> : protectedRoute(<MihomoConnectionsPage />)} />
+      <Route path="/mihomo/config" element={proxyCore === "singbox" ? <Navigate to="/singbox/config" replace /> : protectedRoute(<MihomoConfigPage />)} />
+      <Route path="/mihomo/logs" element={proxyCore === "singbox" ? <Navigate to="/singbox/logs" replace /> : protectedRoute(<MihomoLogsPage />)} />
 
+      <Route path="/singbox" element={proxyCore === "mihomo" ? <Navigate to="/mihomo/overview" replace /> : <Navigate to="/singbox/overview" replace />} />
       <Route path="/singbox/overview" element={protectedRoute(<SingBoxPage tab="overview" />)} />
       <Route path="/singbox/config" element={protectedRoute(<SingBoxPage tab="config" />)} />
       <Route path="/singbox/logs" element={protectedRoute(<LogsPage initialService="singbox" />)} />

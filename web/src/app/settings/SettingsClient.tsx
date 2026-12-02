@@ -98,7 +98,7 @@ interface SubscriptionRow {
 
 interface InitConfigState {
   iface: string;
-  proxyCore: "Mihomo" | "无";
+  proxyCore: "Mihomo" | "Sing-Box" | "无";
   mihomoType: "Meta" | "Smart";
   proxyMode: "nft" | "tun";
   autoDns: boolean;
@@ -283,6 +283,10 @@ const COMPONENT_RELEASE_LINKS: Record<string, { label: string; url: string }> = 
   mihomo: {
     label: "MetaCubeX/mihomo/releases",
     url: "https://github.com/MetaCubeX/mihomo/releases",
+  },
+  singbox: {
+    label: "SagerNet/sing-box/releases",
+    url: "https://github.com/SagerNet/sing-box/releases",
   },
   zashboard: {
     label: "Zephyruso/zashboard/releases/latest",
@@ -584,7 +588,12 @@ function setupToInitConfig(raw: any, forceTun = false, forceAutoDNS = false): In
     : [];
   return {
     iface: String(data.selected_interface || data.selectedInterface || ""),
-    proxyCore: String(data.proxy_core || data.proxyCore || "mihomo").toLowerCase() === "none" ? "无" : "Mihomo",
+    proxyCore: (() => {
+      const raw = String(data.proxy_core || data.proxyCore || "mihomo").toLowerCase();
+      if (raw === "none") return "无" as const;
+      if (raw === "singbox" || raw === "sing-box") return "Sing-Box" as const;
+      return "Mihomo" as const;
+    })(),
     mihomoType: normalizeMihomoCoreType(data.mihomo_core_type ?? data.mihomoCoreType) === "smart" ? "Smart" : "Meta",
     proxyMode: forceTun || String(data.linux_proxy_mode || "nft").toLowerCase() === "tun" ? "tun" : "nft",
     autoDns: forceAutoDNS || (data.auto_set_dns ?? data.autoSetDNS ?? true),
@@ -609,7 +618,7 @@ function setupToInitConfig(raw: any, forceTun = false, forceAutoDNS = false): In
 function initConfigToSetupPayload(config: InitConfigState) {
   return {
     selected_interface: config.iface,
-    proxy_core: config.proxyCore === "无" ? "none" : "mihomo",
+    proxy_core: config.proxyCore === "无" ? "none" : config.proxyCore === "Sing-Box" ? "singbox" : "mihomo",
     linux_proxy_mode: config.proxyMode,
     auto_set_dns: config.autoDns,
     dns_on: config.dnsEnable,
@@ -918,7 +927,10 @@ function InitConfigSummary({
       </div>
       <div className="grid gap-x-4 gap-y-4 md:grid-cols-4">
         <PlainInfo label="选定网卡" value={config.iface.replace(" (192.168.10.3)", "")} />
-        <PlainInfo label="代理核心类型" value={`${config.proxyCore} (${config.mihomoType.toLowerCase()})`} />
+        <PlainInfo
+          label="代理核心类型"
+          value={config.proxyCore === "Mihomo" ? `${config.proxyCore} (${config.mihomoType.toLowerCase()})` : config.proxyCore}
+        />
         <PlainInfo label="透明代理模式" value={config.proxyMode === "tun" ? "TUN" : "nftables"} />
         <PlainInfo label="自动设置 DNS" value={macOSRuntime ? "由 TUN 强制启用" : config.autoDns ? "已启用" : "已禁用"} />
         <PlainInfo label="DNS 启用地址" value={macOSRuntime ? "127.0.0.1" : config.dnsEnable} />
@@ -1049,17 +1061,20 @@ function InitConfigEditor({
               onChange={(event) => setDraft((current) => ({ ...current, proxyCore: event.target.value as InitConfigState["proxyCore"] }))}
               className={`${inputClass} h-12 text-base`}
             >
-              <option>请选择代理核心</option>
-              <option disabled>代理核心 *</option>
-              <option>Mihomo</option>
-              <option>无</option>
+              <option value="Mihomo">Mihomo</option>
+              <option value="Sing-Box">Sing-Box</option>
+              <option value="无">无</option>
             </select>
           </Field>
-          <div className="border-t border-border/60 pt-4">
-            <Field label="Mihomo 核心类型">
-              <div className={`${inputClass} flex h-12 items-center text-base`}>Meta（官方稳定版）</div>
-            </Field>
-          </div>
+          {draft.proxyCore === "Mihomo" && (
+            <div className="border-t border-border/60 pt-4">
+              <Field label="Mihomo 核心类型">
+                <div className={`${inputClass} flex h-12 items-center text-base`}>
+                  {draft.mihomoType === "Smart" ? "Smart（alpha核心）" : "Meta（官方稳定版）"}
+                </div>
+              </Field>
+            </div>
+          )}
         </div>
       </SectionBox>
 
@@ -1367,6 +1382,7 @@ function InitConfigEditor({
 }
 
 function SystemTab({ showToast, isAdmin }: { showToast: (message: string) => void; isAdmin: boolean }) {
+  const { setProxyCore } = useAuth();
   const [retention, setRetention] = useState(24);
   const [visibleSecrets, setVisibleSecrets] = useState<Record<string, boolean>>({});
   const [editingInit, setEditingInit] = useState(false);
@@ -1433,6 +1449,7 @@ function SystemTab({ showToast, isAdmin }: { showToast: (message: string) => voi
       });
       setInitConfig(nextConfig);
       setDraftConfig(nextConfig);
+      setProxyCore(nextConfig.proxyCore === "Sing-Box" ? "singbox" : "mihomo");
       setEditingInit(false);
       showToast("初始化配置已保存");
     } catch (error) {
@@ -2785,7 +2802,7 @@ function UpdateTab({
       shouldFetchReleases ? api<any>("/api/v1/update/releases") : Promise.resolve(null),
       api<any>("/api/v1/component-updates"),
       api<any>("/api/v1/update/config"),
-      Promise.all(["mosdns", "mihomo", "zashboard"].map((component) => api<any>(`/api/v1/component-updates/${component}/config`))),
+      Promise.all(["mosdns", "mihomo", "singbox", "zashboard"].map((component) => api<any>(`/api/v1/component-updates/${component}/config`))),
     ]);
 
     if (versionResult.status === "fulfilled") {
@@ -3383,6 +3400,7 @@ function UpdateTab({
         <div className="grid gap-4 lg:grid-cols-2">
           <ComponentUpdateCard name="MosDNS" component="mosdns" item={componentItem("mosdns")} config={componentConfigs.mosdns} busy={componentBusy} onUpload={uploadComponent} onCheck={checkComponent} onUpdate={updateComponent} onConfigChange={(item, patch) => void saveComponentConfig(item, patch)} />
           <ComponentUpdateCard name="Mihomo" component="mihomo" item={componentItem("mihomo")} config={componentConfigs.mihomo} busy={componentBusy} onUpload={uploadComponent} onCheck={checkComponent} onUpdate={updateComponent} onConfigChange={(item, patch) => void saveComponentConfig(item, patch)} onSwitchCore={switchMihomoCore} switching={coreSwitching} coreSwitchError={coreSwitchError} />
+          <ComponentUpdateCard name="Sing-Box" component="singbox" item={componentItem("singbox")} config={componentConfigs.singbox} busy={componentBusy} onUpload={uploadComponent} onCheck={checkComponent} onUpdate={updateComponent} onConfigChange={(item, patch) => void saveComponentConfig(item, patch)} />
           <ComponentUpdateCard name="Zashboard" component="zashboard" item={componentItem("zashboard")} config={componentConfigs.zashboard} busy={componentBusy} onUpload={uploadComponent} onCheck={checkComponent} onUpdate={updateComponent} onConfigChange={(item, patch) => void saveComponentConfig(item, patch)} />
         </div>
       </Card>

@@ -77,7 +77,11 @@ func NewServiceManager(app *App) *ServiceManager {
 }
 
 func (sm *ServiceManager) List() []ServiceStatus {
-	return []ServiceStatus{sm.Status("mosdns"), sm.Status("mihomo")}
+	proxyCore := "mihomo"
+	if sm != nil && sm.app != nil {
+		proxyCore = sm.app.activeProxyCore()
+	}
+	return []ServiceStatus{sm.Status("mosdns"), sm.Status(proxyCore)}
 }
 
 func (sm *ServiceManager) Status(name string) ServiceStatus {
@@ -85,7 +89,7 @@ func (sm *ServiceManager) Status(name string) ServiceStatus {
 	if err != nil {
 		return ServiceStatus{Name: name, Status: "unknown", Error: err.Error()}
 	}
-	status := ServiceStatus{Name: name, DisplayName: spec.DisplayName, BinaryPath: spec.Binary, ConfigPath: spec.Config, LogPath: spec.Stdout}
+	status := ServiceStatus{Name: sm.canonicalName(name), DisplayName: spec.DisplayName, BinaryPath: spec.Binary, ConfigPath: spec.Config, LogPath: spec.Stdout}
 	if _, err := os.Stat(spec.Binary); err == nil {
 		status.Installed = true
 	}
@@ -113,6 +117,7 @@ func (sm *ServiceManager) Status(name string) ServiceStatus {
 func (sm *ServiceManager) Start(ctx context.Context, name string) (ServiceStatus, error) {
 	sm.mu.Lock()
 	defer sm.mu.Unlock()
+	name = sm.canonicalName(name)
 	if sm.shuttingDown {
 		return sm.Status(name), errors.New("service manager is shutting down")
 	}
@@ -128,7 +133,14 @@ func (sm *ServiceManager) Start(ctx context.Context, name string) (ServiceStatus
 	if _, err := os.Stat(spec.Binary); err != nil {
 		return sm.Status(name), fmt.Errorf("%s binary not installed at %s", name, spec.Binary)
 	}
-	if name == "mihomo" || name == "proxy" {
+	// Mihomo and Sing-Box share transparent proxy / mixed / DNS / controller ports,
+	// so ensure the peer core is stopped before launching the selected one.
+	if name == "mihomo" && sm.Status("singbox").Running {
+		_, _ = sm.stopLocked(ctx, "singbox", true)
+	} else if name == "singbox" && sm.Status("mihomo").Running {
+		_, _ = sm.stopLocked(ctx, "mihomo", true)
+	}
+	if name == "mihomo" {
 		if err := sm.app.prepareMihomoRuntimeConfig(); err != nil {
 			return sm.Status(name), fmt.Errorf("prepare Mihomo runtime policy: %w", err)
 		}
@@ -255,6 +267,11 @@ func (sm *ServiceManager) Stop(ctx context.Context, name string) (ServiceStatus,
 func (sm *ServiceManager) stop(ctx context.Context, name string, persistDesired bool) (ServiceStatus, error) {
 	sm.mu.Lock()
 	defer sm.mu.Unlock()
+	return sm.stopLocked(ctx, name, persistDesired)
+}
+
+func (sm *ServiceManager) stopLocked(ctx context.Context, name string, persistDesired bool) (ServiceStatus, error) {
+	name = sm.canonicalName(name)
 	spec, err := sm.spec(name)
 	if err != nil {
 		return sm.Status(name), err
@@ -323,7 +340,7 @@ func (sm *ServiceManager) Restart(ctx context.Context, name string) (ServiceStat
 
 func (sm *ServiceManager) StopAll(ctx context.Context) error {
 	var errs []string
-	for _, name := range []string{"mosdns", "mihomo"} {
+	for _, name := range []string{"mosdns", "mihomo", "singbox"} {
 		if _, err := sm.stop(ctx, name, false); err != nil {
 			errs = append(errs, err.Error())
 		}
@@ -346,7 +363,11 @@ func (sm *ServiceManager) Shutdown(ctx context.Context) error {
 
 func (sm *ServiceManager) StartEnabled(ctx context.Context) []string {
 	var errs []string
-	for _, name := range []string{"mosdns", "mihomo"} {
+	proxyCore := "mihomo"
+	if sm != nil && sm.app != nil {
+		proxyCore = sm.app.activeProxyCore()
+	}
+	for _, name := range []string{"mosdns", proxyCore} {
 		if sm.app.setting(serviceDesiredKey(name), "") != "true" {
 			continue
 		}
@@ -421,10 +442,51 @@ func (sm *ServiceManager) setDesired(name string, enabled bool) {
 }
 
 func serviceDesiredKey(name string) string {
-	if name == "proxy" || name == "clash" {
+	switch strings.ToLower(strings.TrimSpace(name)) {
+	case "proxy", "clash":
 		name = "mihomo"
+	case "singbox", "sing-box":
+		name = "singbox"
 	}
 	return "service." + name + ".enabled"
+}
+
+func normalizeProxyCore(value string) string {
+	switch strings.ToLower(strings.TrimSpace(value)) {
+	case "singbox", "sing-box":
+		return "singbox"
+	default:
+		return "mihomo"
+	}
+}
+
+func (a *App) activeProxyCore() string {
+	if a == nil || a.DB == nil {
+		return "mihomo"
+	}
+	cfg, ok := a.latestSetupConfig()
+	if !ok {
+		return "mihomo"
+	}
+	return normalizeProxyCore(cfg.ProxyCore)
+}
+
+func (sm *ServiceManager) canonicalName(name string) string {
+	switch strings.ToLower(strings.TrimSpace(name)) {
+	case "proxy":
+		if sm != nil && sm.app != nil {
+			return sm.app.activeProxyCore()
+		}
+		return "mihomo"
+	case "clash", "mihomo":
+		return "mihomo"
+	case "singbox", "sing-box":
+		return "singbox"
+	case "mosdns":
+		return "mosdns"
+	default:
+		return strings.ToLower(strings.TrimSpace(name))
+	}
 }
 
 type serviceSpec struct {
@@ -440,8 +502,8 @@ type serviceSpec struct {
 
 func (sm *ServiceManager) spec(name string) (serviceSpec, error) {
 	root := sm.app.DataDir
-	switch name {
-	case "mihomo", "proxy":
+	switch sm.canonicalName(name) {
+	case "mihomo":
 		bin := sm.app.currentMihomoBinaryPath()
 		cfg := mihomoRuntimeConfigPath(root)
 		return serviceSpec{
@@ -453,6 +515,20 @@ func (sm *ServiceManager) spec(name string) (serviceSpec, error) {
 			Stdout:      filepath.Join(root, "logs/mihomo.out.log"),
 			Stderr:      filepath.Join(root, "logs/mihomo.err.log"),
 			PIDFile:     filepath.Join(root, "data/mihomo.pid"),
+		}, nil
+	case "singbox":
+		bin := sm.app.currentSingBoxBinaryPath()
+		cfgDir := filepath.Join(root, "configs/singbox")
+		cfg := filepath.Join(cfgDir, "config.json")
+		return serviceSpec{
+			DisplayName: "Sing-Box",
+			Binary:      bin,
+			Args:        []string{"run", "-c", cfg},
+			Dir:         cfgDir,
+			Config:      cfg,
+			Stdout:      filepath.Join(root, "logs/singbox.out.log"),
+			Stderr:      filepath.Join(root, "logs/singbox.err.log"),
+			PIDFile:     filepath.Join(root, "data/singbox.pid"),
 		}, nil
 	case "mosdns":
 		bin := firstExisting(
@@ -481,6 +557,15 @@ func (a *App) currentMihomoBinaryPath() string {
 		filepath.Join(root, "mihomo"),
 		filepath.Join(root, "latest", "mihomo"),
 		filepath.Join(root, "mihomo-linux-amd64"),
+	)
+}
+
+func (a *App) currentSingBoxBinaryPath() string {
+	root := filepath.Join(a.DataDir, "data", "binaries", "singbox")
+	return firstExisting(
+		filepath.Join(root, "sing-box"),
+		filepath.Join(root, "singbox"),
+		filepath.Join(root, "latest", "sing-box"),
 	)
 }
 

@@ -3,16 +3,19 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { cn } from "@/lib/utils";
-import { mobileNavItems } from "@/lib/dashboard-data";
+import { getMobileNavItems } from "@/lib/dashboard-data";
+import { useAuth } from "@/lib/auth";
 import { GlassSurface } from "@/components/liquid-glass/GlassSurface";
 
 export function MobileNav() {
   const pathname = usePathname();
+  const { proxyCore } = useAuth();
+  const items = getMobileNavItems(proxyCore);
   return (
     <div className="fixed inset-x-0 bottom-0 z-50 px-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))] md:hidden">
       <GlassSurface material="ultrathin" className="rounded-[24px]">
         <div className="flex p-1.5">
-          {mobileNavItems.map((item) => {
+          {items.map((item) => {
             const Icon = item.icon;
             const active =
               item.href === "/"

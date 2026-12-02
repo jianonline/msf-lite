@@ -80,6 +80,8 @@ func serviceFromPath(path string) string {
 		return "mosdns"
 	case strings.Contains(path, "mihomo"):
 		return "mihomo"
+	case strings.Contains(path, "singbox") || strings.Contains(path, "sing-box"):
+		return "singbox"
 	case strings.Contains(path, "network"):
 		return "network"
 	default:

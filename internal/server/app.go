@@ -180,6 +180,7 @@ func (a *App) EnsureBaseLayout() error {
 		"configs/supervisor/services",
 		"data/binaries/mosdns",
 		"data/binaries/mihomo",
+		"data/binaries/singbox",
 		"data/binaries/supervisord",
 		"data/binaries/zashboard",
 		"logs/supervisor",

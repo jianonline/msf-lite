@@ -42,6 +42,7 @@ func (a *App) handleSetupCheck(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"success":            true,
 		"is_initialized":     initialized,
+		"proxy_core":         a.activeProxyCore(),
 		"needs_recovery":     initialized && len(missing) > 0,
 		"needs_download":     len(missing) > 0,
 		"download_component": missing,
@@ -1027,7 +1028,12 @@ func (a *App) setupMissingComponentsForConfig(cfg SetupConfig) []string {
 	if cfg.MosDNSEnabled && !a.setupComponentInstalled("mosdns") {
 		missing = append(missing, "mosdns")
 	}
-	if strings.EqualFold(cfg.ProxyCore, "mihomo") || cfg.ProxyCore == "" {
+	core := normalizeProxyCore(cfg.ProxyCore)
+	if core == "singbox" {
+		if !a.setupComponentInstalled("singbox") {
+			missing = append(missing, "singbox")
+		}
+	} else {
 		if !a.setupComponentInstalled("mihomo") {
 			missing = append(missing, "mihomo")
 		}

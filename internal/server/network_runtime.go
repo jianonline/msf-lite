@@ -111,9 +111,10 @@ func (a *App) performNetworkRuntimeAction(ctx context.Context, action string) er
 }
 
 func (a *App) enableNetworkRuntimeLocked(ctx context.Context, cfg SetupConfig, desired string) error {
+	core := normalizeProxyCore(cfg.ProxyCore)
 	started := make([]string, 0, 2)
-	for _, name := range managedServiceNames() {
-		shouldRun := name == "mihomo" || (name == "mosdns" && cfg.MosDNSEnabled)
+	for _, name := range []string{"mosdns", core} {
+		shouldRun := name == core || (name == "mosdns" && cfg.MosDNSEnabled)
 		if !shouldRun {
 			continue
 		}
@@ -131,27 +132,33 @@ func (a *App) enableNetworkRuntimeLocked(ctx context.Context, cfg SetupConfig, d
 		a.stopNewlyStartedServices(ctx, started)
 		return err
 	}
-	mode := "rule"
-	if desired == runtimeStateDirect {
-		mode = "direct"
+	if core == "mihomo" {
+		mode := "rule"
+		if desired == runtimeStateDirect {
+			mode = "direct"
+		}
+		if err := a.setMihomoRuntimeMode(mode); err != nil {
+			_ = restorePlatformNetwork(ctx, a, cfg)
+			a.stopNewlyStartedServices(ctx, started)
+			return err
+		}
 	}
-	if err := a.setMihomoRuntimeMode(mode); err != nil {
-		_ = restorePlatformNetwork(ctx, a, cfg)
-		a.stopNewlyStartedServices(ctx, started)
-		return err
-	}
-	a.Services.setDesired("mihomo", true)
+	a.Services.setDesired("mihomo", core == "mihomo")
+	a.Services.setDesired("singbox", core == "singbox")
 	a.Services.setDesired("mosdns", cfg.MosDNSEnabled)
 	a.persistNetworkRuntimeDesired(desired)
 	return nil
 }
 
 func (a *App) disableNetworkRuntimeLocked(ctx context.Context) error {
-	if !a.Services.Status("mihomo").Running || !a.Services.Status("mosdns").Running {
+	core := a.activeProxyCore()
+	if !a.Services.Status(core).Running || !a.Services.Status("mosdns").Running {
 		return errors.New("数据面尚未完整运行，无法切换到 LAN 直连保活")
 	}
-	if err := a.setMihomoRuntimeMode("direct"); err != nil {
-		return err
+	if core == "mihomo" {
+		if err := a.setMihomoRuntimeMode("direct"); err != nil {
+			return err
+		}
 	}
 	a.persistNetworkRuntimeDesired(runtimeStateDirect)
 	return nil
@@ -188,6 +195,7 @@ func (a *App) stopNetworkRuntimeLocked(ctx context.Context, cfg SetupConfig, per
 	}
 	if persist {
 		a.Services.setDesired("mihomo", false)
+		a.Services.setDesired("singbox", false)
 		a.Services.setDesired("mosdns", false)
 		a.persistNetworkRuntimeDesired(runtimeStateStopped)
 	}
@@ -216,19 +224,25 @@ func (a *App) setMihomoRuntimeMode(mode string) error {
 }
 
 func (a *App) networkRuntimeSnapshot(ctx context.Context) map[string]any {
+	core := a.activeProxyCore()
 	mosdns := a.Services.Status("mosdns")
 	mihomo := a.Services.Status("mihomo")
+	singbox := a.Services.Status("singbox")
+	proxyStatus := mihomo
+	if core == "singbox" {
+		proxyStatus = singbox
+	}
 	desired := a.networkRuntimeDesired()
 	transition, lastError := a.networkRuntimeState()
 	effective := runtimeStateStopped
 	switch {
 	case transition != "":
 		effective = transition
-	case mosdns.Running && mihomo.Running && desired == runtimeStateDirect:
+	case mosdns.Running && proxyStatus.Running && desired == runtimeStateDirect:
 		effective = runtimeStateDirect
-	case mosdns.Running && mihomo.Running:
+	case mosdns.Running && proxyStatus.Running:
 		effective = runtimeStateEnabled
-	case mosdns.Running || mihomo.Running:
+	case mosdns.Running || proxyStatus.Running:
 		effective = "degraded"
 	}
 	trafficRaw := a.mihomoTrafficCachedPayload()
@@ -246,20 +260,24 @@ func (a *App) networkRuntimeSnapshot(ctx context.Context) map[string]any {
 	} else if effective == runtimeStateDirect {
 		message = "TUN 与 DNS 保持运行，全部流量直连"
 	} else if effective == runtimeStateStopped {
-		message = "MosDNS、Mihomo 与系统网络接管均已停止"
+		message = fmt.Sprintf("MosDNS、%s 与系统网络接管均已停止", displayServiceName(core))
 	}
 	return map[string]any{
 		"effective_state":       effective,
 		"state":                 effective,
 		"desired_state":         desired,
+		"proxy_core":            core,
 		"supports_safe_disable": true,
 		"platform":              runtime.GOOS + "/" + runtime.GOARCH,
 		"initialized":           a.IsInitialized(),
 		"mosdns_running":        mosdns.Running,
 		"mihomo_running":        mihomo.Running,
+		"singbox_running":       singbox.Running,
+		"proxy_running":         proxyStatus.Running,
 		"services": map[string]any{
-			"mosdns": mosdns,
-			"mihomo": mihomo,
+			"mosdns":  mosdns,
+			"mihomo":  mihomo,
+			"singbox": singbox,
 		},
 		"traffic":    traffic,
 		"network":    platformNetworkStatus(ctx, a),

@@ -18,46 +18,69 @@ import {
 } from "lucide-react";
 import type { InfoRow, NavItem, ServiceStatus } from "@/types";
 
-export const navItems: NavItem[] = [
-  { label: "仪表盘", href: "/", icon: LayoutDashboard },
-  {
-    label: "MosDNS",
-    href: "/mosdns",
-    icon: Server,
-    children: [
-      { label: "概述", href: "/mosdns/overview", icon: ChartColumn },
-      { label: "规则管理", href: "/mosdns/rules", icon: Shield },
-      { label: "客户端设置", href: "/mosdns/clients", icon: Users },
-      { label: "DNS 日志", href: "/mosdns/query-log", icon: Search },
-      { label: "系统功能", href: "/mosdns/system", icon: Cog },
-      { label: "配置管理", href: "/mosdns/service-config", icon: Settings },
-      { label: "实时日志", href: "/mosdns/logs", icon: FileText },
-    ],
-  },
-  {
-    label: "Mihomo",
-    href: "/mihomo",
-    icon: Network,
-    children: [
-      { label: "概览", href: "/mihomo/overview", icon: ChartColumn },
-      { label: "代理节点", href: "/mihomo/proxies", icon: Network },
-      { label: "规则管理", href: "/mihomo/rules", icon: Shield },
-      { label: "连接管理", href: "/mihomo/connections", icon: Cable },
-      { label: "配置管理", href: "/mihomo/config", icon: FileCog },
-      { label: "日志查看", href: "/mihomo/logs", icon: FileCode },
-    ],
-  },
-  { label: "配置管理", href: "/config", icon: FileText },
-  { label: "日志查看", href: "/logs", icon: ScrollText },
-  { label: "系统设置", href: "/settings", icon: Settings },
-];
+import type { ProxyCore } from "@/lib/auth";
+
+const mihomoNavItem: NavItem = {
+  label: "Mihomo",
+  href: "/mihomo",
+  icon: Network,
+  children: [
+    { label: "概览", href: "/mihomo/overview", icon: ChartColumn },
+    { label: "代理节点", href: "/mihomo/proxies", icon: Network },
+    { label: "规则管理", href: "/mihomo/rules", icon: Shield },
+    { label: "连接管理", href: "/mihomo/connections", icon: Cable },
+    { label: "配置管理", href: "/mihomo/config", icon: FileCog },
+    { label: "日志查看", href: "/mihomo/logs", icon: FileCode },
+  ],
+};
+
+const singboxNavItem: NavItem = {
+  label: "Sing-Box",
+  href: "/singbox",
+  icon: Box,
+  children: [
+    { label: "概览", href: "/singbox/overview", icon: ChartColumn },
+    { label: "配置管理", href: "/singbox/config", icon: FileCog },
+    { label: "日志查看", href: "/singbox/logs", icon: FileCode },
+  ],
+};
+
+export function getNavItems(proxyCore: ProxyCore = "mihomo"): NavItem[] {
+  return [
+    { label: "仪表盘", href: "/", icon: LayoutDashboard },
+    {
+      label: "MosDNS",
+      href: "/mosdns",
+      icon: Server,
+      children: [
+        { label: "概述", href: "/mosdns/overview", icon: ChartColumn },
+        { label: "规则管理", href: "/mosdns/rules", icon: Shield },
+        { label: "客户端设置", href: "/mosdns/clients", icon: Users },
+        { label: "DNS 日志", href: "/mosdns/query-log", icon: Search },
+        { label: "系统功能", href: "/mosdns/system", icon: Cog },
+        { label: "配置管理", href: "/mosdns/service-config", icon: Settings },
+        { label: "实时日志", href: "/mosdns/logs", icon: FileText },
+      ],
+    },
+    proxyCore === "singbox" ? singboxNavItem : mihomoNavItem,
+    { label: "配置管理", href: "/config", icon: FileText },
+    { label: "日志查看", href: "/logs", icon: ScrollText },
+    { label: "系统设置", href: "/settings", icon: Settings },
+  ];
+}
+
+export function getMobileNavItems(proxyCore: ProxyCore = "mihomo"): NavItem[] {
+  return getNavItems(proxyCore).map((item) => ({
+    label: item.label,
+    href: item.href,
+    icon: item.icon,
+  }));
+}
+
+export const navItems: NavItem[] = getNavItems("mihomo");
 
 /** Top-level entries shown in the mobile bottom nav bar (groups appear as a single button). */
-export const mobileNavItems: NavItem[] = navItems.map((item) => ({
-  label: item.label,
-  href: item.href,
-  icon: item.icon,
-}));
+export const mobileNavItems: NavItem[] = getMobileNavItems("mihomo");
 
 export const deviceInfo: InfoRow[] = [
   { label: "主机名", value: "msf" },

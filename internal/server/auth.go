@@ -373,6 +373,8 @@ func viewerAllows(method, path string) bool {
 		strings.HasPrefix(path, "/api/v1/history") ||
 		strings.HasPrefix(path, "/api/v1/mosdns") ||
 		strings.HasPrefix(path, "/api/v1/mihomo") ||
+		strings.HasPrefix(path, "/api/v1/singbox") ||
+		strings.HasPrefix(path, "/api/v1/sing-box") ||
 		strings.HasPrefix(path, "/api/v1/network/runtime") ||
 		strings.HasPrefix(path, "/api/v1/network/info") ||
 		strings.HasPrefix(path, "/api/v1/netlink/nftables/status") ||
@@ -459,6 +461,12 @@ func readScopeAllows(method, path string) bool {
 		"/api/v1/mihomo/stats",
 		"/api/v1/mihomo/traffic",
 		"/api/v1/mihomo/logs",
+		"/api/v1/singbox/status",
+		"/api/v1/singbox/versions",
+		"/api/v1/singbox/logs",
+		"/api/v1/sing-box/status",
+		"/api/v1/sing-box/versions",
+		"/api/v1/sing-box/logs",
 		"/api/v1/proxy/status",
 		"/api/v1/proxy/overview",
 		"/api/v1/proxy/stats",

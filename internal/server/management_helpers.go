@@ -15,12 +15,16 @@ import (
 )
 
 func managedServiceNames() []string {
-	return []string{"mosdns", "mihomo"}
+	return []string{"mosdns", "mihomo", "singbox"}
+}
+
+func (a *App) activeManagedServiceNames() []string {
+	return []string{"mosdns", a.activeProxyCore()}
 }
 
 func supportedServiceName(name string) bool {
 	name = normalizeServiceName(name)
-	return name == "mosdns" || name == "mihomo"
+	return name == "mosdns" || name == "mihomo" || name == "singbox"
 }
 
 func serviceState(status string) string {
@@ -131,9 +135,12 @@ func serviceHealthPorts(name string, service ServiceStatus) []map[string]any {
 			{7890, "http"}, {7891, "socks"}, {7892, "mixed"}, {6666, "dns"},
 			{7896, "tproxy"}, {7877, "redirect"}, {9090, "controller"}, {9099, "dashboard-metrics"},
 		},
+		"singbox": {
+			{7892, "mixed"}, {6666, "dns"}, {7896, "tproxy"}, {7877, "redirect"}, {9090, "clash-api"},
+		},
 	}
 	transparentHealth := map[string]bool{}
-	if name == "mihomo" {
+	if name == "mihomo" || name == "singbox" {
 		transparentHealth = mihomoTransparentPortHealth(service, map[string]int{
 			"redir":  mihomoRedirectPort,
 			"tproxy": mihomoTProxyPort,
@@ -162,6 +169,9 @@ func (a *App) serviceVersion(name string, st ServiceStatus) string {
 	switch name {
 	case "mihomo":
 		return a.mihomoVersion()
+	case "singbox":
+		state := a.componentUpdateState("singbox")
+		return firstNonEmpty(componentStateString(state, "current_version"), "installed")
 	case "mosdns":
 		state := a.componentUpdateState("mosdns")
 		return firstNonEmpty(componentStateString(state, "current_version"), "installed")
@@ -308,7 +318,7 @@ func (a *App) saveConfigFileWithHistory(rel, content, comment, username string) 
 
 func configWriteResult(rel string, historyID int64) map[string]any {
 	service := serviceFromPath(rel)
-	restart := service == "mosdns" || service == "mihomo" || service == "network"
+	restart := service == "mosdns" || service == "mihomo" || service == "singbox" || service == "network"
 	return map[string]any{
 		"history_id":               historyID,
 		"affected_service":         service,
@@ -318,9 +328,11 @@ func configWriteResult(rel string, historyID int64) map[string]any {
 }
 
 func (a *App) logPaths(service string) []string {
-	service = normalizeServiceName(service)
-	if service == "proxy" {
-		service = "mihomo"
+	raw := strings.ToLower(strings.TrimSpace(service))
+	if raw == "proxy" {
+		service = a.activeProxyCore()
+	} else {
+		service = normalizeServiceName(service)
 	}
 	if service == "msf" || service == "app" {
 		names := []string{"msf.log", "app.log"}

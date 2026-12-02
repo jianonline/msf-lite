@@ -361,7 +361,7 @@ func (a *App) validateFactoryResetPassword(user *User, password string) error {
 
 func (a *App) installedFactoryResetComponents() []string {
 	installed := []string{}
-	for _, component := range []string{"mosdns", "mihomo"} {
+	for _, component := range []string{"mosdns", "mihomo", "singbox"} {
 		if a.Services.Status(component).Installed {
 			installed = append(installed, component)
 		}
@@ -507,7 +507,7 @@ func (a *App) createFactoryResetBaseLayout(secret string, state factoryResetStat
 		"configs/mosdns/srs", "configs/mosdns/unpack", "configs/mihomo/rules", "configs/mihomo/proxy_providers",
 		"configs/mihomo/user_configs", "configs/mihomo/ui", "configs/network", "configs/network/history",
 		"configs/singbox", "configs/supervisor/services", "data/binaries/mosdns", "data/binaries/mihomo",
-		"data/binaries/supervisord", "data/binaries/zashboard", "logs/supervisor", "database", "backups",
+		"data/binaries/singbox", "data/binaries/supervisord", "data/binaries/zashboard", "logs/supervisor", "database", "backups",
 	}
 	for _, rel := range dirs {
 		if err := os.MkdirAll(filepath.Join(a.DataDir, filepath.FromSlash(rel)), 0o755); err != nil {
@@ -534,7 +534,7 @@ func (a *App) createFactoryResetBaseLayout(secret string, state factoryResetStat
 		"configs/mosdns/client_ip.txt":      "",
 		"configs/mosdns/rule/blocklist.txt": "",
 		"configs/network/network.yaml":      a.renderNetworkYAML(cfg),
-		"configs/singbox/config.json":       renderDisabledSingBoxJSON(),
+		"configs/singbox/config.json":       a.renderSingBoxJSON(cfg),
 		"configs/mihomo/config.yaml":        a.renderMihomoYAML(cfg),
 	}
 	if shouldRestoreNFT(cfg) {

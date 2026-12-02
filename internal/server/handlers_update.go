@@ -660,7 +660,7 @@ func (a *App) handleUpdateCancel(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) handleComponentUpdates(w http.ResponseWriter, r *http.Request) {
-	components := []string{"mosdns", "mihomo", "zashboard"}
+	components := []string{"mosdns", "mihomo", "singbox", "zashboard"}
 	items := make([]map[string]any, 0, len(components))
 	for _, c := range components {
 		items = append(items, a.componentUpdateState(c))
@@ -759,7 +759,7 @@ func (a *App) handleComponentUpdateRun(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "bad_component", "unknown component")
 		return
 	}
-	if component == "mihomo" {
+	if component == "mihomo" || component == "singbox" {
 		a.configApplyMu.Lock()
 		defer a.configApplyMu.Unlock()
 	}
@@ -974,6 +974,8 @@ func (a *App) componentRemoteInfoForCoreType(component, coreType string) (github
 			return a.fetchReleaseByTag("vernesong", "mihomo", "Prerelease-Alpha")
 		}
 		return a.fetchLatestRelease("MetaCubeX", "mihomo")
+	case "singbox":
+		return a.fetchLatestRelease("SagerNet", "sing-box")
 	case "zashboard":
 		return a.fetchLatestRelease("Zephyruso", "zashboard")
 	default:
@@ -1004,6 +1006,10 @@ func (a *App) componentRemoteVersion(component string, release githubRelease) st
 				return v
 			}
 		}
+		if v := strings.TrimSpace(release.TagName); v != "" {
+			return v
+		}
+	case "singbox":
 		if v := strings.TrimSpace(release.TagName); v != "" {
 			return v
 		}
@@ -1228,6 +1234,10 @@ func componentDisplayCurrentVersion(component, current, latest string) (string, 
 		if version := firstVersionToken(current); version != "" && version != current {
 			return version, current
 		}
+	case "singbox":
+		if version := firstVersionToken(current); version != "" && version != current {
+			return version, current
+		}
 	}
 	return current, ""
 }
@@ -1263,7 +1273,7 @@ func shouldUseLiveComponentVersion(component, live, stored string) bool {
 	if isInvalidComponentVersion(stored) || isSyntheticInstalledVersion(stored) || stored == "" || stored == "latest" {
 		return true
 	}
-	if component == "mosdns" || component == "mihomo" {
+	if component == "mosdns" || component == "mihomo" || component == "singbox" {
 		return live != "installed"
 	}
 	return false
@@ -1405,6 +1415,8 @@ func (a *App) componentCurrentVersion(component string) string {
 	}
 	if component == "mihomo" {
 		target = a.currentMihomoBinaryPath()
+	} else if component == "singbox" {
+		target = a.currentSingBoxBinaryPath()
 	}
 	if _, err := os.Stat(target); err == nil {
 		if version := componentBinaryVersion(component, target); version != "" {
@@ -1425,16 +1437,22 @@ func componentBinaryVersion(component, target string) string {
 		if out, err := exec.Command(target, "-v").CombinedOutput(); err == nil {
 			return compactVersionOutput(string(out))
 		}
+	case "singbox":
+		if out, err := exec.Command(target, "version").CombinedOutput(); err == nil {
+			return compactVersionOutput(string(out))
+		}
 	}
 	return ""
 }
 
 func normalizeComponent(component string) string {
-	switch component {
+	switch strings.ToLower(strings.TrimSpace(component)) {
 	case "ui", "zashboard", "dashboard":
 		return "zashboard"
 	case "clash", "mihomo", "proxy":
 		return "mihomo"
+	case "singbox", "sing-box":
+		return "singbox"
 	case "mosdns":
 		return "mosdns"
 	default:
@@ -1680,6 +1698,20 @@ func componentReleaseAssetNamesFor(release githubRelease, component, goos, goarc
 			}
 		}
 		return nil
+	}
+	if component == "singbox" {
+		tag := strings.TrimSpace(release.TagName)
+		if tag == "" || (goos != "linux" && goos != "darwin") || (goarch != "amd64" && goarch != "arm64") {
+			return nil
+		}
+		ver := strings.TrimPrefix(strings.TrimPrefix(tag, "v"), "V")
+		candidates := []string{
+			fmt.Sprintf("sing-box-%s-%s-%s.tar.gz", ver, goos, goarch),
+		}
+		if ver != tag {
+			candidates = append(candidates, fmt.Sprintf("sing-box-%s-%s-%s.tar.gz", tag, goos, goarch))
+		}
+		return candidates
 	}
 	if component == "mosdns" && goos == "darwin" && (goarch == "amd64" || goarch == "arm64") {
 		return []string{"mosdns-darwin-" + goarch + ".zip"}

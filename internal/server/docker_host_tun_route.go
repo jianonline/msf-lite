@@ -26,7 +26,8 @@ var (
 )
 
 func (a *App) afterServiceStart(name string) {
-	if normalizeServiceName(strings.ToLower(strings.TrimSpace(name))) != "mihomo" {
+	canonical := normalizeServiceName(strings.ToLower(strings.TrimSpace(name)))
+	if canonical != "mihomo" && canonical != "singbox" {
 		return
 	}
 	go a.applyDockerHostTunRouteFix()
@@ -91,7 +92,8 @@ func (a *App) shouldApplyDockerHostTunRouteFix() bool {
 		return false
 	}
 	cfg.defaults()
-	return strings.EqualFold(cfg.ProxyCore, "mihomo") && isTUNProxyMode(cfg.LinuxProxyMode)
+	core := normalizeProxyCore(cfg.ProxyCore)
+	return (core == "mihomo" || core == "singbox") && isTUNProxyMode(cfg.LinuxProxyMode)
 }
 
 func (a *App) reconcileDockerHostTunRoute(ctx context.Context, ipv6 bool, cidr string, enabled bool) {

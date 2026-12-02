@@ -276,9 +276,7 @@ func applySetupStringDefaults(cfg *SetupConfig) {
 	if cfg.NFTProxyPolicy == "" {
 		cfg.NFTProxyPolicy = "direct_default"
 	}
-	if cfg.ProxyCore == "" || cfg.ProxyCore == "singbox" {
-		cfg.ProxyCore = "mihomo"
-	}
+	cfg.ProxyCore = normalizeProxyCore(cfg.ProxyCore)
 	if IsMacOSRuntime() {
 		cfg.LinuxProxyMode = "tun"
 		cfg.AutoSetDNS = true
@@ -503,10 +501,10 @@ func (a *App) applyStructuredSetupSection(cfg *SetupConfig, section string, raw 
 			regenerateRequired = true
 		case "proxy_core", "proxyCore":
 			v := strings.ToLower(strings.TrimSpace(fmtAny(value)))
-			if v != "mihomo" {
+			if v != "mihomo" && v != "singbox" && v != "sing-box" {
 				return false, false, false, fmt.Errorf("invalid proxy_core")
 			}
-			cfg.ProxyCore = v
+			cfg.ProxyCore = normalizeProxyCore(v)
 			changed = true
 			regenerateRequired = true
 		case "linux_proxy_mode", "linuxProxyMode":
@@ -586,7 +584,7 @@ func (a *App) mihomoConfigPortSummary() map[string]any {
 
 func (a *App) structuredUpdateSummary() map[string]any {
 	components := []map[string]any{}
-	for _, component := range []string{"mosdns", "mihomo", "zashboard"} {
+	for _, component := range []string{"mosdns", "mihomo", "singbox", "zashboard"} {
 		components = append(components, a.componentUpdateState(component))
 	}
 	return map[string]any{

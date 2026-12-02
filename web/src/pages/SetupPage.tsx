@@ -230,6 +230,7 @@ const inputClass =
 const downloadComponentMeta: Record<string, { title: string; description: string }> = {
   mosdns: { title: "MosDNS", description: "下载并安装 DNS 分流核心" },
   mihomo: { title: "Mihomo", description: "下载代理核心并安装控制面板" },
+  singbox: { title: "Sing-Box", description: "下载并安装 Sing-Box 代理核心" },
   __activate: { title: "启动服务", description: "启动 MosDNS 与代理核心服务" },
 };
 
@@ -238,14 +239,22 @@ function normalizeDownloadComponents(value: unknown, form?: SetupForm) {
   const out: string[] = [];
   const add = (item: unknown) => {
     const component = String(item || "").trim().toLowerCase();
-    if (!component || component === "singbox" || component === "sing-box") return;
-    const normalized = component === "zashboard" || component === "ui" ? "mihomo" : component;
-    if ((normalized === "mosdns" || normalized === "mihomo") && !out.includes(normalized)) out.push(normalized);
+    if (!component) return;
+    const normalized =
+      component === "zashboard" || component === "ui"
+        ? "mihomo"
+        : component === "sing-box"
+          ? "singbox"
+          : component;
+    if ((normalized === "mosdns" || normalized === "mihomo" || normalized === "singbox") && !out.includes(normalized)) {
+      out.push(normalized);
+    }
   };
   raw.forEach(add);
   if (out.length === 0 && form) {
     if (form.mosdnsEnabled) add("mosdns");
-    if (form.proxyCore === "mihomo") add("mihomo");
+    if (form.proxyCore === "singbox") add("singbox");
+    else if (form.proxyCore === "mihomo") add("mihomo");
   }
   return out;
 }
@@ -1803,38 +1812,75 @@ export function SetupPage() {
                   <div className="mt-3 grid gap-2 sm:grid-cols-2">
                     <button
                       type="button"
-                      disabled
-                      aria-label="Sing-box，开发中，暂不可选择"
-                      className="flex min-h-[108px] items-start gap-3 rounded-[16px] border border-border bg-background px-4 py-3 text-left opacity-60"
+                      data-setup-field="proxyCore-singbox"
+                      aria-pressed={form.proxyCore === "singbox"}
+                      onClick={() => update("proxyCore", "singbox")}
+                      className={cn(
+                        "flex min-h-[108px] cursor-pointer items-start gap-3 rounded-[16px] border px-4 py-3 text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40",
+                        form.proxyCore === "singbox"
+                          ? "border-primary/40 bg-primary/10 shadow-[inset_0_1px_0_var(--gary-edge-soft)]"
+                          : "border-border bg-background hover:border-primary/40"
+                      )}
                     >
-                      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-muted text-muted-foreground">
+                      <span
+                        className={cn(
+                          "flex h-8 w-8 shrink-0 items-center justify-center rounded-full",
+                          form.proxyCore === "singbox" ? "bg-primary/10 text-primary" : "bg-muted text-muted-foreground"
+                        )}
+                      >
                         <Globe2 className="h-4 w-4" />
                       </span>
                       <span className="min-w-0 flex-1">
-                        <span className="flex items-center gap-2 text-sm font-semibold">
-                          Sing-box <Badge>开发中</Badge>
-                        </span>
-                        <span className="mt-1 block text-xs text-muted-foreground">通用代理平台，支持多种协议</span>
+                        <span className="flex items-center gap-2 text-sm font-semibold">Sing-Box</span>
+                        <span className="mt-1 block text-xs text-muted-foreground">通用代理平台，支持 TUN / TProxy 与多种协议</span>
                       </span>
-                      <Circle className="h-4 w-4 text-muted-foreground" />
+                      <Circle
+                        className={cn(
+                          "h-4 w-4",
+                          form.proxyCore === "singbox" ? "fill-primary text-primary" : "text-muted-foreground"
+                        )}
+                      />
                     </button>
                     <div
                       data-setup-field="proxyCore"
-                      className="flex min-h-[108px] items-start gap-3 rounded-[16px] border border-primary/40 bg-primary/10 px-4 py-3 text-left shadow-[inset_0_1px_0_var(--gary-edge-soft)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+                      role="button"
+                      tabIndex={0}
+                      onClick={() => update("proxyCore", "mihomo")}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" || e.key === " ") {
+                          e.preventDefault();
+                          update("proxyCore", "mihomo");
+                        }
+                      }}
+                      className={cn(
+                        "flex min-h-[108px] cursor-pointer items-start gap-3 rounded-[16px] border px-4 py-3 text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40",
+                        form.proxyCore === "mihomo"
+                          ? "border-primary/40 bg-primary/10 shadow-[inset_0_1px_0_var(--gary-edge-soft)]"
+                          : "border-border bg-background hover:border-primary/40"
+                      )}
                     >
-                      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
+                      <span
+                        className={cn(
+                          "flex h-8 w-8 shrink-0 items-center justify-center rounded-full",
+                          form.proxyCore === "mihomo" ? "bg-primary/10 text-primary" : "bg-muted text-muted-foreground"
+                        )}
+                      >
                         <ShieldCheck className="h-4 w-4" />
                       </span>
                       <span className="min-w-0 flex-1">
                         <span className="block text-sm font-semibold">Mihomo</span>
                         <span className="mt-1 block text-xs text-muted-foreground">通用代理平台，支持多种协议</span>
+                        {form.proxyCore === "mihomo" && (
                           <span className="mt-3 block border-t border-border pt-3">
                             <span className="mb-2 block text-xs text-muted-foreground">Mihomo Core</span>
                             <span className="flex flex-wrap items-center gap-2">
                               <button
                                 type="button"
                                 aria-pressed={form.mihomo_core_type === "meta"}
-                                onClick={() => update("mihomo_core_type", "meta")}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  update("mihomo_core_type", "meta");
+                                }}
                                 className={cn(
                                   "msf-core-choice inline-flex h-8 cursor-pointer items-center whitespace-nowrap rounded-lg border px-2.5 text-[11px] font-semibold shadow-sm transition-[background-color,border-color,color,box-shadow] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 sm:text-xs",
                                   form.mihomo_core_type === "meta"
@@ -1849,7 +1895,10 @@ export function SetupPage() {
                                 type="button"
                                 aria-pressed={form.mihomo_core_type === "smart"}
                                 title="第三方预发布核心；切回官方 Meta 前需先移除活动配置中的 Smart 分组"
-                                onClick={() => update("mihomo_core_type", "smart")}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  update("mihomo_core_type", "smart");
+                                }}
                                 className={cn(
                                   "msf-core-choice inline-flex h-8 cursor-pointer items-center whitespace-nowrap rounded-lg border px-2.5 text-[11px] font-semibold shadow-sm transition-[background-color,border-color,color,box-shadow] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 sm:text-xs",
                                   form.mihomo_core_type === "smart"
@@ -1862,8 +1911,14 @@ export function SetupPage() {
                               </button>
                             </span>
                           </span>
+                        )}
                       </span>
-                      <Circle className="h-4 w-4 fill-primary text-primary" />
+                      <Circle
+                        className={cn(
+                          "h-4 w-4",
+                          form.proxyCore === "mihomo" ? "fill-primary text-primary" : "text-muted-foreground"
+                        )}
+                      />
                     </div>
                   </div>
                 </div>
@@ -2133,7 +2188,7 @@ export function SetupPage() {
                   <SummaryRow label="Web 端口" value={form.webPort} />
                   <SummaryRow label="HTTPS" value={form.enableHttps ? "启用" : "禁用"} />
                   <SummaryRow label="MosDNS" value={form.mosdnsEnabled ? "启用" : "禁用"} />
-                  <SummaryRow label="代理核心" value={form.proxyCore === "mihomo" ? "Mihomo" : form.proxyCore} />
+                  <SummaryRow label="代理核心" value={form.proxyCore === "singbox" ? "Sing-Box" : form.proxyCore === "mihomo" ? "Mihomo" : form.proxyCore} />
                   <SummaryRow
                     label="透明代理模式"
                     value={(preflight?.effective_proxy_mode || form.linux_proxy_mode) === "tun" ? "TUN" : "nftables"}

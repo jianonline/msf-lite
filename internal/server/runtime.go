@@ -19,7 +19,9 @@ type RuntimeRestoreReport struct {
 
 func (a *App) SetConfiguredRuntimeDesired(cfg SetupConfig) {
 	cfg.defaults()
-	a.Services.setDesired("mihomo", strings.EqualFold(cfg.ProxyCore, "mihomo"))
+	core := normalizeProxyCore(cfg.ProxyCore)
+	a.Services.setDesired("mihomo", core == "mihomo")
+	a.Services.setDesired("singbox", core == "singbox")
 	a.Services.setDesired("mosdns", cfg.MosDNSEnabled)
 	a.setSetting(nftDesiredKey, boolSetting(shouldRestoreNFT(cfg)))
 	if a.setting(networkRuntimeDesiredKey, "") == "" {
@@ -107,12 +109,14 @@ func (a *App) RestoreConfiguredRuntime(ctx context.Context) RuntimeRestoreReport
 		report.Errors = append(report.Errors, msg)
 		log.Print(msg)
 	} else {
-		mode := "rule"
-		if desired == runtimeStateDirect {
-			mode = "direct"
-		}
-		if err := a.setMihomoRuntimeMode(mode); err != nil {
-			report.Errors = append(report.Errors, err.Error())
+		if normalizeProxyCore(cfg.ProxyCore) == "mihomo" {
+			mode := "rule"
+			if desired == runtimeStateDirect {
+				mode = "direct"
+			}
+			if err := a.setMihomoRuntimeMode(mode); err != nil {
+				report.Errors = append(report.Errors, err.Error())
+			}
 		}
 	}
 	if runtime.GOOS == "linux" {
@@ -161,8 +165,12 @@ func (a *App) backfillConfiguredRuntimeDesired() {
 		return
 	}
 	cfg.defaults()
+	core := normalizeProxyCore(cfg.ProxyCore)
 	if a.setting(serviceDesiredKey("mihomo"), "") == "" {
-		a.Services.setDesired("mihomo", strings.EqualFold(cfg.ProxyCore, "mihomo"))
+		a.Services.setDesired("mihomo", core == "mihomo")
+	}
+	if a.setting(serviceDesiredKey("singbox"), "") == "" {
+		a.Services.setDesired("singbox", core == "singbox")
 	}
 	if a.setting(serviceDesiredKey("mosdns"), "") == "" {
 		a.Services.setDesired("mosdns", cfg.MosDNSEnabled)

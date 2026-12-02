@@ -24,7 +24,7 @@ func (a *App) handleComponentUpdateUpload(w http.ResponseWriter, r *http.Request
 		writeError(w, http.StatusBadRequest, "bad_component", "unknown component")
 		return
 	}
-	if component == "mihomo" {
+	if component == "mihomo" || component == "singbox" {
 		a.configApplyMu.Lock()
 		defer a.configApplyMu.Unlock()
 	}
@@ -89,7 +89,7 @@ func (a *App) handleComponentUpdateUpload(w http.ResponseWriter, r *http.Request
 	}
 
 	restarted := false
-	if component == "mosdns" || component == "mihomo" {
+	if component == "mosdns" || component == "mihomo" || component == "singbox" {
 		if a.Services.Status(component).Running {
 			_, _ = a.Services.Restart(r.Context(), component)
 			restarted = true
@@ -257,14 +257,24 @@ func validateUploadedMachOBinary(path, goarch string) error {
 }
 
 func findUploadedBinary(root, component string) string {
+	targets := []string{strings.ToLower(component)}
+	if component == "singbox" {
+		targets = []string{"sing-box", "singbox"}
+	}
 	var best string
 	_ = filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
 		if err != nil || d.IsDir() || best != "" {
 			return nil
 		}
 		name := strings.ToLower(d.Name())
-		if name == component || strings.HasPrefix(name, component+"-") || strings.Contains(name, component) {
-			best = path
+		if strings.HasSuffix(name, ".md") || strings.HasSuffix(name, ".txt") || strings.HasSuffix(name, ".json") || name == "license" || name == "readme" {
+			return nil
+		}
+		for _, target := range targets {
+			if name == target || strings.HasPrefix(name, target+"-") || strings.Contains(name, target) {
+				best = path
+				break
+			}
 		}
 		return nil
 	})

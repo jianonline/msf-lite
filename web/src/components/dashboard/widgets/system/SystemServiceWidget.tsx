@@ -1,13 +1,14 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { Play, RotateCw, Server, Square, Zap, type LucideIcon } from "lucide-react";
+import { Box, Play, RotateCw, Server, Square, Zap, type LucideIcon } from "lucide-react";
 import { formatBytes, formatPercent } from "@/lib/api";
+import { useAuth } from "@/lib/auth";
 import { SolidPlate } from "@/components/liquid-glass/SolidPlate";
 import { useSystemDashboardData, type ServiceAction } from "../../data";
 
 export type SystemServiceWidgetProps = {
-  serviceKey: "mosdns" | "mihomo";
+  serviceKey: "mosdns" | "mihomo" | "singbox";
   label: string;
   icon?: LucideIcon;
   onMessage?: (message: string) => void;
@@ -80,4 +81,10 @@ export function SystemServiceWidget({ serviceKey, label, icon: Icon = Server, on
 
 export type ServiceWidgetProps = Omit<SystemServiceWidgetProps, "serviceKey" | "label" | "icon">;
 export function MosdnsServiceWidget(props: ServiceWidgetProps) { return <SystemServiceWidget {...props} serviceKey="mosdns" label="MosDNS" icon={Server} />; }
-export function MihomoServiceWidget(props: ServiceWidgetProps) { return <SystemServiceWidget {...props} serviceKey="mihomo" label="Mihomo" icon={Zap} />; }
+export function MihomoServiceWidget(props: ServiceWidgetProps) {
+  const { proxyCore } = useAuth();
+  if (proxyCore === "singbox") {
+    return <SystemServiceWidget {...props} serviceKey="singbox" label="Sing-Box" icon={Box} />;
+  }
+  return <SystemServiceWidget {...props} serviceKey="mihomo" label="Mihomo" icon={Zap} />;
+}
