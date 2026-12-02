@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -17,7 +18,7 @@ import (
 type SingBoxRuleItem struct {
 	ID       string `json:"id"`
 	Enabled  bool   `json:"enabled"`
-	Type     string `json:"type"` // domain, domain_suffix, domain_keyword, domain_regex, ip_cidr, source_ip_cidr, port, process_name, rule_set
+	Type     string `json:"type"` // domain, domain_suffix, domain_keyword, domain_regex, ip_cidr, source_ip_cidr, port, source_port, network, process_name, process_path, rule_set
 	Value    string `json:"value"`
 	Outbound string `json:"outbound"` // Proxies, Direct, block, Final, etc.
 	Comment  string `json:"comment,omitempty"`
@@ -343,7 +344,7 @@ func parseSingBoxSubscriptionContent(raw string) []map[string]any {
 			return filterUsableSingBoxNodeOutbounds(arr)
 		}
 	}
-	// 2. Clash / Mihomo YAML (proxies: [...])
+	// 2. Clash / Mihomo YAML (proxies: [...] or bare YAML sequence of proxy maps)
 	var yamlDoc map[string]any
 	if err := yaml.Unmarshal([]byte(trimmed), &yamlDoc); err == nil {
 		if list, ok := yamlDoc["proxies"].([]any); ok && len(list) > 0 {
@@ -358,6 +359,20 @@ func parseSingBoxSubscriptionContent(raw string) []map[string]any {
 			if len(out) > 0 {
 				return out
 			}
+		}
+	}
+	var yamlList []any
+	if err := yaml.Unmarshal([]byte(trimmed), &yamlList); err == nil && len(yamlList) > 0 {
+		out := make([]map[string]any, 0, len(yamlList))
+		for _, item := range yamlList {
+			if m, ok := item.(map[string]any); ok {
+				if ob, ok := mihomoProxyToSingBoxOutbound(m); ok {
+					out = append(out, ob)
+				}
+			}
+		}
+		if len(out) > 0 {
+			return out
 		}
 	}
 	// 3. Plain or Base64 share links
@@ -438,14 +453,36 @@ func mapSingBoxOutboundToMihomoTarget(outbound string) string {
 	}
 }
 
+// applyGitHubAcceleratorURL prepends the operator's configured manual GitHub
+// accelerator prefix (if any) to github.com / raw.githubusercontent.com URLs.
+func (a *App) applyGitHubAcceleratorURL(rawURL string) string {
+	u := strings.TrimSpace(rawURL)
+	if u == "" || a == nil {
+		return u
+	}
+	prefix := a.manualAcceleratorPrefix()
+	if prefix == "" {
+		return u
+	}
+	if strings.HasPrefix(u, prefix+"/") {
+		return u
+	}
+	lower := strings.ToLower(u)
+	if strings.HasPrefix(lower, "https://raw.githubusercontent.com/") || strings.HasPrefix(lower, "https://github.com/") {
+		return prefix + "/" + u
+	}
+	return u
+}
+
 // convertMihomoRuleProviderToSingBox converts a single Mihomo rule-provider entry
 // (remote .mrs/.yaml or local file) into a Sing-Box rule_set entry. For local
 // YAML/text rule files it writes a Sing-Box headless source JSON under
-// configs/singbox/rule_sets/<tag>.json.
-func (a *App) convertMihomoRuleProviderToSingBox(tag string, provider map[string]any) (SingBoxRuleSetItem, bool) {
+// configs/singbox/rule_sets/<tag>.json. Returns a non-empty warning when skipped.
+func (a *App) convertMihomoRuleProviderToSingBox(tag string, provider map[string]any) (SingBoxRuleSetItem, bool, string) {
+	origTag := tag
 	tag = sanitizeRuleSetTag(tag)
 	if tag == "" {
-		return SingBoxRuleSetItem{}, false
+		return SingBoxRuleSetItem{}, false, fmt.Sprintf("规则集 provider %q 名称无效，已跳过", origTag)
 	}
 	rawURL := strings.TrimSpace(fmtAny(provider["url"]))
 	rawPath := strings.TrimSpace(fmtAny(provider["path"]))
@@ -457,11 +494,11 @@ func (a *App) convertMihomoRuleProviderToSingBox(tag string, provider map[string
 			Tag:            tag,
 			Type:           "remote",
 			Format:         "binary",
-			URL:            rawURL,
+			URL:            a.applyGitHubAcceleratorURL(rawURL),
 			DownloadDetour: "Proxies",
 			UpdateInterval: "24h",
 			SourceProvider: tag,
-		}, true
+		}, true, ""
 	}
 
 	// 2. Map MetaCubeX/meta-rules-dat .mrs URLs to official sing-box .srs branch
@@ -470,11 +507,11 @@ func (a *App) convertMihomoRuleProviderToSingBox(tag string, provider map[string
 			Tag:            tag,
 			Type:           "remote",
 			Format:         "binary",
-			URL:            srsURL,
+			URL:            a.applyGitHubAcceleratorURL(srsURL),
 			DownloadDetour: "Proxies",
 			UpdateInterval: "24h",
 			SourceProvider: tag,
-		}, true
+		}, true, ""
 	}
 
 	// 3. Try local Mihomo rule file (.yaml / .txt) and convert to Sing-Box source JSON
@@ -499,7 +536,7 @@ func (a *App) convertMihomoRuleProviderToSingBox(tag string, provider map[string
 								Format:         "source",
 								Path:           relPath,
 								SourceProvider: tag,
-							}, true
+							}, true, ""
 						}
 					}
 				}
@@ -507,7 +544,8 @@ func (a *App) convertMihomoRuleProviderToSingBox(tag string, provider map[string
 		}
 	}
 
-	return SingBoxRuleSetItem{}, false
+	reason := fmt.Sprintf("规则集 provider %q 无法转换（url=%q, path=%q）：仅支持 .srs、MetaCubeX .mrs 或可读的本地 .yaml/.txt 缓存，已跳过", origTag, rawURL, rawPath)
+	return SingBoxRuleSetItem{}, false, reason
 }
 
 // mapMihomoMRSURLToSingBoxSRS rewrites MetaCubeX/meta-rules-dat .mrs URLs
@@ -639,15 +677,15 @@ func sanitizeRuleSetTag(raw string) string {
 	return strings.Trim(b.String(), "-_")
 }
 
-func builtinGeoRuleSet(kind, name string) SingBoxRuleSetItem {
+func (a *App) builtinGeoRuleSet(kind, name string) SingBoxRuleSetItem {
 	name = sanitizeRuleSetTag(name)
 	tag := kind + "-" + name
-	url := fmt.Sprintf("https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/sing/geo/%s/%s.srs", kind, name)
+	rawURL := fmt.Sprintf("https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/sing/geo/%s/%s.srs", kind, name)
 	return SingBoxRuleSetItem{
 		Tag:            tag,
 		Type:           "remote",
 		Format:         "binary",
-		URL:            url,
+		URL:            a.applyGitHubAcceleratorURL(rawURL),
 		DownloadDetour: "Proxies",
 		UpdateInterval: "24h",
 		SourceProvider: tag,
@@ -655,16 +693,21 @@ func builtinGeoRuleSet(kind, name string) SingBoxRuleSetItem {
 }
 
 // convertMihomoRulesToSingBox translates a Mihomo YAML rules list plus optional
-// rule-providers map into Sing-Box rules and rule_sets.
-func (a *App) convertMihomoRulesToSingBox(mihomoRules []string, ruleProviders map[string]any) ([]SingBoxRuleItem, []SingBoxRuleSetItem, string) {
+// rule-providers map into Sing-Box rules, rule_sets, final outbound, and warnings.
+func (a *App) convertMihomoRulesToSingBox(mihomoRules []string, ruleProviders map[string]any) ([]SingBoxRuleItem, []SingBoxRuleSetItem, string, []string) {
 	ruleSetsMap := map[string]SingBoxRuleSetItem{}
 	providerTagMap := map[string]string{}
+	warnings := make([]string, 0)
 	for name, raw := range ruleProviders {
 		if m, ok := raw.(map[string]any); ok {
-			if rs, converted := a.convertMihomoRuleProviderToSingBox(name, m); converted {
+			rs, converted, warn := a.convertMihomoRuleProviderToSingBox(name, m)
+			if converted {
 				ruleSetsMap[rs.Tag] = rs
 				providerTagMap[name] = rs.Tag
 				providerTagMap[strings.ToLower(name)] = rs.Tag
+			} else if warn != "" {
+				log.Printf("warning: sing-box rule-provider sync: %s", warn)
+				warnings = append(warnings, warn)
 			}
 		}
 	}
@@ -696,6 +739,9 @@ func (a *App) convertMihomoRulesToSingBox(mihomoRules []string, ruleProviders ma
 			continue
 		}
 		if len(parts) < 3 {
+			warn := fmt.Sprintf("Mihomo 规则格式无法识别（%s），已跳过", line)
+			log.Printf("warning: sing-box rule sync: %s", warn)
+			warnings = append(warnings, warn)
 			continue
 		}
 		val := strings.TrimSpace(parts[1])
@@ -715,17 +761,23 @@ func (a *App) convertMihomoRulesToSingBox(mihomoRules []string, ruleProviders ma
 			addRule("source_ip_cidr", val, outbound, "imported from Mihomo")
 		case "DST-PORT":
 			addRule("port", val, outbound, "imported from Mihomo")
+		case "SRC-PORT":
+			addRule("source_port", val, outbound, "imported from Mihomo")
+		case "NETWORK":
+			addRule("network", strings.ToLower(val), outbound, "imported from Mihomo")
 		case "PROCESS-NAME":
 			addRule("process_name", val, outbound, "imported from Mihomo")
+		case "PROCESS-PATH":
+			addRule("process_path", val, outbound, "imported from Mihomo")
 		case "GEOSITE":
-			rs := builtinGeoRuleSet("geosite", val)
+			rs := a.builtinGeoRuleSet("geosite", val)
 			ruleSetsMap[rs.Tag] = rs
 			addRule("rule_set", rs.Tag, outbound, "converted from GEOSITE,"+val)
 		case "GEOIP":
 			if strings.EqualFold(val, "private") {
 				continue
 			}
-			rs := builtinGeoRuleSet("geoip", val)
+			rs := a.builtinGeoRuleSet("geoip", val)
 			ruleSetsMap[rs.Tag] = rs
 			addRule("rule_set", rs.Tag, outbound, "converted from GEOIP,"+val)
 		case "RULE-SET":
@@ -735,7 +787,15 @@ func (a *App) convertMihomoRulesToSingBox(mihomoRules []string, ruleProviders ma
 			}
 			if rsTag != "" {
 				addRule("rule_set", rsTag, outbound, "converted from RULE-SET,"+val)
+			} else {
+				warn := fmt.Sprintf("RULE-SET %q 未找到已转换的 rule_set，规则 %q 已跳过", val, line)
+				log.Printf("warning: sing-box rule sync: %s", warn)
+				warnings = append(warnings, warn)
 			}
+		default:
+			warn := fmt.Sprintf("不支持的 Mihomo 规则类型 %s（%s），已跳过，请检查是否影响分流", kind, line)
+			log.Printf("warning: sing-box rule sync: %s", warn)
+			warnings = append(warnings, warn)
 		}
 	}
 
@@ -743,7 +803,7 @@ func (a *App) convertMihomoRulesToSingBox(mihomoRules []string, ruleProviders ma
 	for _, rs := range ruleSetsMap {
 		ruleSets = append(ruleSets, rs)
 	}
-	return rules, ruleSets, finalOutbound
+	return rules, ruleSets, finalOutbound, warnings
 }
 
 // exportSingBoxRulesToMihomo exports managed Sing-Box rules back into Mihomo
@@ -774,8 +834,14 @@ func exportSingBoxRulesToMihomo(rules []SingBoxRuleItem, finalOutbound string) [
 			out = append(out, fmt.Sprintf("SRC-IP-CIDR,%s,%s", item.Value, target))
 		case "port":
 			out = append(out, fmt.Sprintf("DST-PORT,%s,%s", item.Value, target))
+		case "source_port":
+			out = append(out, fmt.Sprintf("SRC-PORT,%s,%s", item.Value, target))
+		case "network":
+			out = append(out, fmt.Sprintf("NETWORK,%s,%s", strings.ToUpper(item.Value), target))
 		case "process_name":
 			out = append(out, fmt.Sprintf("PROCESS-NAME,%s,%s", item.Value, target))
+		case "process_path":
+			out = append(out, fmt.Sprintf("PROCESS-PATH,%s,%s", item.Value, target))
 		case "rule_set":
 			val := item.Value
 			if strings.HasPrefix(val, "geosite-") {
@@ -819,14 +885,36 @@ func singBoxRuleItemToRouteRule(item SingBoxRuleItem) (map[string]any, bool) {
 		r["source_ip_cidr"] = []string{val}
 	case "process_name":
 		r["process_name"] = []string{val}
+	case "process_path":
+		r["process_path"] = []string{val}
+	case "network":
+		netVal := strings.ToLower(val)
+		if netVal != "tcp" && netVal != "udp" {
+			return nil, false
+		}
+		r["network"] = []string{netVal}
 	case "rule_set":
 		r["rule_set"] = []string{val}
 	case "port":
-		p, err := strconv.Atoi(val)
-		if err != nil || p <= 0 {
-			return nil, false
+		if strings.Contains(val, "-") || strings.Contains(val, ":") {
+			r["port_range"] = []string{strings.ReplaceAll(val, "-", ":")}
+		} else {
+			p, err := strconv.Atoi(val)
+			if err != nil || p <= 0 {
+				return nil, false
+			}
+			r["port"] = []int{p}
 		}
-		r["port"] = []int{p}
+	case "source_port":
+		if strings.Contains(val, "-") || strings.Contains(val, ":") {
+			r["source_port_range"] = []string{strings.ReplaceAll(val, "-", ":")}
+		} else {
+			p, err := strconv.Atoi(val)
+			if err != nil || p <= 0 {
+				return nil, false
+			}
+			r["source_port"] = []int{p}
+		}
 	default:
 		return nil, false
 	}

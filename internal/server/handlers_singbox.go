@@ -225,6 +225,7 @@ func (a *App) handleSingBoxConfig(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	_ = a.singboxConfigProtected()
 	writeJSON(w, http.StatusOK, map[string]any{
 		"success":     true,
 		"path":        rel,
@@ -341,15 +342,18 @@ func (a *App) handleSingBoxConfigSwitch(w http.ResponseWriter, r *http.Request) 
 		writeError(w, http.StatusInternalServerError, "write_failed", err.Error())
 		return
 	}
+	a.setSingBoxConfigMode("custom")
 	if a.Services.Status("singbox").Running {
 		_, _ = a.Services.Restart(r.Context(), "singbox")
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"success": true,
+		"success":     true,
+		"config_mode": a.singboxConfigMode(),
 		"data": map[string]any{
-			"config":     singboxActiveConfigRelPath,
-			"history_id": historyID,
-			"status":     a.Services.Status("singbox").Status,
+			"config":      singboxActiveConfigRelPath,
+			"history_id":  historyID,
+			"status":      a.Services.Status("singbox").Status,
+			"config_mode": a.singboxConfigMode(),
 		},
 	})
 }
@@ -379,12 +383,17 @@ func (a *App) handleSingBoxConfigRollback(w http.ResponseWriter, r *http.Request
 		writeError(w, http.StatusInternalServerError, "write_failed", err.Error())
 		return
 	}
+	if rel == singboxActiveConfigRelPath {
+		a.setSingBoxConfigMode("custom")
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"success": true,
+		"success":     true,
+		"config_mode": a.singboxConfigMode(),
 		"data": map[string]any{
-			"id":         id,
-			"history_id": newID,
-			"path":       rel,
+			"id":          id,
+			"history_id":  newID,
+			"path":        rel,
+			"config_mode": a.singboxConfigMode(),
 		},
 	})
 }
@@ -526,6 +535,7 @@ func (a *App) handleSingBoxConfigModeSet(w http.ResponseWriter, r *http.Request)
 }
 
 func (a *App) handleSingBoxNodesGet(w http.ResponseWriter, r *http.Request) {
+	_ = a.singboxConfigProtected()
 	store := a.readSingBoxNodeStore()
 	nodes := store.collectAllNodes()
 	summaries := make([]map[string]any, 0, len(nodes))
@@ -548,6 +558,10 @@ func (a *App) handleSingBoxNodesGet(w http.ResponseWriter, r *http.Request) {
 			"last_error": s.LastError,
 		})
 	}
+	warning := ""
+	if len(summaries) == 0 {
+		warning = "当前可用代理节点数为 0，Sing-Box 的 Proxies 策略组将仅包含 direct（全部直连），请从 Mihomo 同步或添加订阅/节点"
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"success": true,
 		"data": map[string]any{
@@ -556,6 +570,7 @@ func (a *App) handleSingBoxNodesGet(w http.ResponseWriter, r *http.Request) {
 			"custom_nodes":  store.CustomNodes,
 			"nodes":         summaries,
 			"node_count":    len(summaries),
+			"warning":       warning,
 			"config_mode":   a.singboxConfigMode(),
 			"updated_at":    store.UpdatedAt,
 		},

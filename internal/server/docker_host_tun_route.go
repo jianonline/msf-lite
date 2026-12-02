@@ -6,6 +6,7 @@ import (
 	"log"
 	"net/netip"
 	"os/exec"
+	"runtime"
 	"strings"
 	"time"
 )
@@ -190,4 +191,26 @@ func fakeIPRouteSource(cidr string) (string, bool) {
 		return "", false
 	}
 	return src.String(), true
+}
+
+// cleanupStaleTunInterface removes a leftover Linux TUN device (named "mihomo",
+// shared by Mihomo and Sing-Box) when no proxy core is running, preventing
+// EBUSY / device-exists failures after SIGKILL or core crashes.
+func (a *App) cleanupStaleTunInterface(ctx context.Context) {
+	if runtime.GOOS != "linux" || IsMacOSRuntime() {
+		return
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	cmdCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	if _, err := dockerHostTunCommand(cmdCtx, "ip", "link", "show", "dev", dockerHostTunInterface); err != nil {
+		return
+	}
+	if out, err := dockerHostTunCommand(cmdCtx, "ip", "link", "del", "dev", dockerHostTunInterface); err != nil {
+		log.Printf("warning: failed to remove stale TUN interface %s: %v: %s", dockerHostTunInterface, err, strings.TrimSpace(string(out)))
+		return
+	}
+	log.Printf("info: removed stale TUN interface %s before/after proxy core transition", dockerHostTunInterface)
 }

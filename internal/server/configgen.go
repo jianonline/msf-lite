@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"log"
 	"net"
 	"net/netip"
 	"net/url"
@@ -136,7 +137,7 @@ func (a *App) ensureDefaultConfigs() error {
 		"configs/mosdns/config.yaml":   a.renderMosDNSYAML(cfg),
 		"configs/network/network.yaml": a.renderNetworkYAML(cfg),
 	}
-	if a.singboxConfigMode() != "custom" {
+	if !a.singboxConfigProtected() {
 		files["configs/singbox/config.json"] = a.renderSingBoxJSON(cfg)
 	}
 	mosDNSFiles, err := a.renderMosDNSManagedFiles(cfg)
@@ -160,6 +161,9 @@ func (a *App) ensureDefaultConfigs() error {
 			}
 			if err := os.WriteFile(path, []byte(content), 0644); err != nil {
 				return err
+			}
+			if rel == singboxActiveConfigRelPath {
+				a.recordSingBoxGeneratedHash(content)
 			}
 		}
 	}
@@ -186,11 +190,14 @@ func (a *App) writeGeneratedConfigs(cfg SetupConfig) error {
 		"configs/mosdns/config.yaml":   a.renderMosDNSYAML(cfg),
 		"configs/network/network.yaml": a.renderNetworkYAML(cfg),
 	}
-	if normalizeProxyCore(cfg.ProxyCore) == "singbox" && a.singboxConfigMode() != "custom" {
+	singboxProtected := a.singboxConfigProtected()
+	if normalizeProxyCore(cfg.ProxyCore) == "singbox" && !singboxProtected {
 		a.syncSingBoxFromMihomoIfEmpty(context.Background())
 	}
-	if a.singboxConfigMode() != "custom" {
-		files["configs/singbox/config.json"] = a.renderSingBoxJSON(cfg)
+	var renderedSingBox string
+	if !singboxProtected {
+		renderedSingBox = a.renderSingBoxJSON(cfg)
+		files["configs/singbox/config.json"] = renderedSingBox
 	}
 	mosDNSFiles, err := a.renderMosDNSManagedFiles(cfg)
 	if err != nil {
@@ -241,6 +248,9 @@ func (a *App) writeGeneratedConfigs(cfg SetupConfig) error {
 	}
 	if err := a.replaceGeneratedConfigFiles(files, remove); err != nil {
 		return err
+	}
+	if renderedSingBox != "" {
+		a.recordSingBoxGeneratedHash(renderedSingBox)
 	}
 	if a.mihomoConfigMode() == "custom" {
 		if err := a.syncMihomoProxyProvidersFromSetupConfig(cfg, "system"); err != nil {
@@ -573,6 +583,9 @@ func (a *App) renderSingBoxJSON(cfg SetupConfig) string {
 			},
 		)
 	} else {
+		if a != nil && normalizeProxyCore(cfg.ProxyCore) == "singbox" {
+			log.Printf("warning: sing-box generated config has 0 proxy nodes; Proxies group falls back to direct")
+		}
 		outbounds = append(outbounds,
 			map[string]any{
 				"type":      "selector",

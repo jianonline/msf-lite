@@ -2,9 +2,12 @@ package server
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -16,9 +19,10 @@ import (
 )
 
 const (
-	singboxConfigModeSettingKey = "singbox.config_mode"
-	singboxNodesStoreRelPath    = "configs/singbox/nodes.json"
-	singboxRulesStoreRelPath    = "configs/singbox/rules.json"
+	singboxConfigModeSettingKey    = "singbox.config_mode"
+	singboxGeneratedHashSettingKey = "singbox.generated_config_sha256"
+	singboxNodesStoreRelPath       = "configs/singbox/nodes.json"
+	singboxRulesStoreRelPath       = "configs/singbox/rules.json"
 )
 
 type SingBoxSubscription struct {
@@ -45,6 +49,11 @@ type SingBoxRuleStore struct {
 	UpdatedAt string               `json:"updated_at,omitempty"`
 }
 
+func sha256HexString(content string) string {
+	sum := sha256.Sum256([]byte(content))
+	return hex.EncodeToString(sum[:])
+}
+
 func (a *App) singboxConfigMode() string {
 	if a == nil || a.DB == nil {
 		return "generated"
@@ -64,6 +73,53 @@ func (a *App) setSingBoxConfigMode(mode string) {
 		return
 	}
 	a.setSetting(singboxConfigModeSettingKey, "generated")
+	a.setSetting(singboxGeneratedHashSettingKey, "")
+}
+
+func (a *App) recordSingBoxGeneratedHash(content string) {
+	if a == nil || a.DB == nil {
+		return
+	}
+	a.setSetting(singboxGeneratedHashSettingKey, sha256HexString(content))
+}
+
+// singboxConfigProtected returns true when configs/singbox/config.json must not
+// be overwritten by generated templates—either because singbox.config_mode is
+// "custom" or because the file on disk was modified externally (e.g. SSH/vim).
+func (a *App) singboxConfigProtected() bool {
+	if a == nil {
+		return false
+	}
+	if a.singboxConfigMode() == "custom" {
+		return true
+	}
+	path := filepath.Join(a.DataDir, filepath.FromSlash(singboxActiveConfigRelPath))
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return false
+	}
+	diskHash := sha256HexString(string(raw))
+	storedHash := strings.TrimSpace(a.setting(singboxGeneratedHashSettingKey, ""))
+	if storedHash != "" {
+		if diskHash != storedHash {
+			log.Printf("warning: detected external modification to %s; auto-switched singbox.config_mode to custom", singboxActiveConfigRelPath)
+			a.setSingBoxConfigMode("custom")
+			return true
+		}
+		return false
+	}
+	// Legacy upgrade path (no stored hash yet): compare against what MSF would
+	// have rendered from the latest SetupConfig. If different, preserve it.
+	if prevCfg, ok := a.latestSetupConfig(); ok {
+		prevCfg.defaults()
+		expected := a.renderSingBoxJSON(prevCfg)
+		if diskHash != sha256HexString(expected) {
+			log.Printf("warning: existing %s differs from MSF generated template; auto-switched singbox.config_mode to custom", singboxActiveConfigRelPath)
+			a.setSingBoxConfigMode("custom")
+			return true
+		}
+	}
+	return false
 }
 
 func (a *App) readSingBoxNodeStore() SingBoxNodeStore {
@@ -231,14 +287,17 @@ func (a *App) fetchSingBoxSubscription(ctx context.Context, rawURL string) ([]ma
 }
 
 type SingBoxSyncReport struct {
-	ImportedSubscriptions int `json:"imported_subscriptions"`
-	ImportedNodes         int `json:"imported_nodes"`
-	ImportedRules         int `json:"imported_rules"`
-	ImportedRuleSets      int `json:"imported_rule_sets"`
+	ImportedSubscriptions int      `json:"imported_subscriptions"`
+	ImportedNodes         int      `json:"imported_nodes"`
+	ImportedRules         int      `json:"imported_rules"`
+	ImportedRuleSets      int      `json:"imported_rule_sets"`
+	Warnings              []string `json:"warnings,omitempty"`
 }
 
 // syncSingBoxFromMihomo imports nodes/subscriptions and converts rules/rule-providers
 // from the active Mihomo config and setup snapshot into Sing-Box's independent stores.
+// Existing user-defined Sing-Box rules and rule_sets are preserved and merged rather
+// than overwritten.
 func (a *App) syncSingBoxFromMihomo(ctx context.Context, fetchRemoteSubs bool) (SingBoxSyncReport, error) {
 	var report SingBoxSyncReport
 	nodeStore := a.readSingBoxNodeStore()
@@ -321,8 +380,17 @@ func (a *App) syncSingBoxFromMihomo(ctx context.Context, fetchRemoteSubs bool) (
 						if !filepath.IsAbs(full) {
 							full = filepath.Join(a.DataDir, "configs", "mihomo", pPath)
 						}
-						if b, err := os.ReadFile(full); err == nil {
+						if b, readErr := os.ReadFile(full); readErr == nil {
 							cachedNodes = parseSingBoxSubscriptionContent(string(b))
+							if len(cachedNodes) == 0 && len(strings.TrimSpace(string(b))) > 0 {
+								warn := fmt.Sprintf("Mihomo 代理缓存 %s (%s) 未解析出支持的代理节点，请检查文件格式", name, pPath)
+								log.Printf("warning: sing-box sync: %s", warn)
+								report.Warnings = append(report.Warnings, warn)
+							}
+						} else if u == "" {
+							warn := fmt.Sprintf("Mihomo 本地代理缓存 %s (%s) 读取失败: %v", name, pPath, readErr)
+							log.Printf("warning: sing-box sync: %s", warn)
+							report.Warnings = append(report.Warnings, warn)
 						}
 					}
 					if u != "" {
@@ -362,19 +430,58 @@ func (a *App) syncSingBoxFromMihomo(ctx context.Context, fetchRemoteSubs bool) (
 				}
 			}
 
-			// Rules & rule-providers
+			// Rules & rule-providers (merge with existing user rules instead of overwriting)
 			mihomoRules := stringSliceAny(mihomoDoc["rules"])
 			ruleProviders, _ := mihomoDoc["rule-providers"].(map[string]any)
 			if len(mihomoRules) > 0 || len(ruleProviders) > 0 {
-				convertedRules, convertedRuleSets, finalOut := a.convertMihomoRulesToSingBox(mihomoRules, ruleProviders)
-				sort.Slice(convertedRuleSets, func(i, j int) bool {
-					return convertedRuleSets[i].Tag < convertedRuleSets[j].Tag
+				convertedRules, convertedRuleSets, finalOut, ruleWarnings := a.convertMihomoRulesToSingBox(mihomoRules, ruleProviders)
+				report.Warnings = append(report.Warnings, ruleWarnings...)
+
+				hadExistingRules := len(ruleStore.Rules) > 0
+				existingRuleKeys := make(map[string]bool, len(ruleStore.Rules))
+				existingRuleIDs := make(map[string]bool, len(ruleStore.Rules))
+				for _, r := range ruleStore.Rules {
+					key := strings.ToLower(strings.TrimSpace(r.Type)) + "|" + strings.TrimSpace(r.Value) + "|" + strings.TrimSpace(r.Outbound)
+					existingRuleKeys[key] = true
+					existingRuleIDs[r.ID] = true
+				}
+				addedRules := 0
+				nextSeq := len(ruleStore.Rules) + 1
+				for _, r := range convertedRules {
+					key := strings.ToLower(strings.TrimSpace(r.Type)) + "|" + strings.TrimSpace(r.Value) + "|" + strings.TrimSpace(r.Outbound)
+					if existingRuleKeys[key] {
+						continue
+					}
+					for existingRuleIDs[r.ID] || strings.TrimSpace(r.ID) == "" {
+						r.ID = fmt.Sprintf("mihomo-rule-%d", nextSeq)
+						nextSeq++
+					}
+					existingRuleKeys[key] = true
+					existingRuleIDs[r.ID] = true
+					ruleStore.Rules = append(ruleStore.Rules, r)
+					addedRules++
+				}
+
+				existingRuleSetByTag := make(map[string]int, len(ruleStore.RuleSets))
+				for i, rs := range ruleStore.RuleSets {
+					existingRuleSetByTag[rs.Tag] = i
+				}
+				addedRuleSets := 0
+				for _, rs := range convertedRuleSets {
+					if _, exists := existingRuleSetByTag[rs.Tag]; !exists {
+						ruleStore.RuleSets = append(ruleStore.RuleSets, rs)
+						existingRuleSetByTag[rs.Tag] = len(ruleStore.RuleSets) - 1
+						addedRuleSets++
+					}
+				}
+				sort.Slice(ruleStore.RuleSets, func(i, j int) bool {
+					return ruleStore.RuleSets[i].Tag < ruleStore.RuleSets[j].Tag
 				})
-				ruleStore.Rules = convertedRules
-				ruleStore.RuleSets = convertedRuleSets
-				ruleStore.Final = finalOut
-				report.ImportedRules = len(convertedRules)
-				report.ImportedRuleSets = len(convertedRuleSets)
+				if !hadExistingRules || strings.TrimSpace(ruleStore.Final) == "" {
+					ruleStore.Final = finalOut
+				}
+				report.ImportedRules = addedRules
+				report.ImportedRuleSets = addedRuleSets
 			}
 		}
 	}
@@ -388,6 +495,7 @@ func (a *App) syncSingBoxFromMihomo(ctx context.Context, fetchRemoteSubs bool) (
 			nodes, err := a.fetchSingBoxSubscription(ctx, nodeStore.Subscriptions[i].URL)
 			if err != nil {
 				nodeStore.Subscriptions[i].LastError = err.Error()
+				report.Warnings = append(report.Warnings, fmt.Sprintf("拉取订阅 %s 失败: %v", nodeStore.Subscriptions[i].Name, err))
 				continue
 			}
 			nodeStore.Subscriptions[i].Nodes = nodes
@@ -398,6 +506,11 @@ func (a *App) syncSingBoxFromMihomo(ctx context.Context, fetchRemoteSubs bool) (
 	}
 
 	report.ImportedNodes = len(nodeStore.collectAllNodes())
+	if report.ImportedNodes == 0 {
+		warn := "当前未同步到任何可用代理节点，Sing-Box 的 Proxies 策略组将仅包含 direct（全部直连），请检查订阅链接或手动添加节点"
+		log.Printf("warning: sing-box sync: %s", warn)
+		report.Warnings = append(report.Warnings, warn)
+	}
 	if err := a.writeSingBoxNodeStore(nodeStore); err != nil {
 		return report, err
 	}
@@ -419,9 +532,9 @@ func (a *App) syncSingBoxFromMihomoIfEmpty(ctx context.Context) {
 }
 
 // applyManagedSingBoxConfig regenerates configs/singbox/config.json from the
-// current SetupConfig + independent node/rule stores when in generated mode.
+// current SetupConfig + independent node/rule stores when not protected.
 func (a *App) applyManagedSingBoxConfig(ctx context.Context, restart bool) error {
-	if a.singboxConfigMode() == "custom" {
+	if a.singboxConfigProtected() {
 		return nil
 	}
 	cfg, ok := a.latestSetupConfig()
@@ -437,6 +550,7 @@ func (a *App) applyManagedSingBoxConfig(ctx context.Context, restart bool) error
 	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
 		return err
 	}
+	a.recordSingBoxGeneratedHash(content)
 	if restart && a.Services != nil && a.Services.Status("singbox").Running {
 		_, err := a.Services.Restart(ctx, "singbox")
 		return err

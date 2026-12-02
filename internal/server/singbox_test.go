@@ -1,10 +1,12 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -207,7 +209,7 @@ func TestSingBoxCustomModeProtectionAndConversion(t *testing.T) {
 	if err := os.WriteFile(localRulePath, []byte("payload:\n  - '+.example.org'\n  - '198.51.100.0/24'\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	rules, ruleSets, finalOut := app.convertMihomoRulesToSingBox(
+	rules, ruleSets, finalOut, _ := app.convertMihomoRulesToSingBox(
 		[]string{
 			"DOMAIN-SUFFIX,example.com,Proxies",
 			"GEOSITE,cn,DIRECT",
@@ -282,5 +284,132 @@ func TestSingBoxCustomModeProtectionAndConversion(t *testing.T) {
 		if !foundUnifiedTUN {
 			t.Fatalf("expected tun inbound interface_name=%q, got inbounds=%v", dockerHostTunInterface, doc["inbounds"])
 		}
+	}
+}
+
+func TestSingBoxHardeningFixes(t *testing.T) {
+	app := newTestApp(t)
+	token := tokenForRole(t, app, "admin")
+
+	// 1. External SSH/vim disk edit auto-promotes to custom mode and resists overwrite
+	if err := app.writeGeneratedConfigs(SetupConfig{ProxyCore: "singbox", LinuxProxyMode: "tun"}); err != nil {
+		t.Fatalf("initial writeGeneratedConfigs failed: %v", err)
+	}
+	if app.singboxConfigMode() != "generated" {
+		t.Fatalf("expected generated mode initially, got %q", app.singboxConfigMode())
+	}
+	diskEdited := `{"log":{"level":"debug"},"outbounds":[{"type":"direct","tag":"direct"}]}` + "\n"
+	sbPath := filepath.Join(app.DataDir, singboxActiveConfigRelPath)
+	if err := os.WriteFile(sbPath, []byte(diskEdited), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := app.writeGeneratedConfigs(SetupConfig{ProxyCore: "singbox", LinuxProxyMode: "tun", EnableIPv6: true}); err != nil {
+		t.Fatalf("second writeGeneratedConfigs failed: %v", err)
+	}
+	if app.singboxConfigMode() != "custom" {
+		t.Fatalf("expected external disk edit to auto-switch to custom mode, got %q", app.singboxConfigMode())
+	}
+	gotDisk, _ := os.ReadFile(sbPath)
+	if string(gotDisk) != diskEdited {
+		t.Fatalf("external disk edit was overwritten: got %s", string(gotDisk))
+	}
+
+	// Switch config also marks custom mode
+	app.setSingBoxConfigMode("generated")
+	rec := requestJSON(t, app, http.MethodPost, "/api/v1/singbox/config", token, map[string]any{
+		"content": diskEdited,
+	})
+	if rec.Code != http.StatusOK || app.singboxConfigMode() != "custom" {
+		t.Fatalf("expected switch to set custom mode: status=%d mode=%q body=%s", rec.Code, app.singboxConfigMode(), rec.Body.String())
+	}
+
+	// 2. GitHub accelerator prefix applied to .mrs -> .srs and builtinGeoRuleSet
+	_, err := app.DB.Exec(`insert into system_setups(created_at,updated_at,username,github_accelerator_enabled,github_accelerator_url,is_initialized) values('2026-01-01','2026-01-01','root',1,'https://ghproxy.example.com',1)`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rules, ruleSets, _, warnings := app.convertMihomoRulesToSingBox(
+		[]string{
+			"PROCESS-PATH,/usr/bin/curl,DIRECT",
+			"SRC-PORT,12345,DIRECT",
+			"NETWORK,UDP,Proxies",
+			"GEOSITE,cn,DIRECT",
+			"RULE-SET,missing-provider,Proxies",
+			"IP-ASN,13335,DIRECT",
+			"AND,((DOMAIN,a.example.com),(NETWORK,TCP)),Proxies",
+		},
+		map[string]any{
+			"mrs-prov": map[string]any{
+				"type": "http",
+				"url":  "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geosite/google.mrs",
+			},
+			"unsupported-remote": map[string]any{
+				"type": "http",
+				"url":  "https://example.com/custom.yaml",
+			},
+		},
+	)
+	if len(rules) != 4 {
+		t.Fatalf("expected 4 converted rules (PROCESS-PATH, SRC-PORT, NETWORK, GEOSITE), got %d: %+v", len(rules), rules)
+	}
+	if len(warnings) < 4 {
+		t.Fatalf("expected >=4 warnings for skipped provider/rule-set/unsupported rule types, got %d: %+v", len(warnings), warnings)
+	}
+	for _, rs := range ruleSets {
+		if rs.Type == "remote" && !strings.HasPrefix(rs.URL, "https://ghproxy.example.com/") {
+			t.Fatalf("expected accelerated URL for rule_set %s, got %q", rs.Tag, rs.URL)
+		}
+	}
+
+	// 3. Rule merge preserves user's hand-written rules during syncSingBoxFromMihomo
+	if err := app.writeSingBoxRuleStore(SingBoxRuleStore{
+		Rules: []SingBoxRuleItem{
+			{ID: "user-1", Enabled: true, Type: "domain", Value: "my-private.example.com", Outbound: "direct"},
+		},
+		Final: "Direct",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	mihomoYAML := "rules:\n  - DOMAIN-SUFFIX,openai.com,Proxies\n  - MATCH,Proxies\n"
+	mihomoPath := filepath.Join(app.DataDir, mihomoActiveConfigRelPath)
+	if err := os.MkdirAll(filepath.Dir(mihomoPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(mihomoPath, []byte(mihomoYAML), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	report, err := app.syncSingBoxFromMihomo(context.Background(), false)
+	if err != nil {
+		t.Fatalf("syncSingBoxFromMihomo failed: %v", err)
+	}
+	mergedStore := app.readSingBoxRuleStore()
+	if len(mergedStore.Rules) != 2 || mergedStore.Rules[0].Value != "my-private.example.com" {
+		t.Fatalf("expected user rule preserved + Mihomo rule merged, got %+v", mergedStore.Rules)
+	}
+	if mergedStore.Final != "Direct" {
+		t.Fatalf("expected user Final='Direct' preserved, got %q", mergedStore.Final)
+	}
+	if report.ImportedNodes != 0 || len(report.Warnings) == 0 {
+		t.Fatalf("expected 0-node warning in report, got %+v", report)
+	}
+
+	// 4. Stale TUN cleanup calls ip link del when interface exists
+	origCmd := dockerHostTunCommand
+	defer func() { dockerHostTunCommand = origCmd }()
+	var delCalled bool
+	dockerHostTunCommand = func(ctx context.Context, name string, args ...string) ([]byte, error) {
+		joined := name + " " + strings.Join(args, " ")
+		if joined == "ip link show dev "+dockerHostTunInterface {
+			return []byte("mihomo: <POINTOPOINT,UP>"), nil
+		}
+		if joined == "ip link del dev "+dockerHostTunInterface {
+			delCalled = true
+			return nil, nil
+		}
+		return nil, nil
+	}
+	app.cleanupStaleTunInterface(context.Background())
+	if !IsMacOSRuntime() && !delCalled {
+		t.Fatalf("expected cleanupStaleTunInterface to invoke ip link del dev %s", dockerHostTunInterface)
 	}
 }

@@ -69,7 +69,10 @@ const RULE_TYPES = [
   { value: "ip_cidr", label: "IP-CIDR (目标 IP 段)" },
   { value: "source_ip_cidr", label: "SRC-IP-CIDR (源 IP 段)" },
   { value: "port", label: "DST-PORT (目标端口)" },
+  { value: "source_port", label: "SRC-PORT (源端口)" },
+  { value: "network", label: "NETWORK (tcp/udp)" },
   { value: "process_name", label: "PROCESS-NAME (进程名)" },
+  { value: "process_path", label: "PROCESS-PATH (进程路径)" },
   { value: "rule_set", label: "RULE-SET (规则集)" },
 ];
 
@@ -94,6 +97,7 @@ export function SingBoxPage({ tab }: { tab: SingBoxTab }) {
 
   const [busy, setBusy] = useState("");
   const [notice, setNotice] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
+  const [syncWarnings, setSyncWarnings] = useState<string[]>([]);
 
   // Config tab state
   const [configText, setConfigText] = useState("");
@@ -241,9 +245,11 @@ export function SingBoxPage({ tab }: { tab: SingBoxTab }) {
       });
       if (res?.success === false) throw new Error(res.error || "从 Mihomo 同步失败");
       const r = apiData<any>(res, {});
+      const warnings: string[] = Array.isArray(r.warnings) ? r.warnings.map(String) : [];
+      setSyncWarnings(warnings);
       setNotice({
-        kind: "ok",
-        text: `已从 Mihomo 同步：${r.imported_nodes ?? 0} 个节点、${r.imported_rules ?? 0} 条规则、${r.imported_rule_sets ?? 0} 个规则集`,
+        kind: warnings.length > 0 && (r.imported_nodes ?? 0) === 0 ? "err" : "ok",
+        text: `已从 Mihomo 同步：${r.imported_nodes ?? 0} 个可用节点、新增 ${r.imported_rules ?? 0} 条规则、新增 ${r.imported_rule_sets ?? 0} 个规则集${warnings.length > 0 ? `（含 ${warnings.length} 条告警，请查看下方详情）` : ""}`,
       });
       await status.reload();
       if (tab === "nodes") await loadNodes();
@@ -471,6 +477,36 @@ export function SingBoxPage({ tab }: { tab: SingBoxTab }) {
             }
           >
             {notice.text}
+          </div>
+        )}
+
+        {activeConfigMode !== "custom" && Number(data.node_count ?? 0) === 0 && (
+          <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm text-amber-800 dark:text-amber-200">
+            <strong>注意：</strong>当前 Sing-Box 独立节点池为空（0 个可用节点），托管生成的{" "}
+            <code className="font-mono">Proxies</code> 策略组将仅包含 <code className="font-mono">direct</code>
+            （全部直连）。切换核心前请先点击「从 Mihomo 同步」或在「节点与订阅」页添加节点。
+          </div>
+        )}
+
+        {syncWarnings.length > 0 && (
+          <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm text-amber-800 dark:text-amber-200">
+            <div className="flex items-center justify-between gap-2 font-medium">
+              <span>同步转换告警（{syncWarnings.length} 条）</span>
+              <button
+                type="button"
+                onClick={() => setSyncWarnings([])}
+                className="text-xs underline opacity-80 hover:opacity-100"
+              >
+                收起
+              </button>
+            </div>
+            <ul className="mt-2 list-disc space-y-1 pl-5 text-xs">
+              {syncWarnings.map((w, idx) => (
+                <li key={idx} className="break-all">
+                  {w}
+                </li>
+              ))}
+            </ul>
           </div>
         )}
 

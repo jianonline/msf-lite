@@ -133,16 +133,26 @@ func (sm *ServiceManager) Start(ctx context.Context, name string) (ServiceStatus
 	if _, err := os.Stat(spec.Binary); err != nil {
 		return sm.Status(name), fmt.Errorf("%s binary not installed at %s", name, spec.Binary)
 	}
-	// Mihomo and Sing-Box share transparent proxy / mixed / DNS / controller ports,
-	// so ensure the peer core is stopped before launching the selected one.
+	// Mihomo and Sing-Box share transparent proxy / mixed / DNS / controller ports
+	// and the Linux TUN interface name ("mihomo"), so ensure the peer core is
+	// stopped and any stale TUN device is cleaned up before launching.
 	if name == "mihomo" && sm.Status("singbox").Running {
 		_, _ = sm.stopLocked(ctx, "singbox", true)
 	} else if name == "singbox" && sm.Status("mihomo").Running {
 		_, _ = sm.stopLocked(ctx, "mihomo", true)
 	}
+	if name == "mihomo" || name == "singbox" {
+		sm.app.cleanupStaleTunInterface(ctx)
+	}
 	if name == "mihomo" {
 		if err := sm.app.prepareMihomoRuntimeConfig(); err != nil {
 			return sm.Status(name), fmt.Errorf("prepare Mihomo runtime policy: %w", err)
+		}
+	}
+	if name == "singbox" && !sm.app.singboxConfigProtected() {
+		sm.app.syncSingBoxFromMihomoIfEmpty(ctx)
+		if err := sm.app.applyManagedSingBoxConfig(ctx, false); err != nil {
+			log.Printf("warning: failed to refresh managed sing-box config before start: %v", err)
 		}
 	}
 	if name == "mosdns" {
@@ -303,6 +313,9 @@ func (sm *ServiceManager) stopLocked(ctx context.Context, name string, persistDe
 			if persistDesired {
 				sm.setDesired(name, false)
 			}
+			if name == "mihomo" || name == "singbox" {
+				sm.app.cleanupStaleTunInterface(ctx)
+			}
 			return sm.Status(name), nil
 		}
 		select {
@@ -318,6 +331,9 @@ func (sm *ServiceManager) stopLocked(ctx context.Context, name string, persistDe
 			_ = os.Remove(spec.PIDFile)
 			if persistDesired {
 				sm.setDesired(name, false)
+			}
+			if name == "mihomo" || name == "singbox" {
+				sm.app.cleanupStaleTunInterface(ctx)
 			}
 			return sm.Status(name), nil
 		}
