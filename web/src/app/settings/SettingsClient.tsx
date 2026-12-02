@@ -272,7 +272,7 @@ const themeOptions: Array<{ id: ThemeMode; label: string; Icon: LucideIcon }> = 
 ];
 
 const RELEASE_REPO_OWNER = "jianonline";
-const RELEASE_REPO_NAME = "msf";
+const RELEASE_REPO_NAME = "msf-lite";
 const RELEASE_REPO = `${RELEASE_REPO_OWNER}/${RELEASE_REPO_NAME}`;
 const RELEASE_REPO_URL = `https://github.com/${RELEASE_REPO}`;
 const COMPONENT_RELEASE_LINKS: Record<string, { label: string; url: string }> = {

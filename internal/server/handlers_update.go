@@ -282,7 +282,7 @@ func (a *App) handleUpdateCheck(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.setSelfUpdateState("checking", "checking", 1, "正在检查最新版本", "", "info", "开始检查最新版本")
-	release, err := a.fetchLatestRelease("jianonline", "msf")
+	release, err := a.fetchLatestRelease("jianonline", "msf-lite")
 	if err != nil {
 		a.setSelfUpdateState("failed", "failed", 1, "检查更新失败", err.Error(), "error", "检查更新失败: "+err.Error())
 		writeJSON(w, http.StatusOK, map[string]any{"success": false, "error": err.Error(), "data": a.selfUpdateState()})
@@ -392,7 +392,7 @@ func (a *App) handleUpdateConfigPut(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) handleUpdateReleases(w http.ResponseWriter, r *http.Request) {
-	releases, err := a.fetchReleases("jianonline", "msf")
+	releases, err := a.fetchReleases("jianonline", "msf-lite")
 	if err != nil {
 		writeJSON(w, http.StatusOK, map[string]any{"success": false, "error": err.Error(), "data": []any{}})
 		return
@@ -411,7 +411,7 @@ func (a *App) handleUpdateDownload(w http.ResponseWriter, r *http.Request) {
 	asset := componentDownloadAsset{URL: rawURL, Digest: expectedDigest, VerificationSource: componentVerificationSourceGitHubAssetDigest}
 	if rawURL == "" || digestErr != nil {
 		a.setSelfUpdateState("checking", "checking", 1, "正在通过 GitHub 获取可信发布信息", "", "info", "下载前获取可信发布信息")
-		release, err := a.fetchLatestRelease("jianonline", "msf")
+		release, err := a.fetchLatestRelease("jianonline", "msf-lite")
 		if err != nil {
 			a.setSelfUpdateState("failed", "failed", 1, "获取发布信息失败", err.Error(), "error", "获取发布信息失败: "+err.Error())
 			writeJSON(w, http.StatusOK, map[string]any{"success": false, "error": err.Error(), "data": a.selfUpdateState()})

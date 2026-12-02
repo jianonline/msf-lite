@@ -1,5 +1,15 @@
 # 更新日志
 
+## v0.2.9 - 2026-12-02
+
+### 中文
+
+- 仓库正式更名为 `jianonline/msf-lite`，同步更新后端自更新源、CLI 更新源、WebUI 发布页链接、GitHub 加速探针、Makefile、Unraid 构建脚本及中英文 README。
+
+### English
+
+- Rename repository to `jianonline/msf-lite` and update backend/CLI/WebUI self-update endpoints, GitHub accelerator probe target, Makefile, Unraid packaging defaults, and README links.
+
 ## v0.2.8 - 2026-12-02
 
 ### 中文

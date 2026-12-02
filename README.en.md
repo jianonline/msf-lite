@@ -11,15 +11,15 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/jianonline/msf/stargazers"><img src="https://img.shields.io/github/stars/jianonline/msf?style=flat-square&logo=github&label=Stars" alt="GitHub Stars"></a>
-  <a href="https://github.com/jianonline/msf/forks"><img src="https://img.shields.io/github/forks/jianonline/msf?style=flat-square&logo=github&label=Forks" alt="GitHub Forks"></a>
-  <a href="https://github.com/jianonline/msf/releases"><img src="https://img.shields.io/github/downloads/jianonline/msf/total?style=flat-square&label=Downloads" alt="GitHub Downloads"></a>
-  <a href="https://github.com/jianonline/msf/releases/latest"><img src="https://img.shields.io/github/v/release/jianonline/msf?style=flat-square&label=Release" alt="Latest Release"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/github/license/jianonline/msf?style=flat-square&label=License" alt="License"></a>
+  <a href="https://github.com/jianonline/msf-lite/stargazers"><img src="https://img.shields.io/github/stars/jianonline/msf-lite?style=flat-square&logo=github&label=Stars" alt="GitHub Stars"></a>
+  <a href="https://github.com/jianonline/msf-lite/forks"><img src="https://img.shields.io/github/forks/jianonline/msf-lite?style=flat-square&logo=github&label=Forks" alt="GitHub Forks"></a>
+  <a href="https://github.com/jianonline/msf-lite/releases"><img src="https://img.shields.io/github/downloads/jianonline/msf-lite/total?style=flat-square&label=Downloads" alt="GitHub Downloads"></a>
+  <a href="https://github.com/jianonline/msf-lite/releases/latest"><img src="https://img.shields.io/github/v/release/jianonline/msf-lite?style=flat-square&label=Release" alt="Latest Release"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/jianonline/msf-lite?style=flat-square&label=License" alt="License"></a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/jianonline/msf/releases/latest"><img src="https://img.shields.io/badge/Download-Latest%20Release-0969DA?style=for-the-badge&logo=github&logoColor=white" alt="Download latest release"></a>
+  <a href="https://github.com/jianonline/msf-lite/releases/latest"><img src="https://img.shields.io/badge/Download-Latest%20Release-0969DA?style=for-the-badge&logo=github&logoColor=white" alt="Download latest release"></a>
   <a href="docs/install/linux.md"><img src="https://img.shields.io/badge/Documentation-Install%20Guide-334155?style=for-the-badge&logo=readthedocs&logoColor=white" alt="Installation documentation"></a>
 </p>
 
@@ -55,7 +55,7 @@
 
 ## Quick Start
 
-1. Download the package for your platform from [Latest Release](https://github.com/jianonline/msf/releases/latest).
+1. Download the package for your platform from [Latest Release](https://github.com/jianonline/msf-lite/releases/latest).
 2. Follow the matching [platform install guide](#platform-support).
 3. Open `http://<server-ip>:7777` and complete the six-step setup flow.
 4. Configure DHCP DNS and the Fake-IP static route only on a router you own or are authorized to manage.
@@ -170,7 +170,7 @@ These acknowledgements describe provenance and contributions only. They do not i
 If MSF is useful to you, support the project with a Star, issue reports, documentation improvements, or testing.
 
 <p align="center">
-  <a href="https://github.com/jianonline/msf/stargazers"><img src="https://img.shields.io/badge/Support-Give%20a%20Star-181717?style=for-the-badge&logo=github&logoColor=white" alt="Give MSF a Star"></a>
+  <a href="https://github.com/jianonline/msf-lite/stargazers"><img src="https://img.shields.io/badge/Support-Give%20a%20Star-181717?style=for-the-badge&logo=github&logoColor=white" alt="Give MSF a Star"></a>
 </p>
 
 ## Development
