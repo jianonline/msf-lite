@@ -15,16 +15,12 @@
   <a href="https://github.com/jianonline/msf/forks"><img src="https://img.shields.io/github/forks/jianonline/msf?style=flat-square&logo=github&label=Forks" alt="GitHub Forks"></a>
   <a href="https://github.com/jianonline/msf/releases"><img src="https://img.shields.io/github/downloads/jianonline/msf/total?style=flat-square&label=Downloads" alt="GitHub Downloads"></a>
   <a href="https://github.com/jianonline/msf/releases/latest"><img src="https://img.shields.io/github/v/release/jianonline/msf?style=flat-square&label=Release" alt="Latest Release"></a>
-  <a href="https://github.com/scoltzero/msf"><img src="https://img.shields.io/badge/Upstream-scoltzero%2Fmsf-24292F?style=flat-square&logo=github" alt="Upstream scoltzero/msf"></a>
-  <a href="https://discord.gg/Fu3SBgWwRp"><img src="https://dcbadge.limes.pink/api/server/https://discord.gg/Fu3SBgWwRp?style=flat" alt="MSF Discord"></a>
   <a href="LICENSE"><img src="https://img.shields.io/github/license/jianonline/msf?style=flat-square&label=License" alt="License"></a>
 </p>
 
 <p align="center">
   <a href="https://github.com/jianonline/msf/releases/latest"><img src="https://img.shields.io/badge/Download-Latest%20Release-0969DA?style=for-the-badge&logo=github&logoColor=white" alt="Download latest release"></a>
   <a href="docs/install/linux.md"><img src="https://img.shields.io/badge/Documentation-Install%20Guide-334155?style=for-the-badge&logo=readthedocs&logoColor=white" alt="Installation documentation"></a>
-  <a href="https://discord.gg/Fu3SBgWwRp"><img src="https://img.shields.io/badge/Community-Discord-5865F2?style=for-the-badge&logo=discord&logoColor=white" alt="Join Discord"></a>
-  <a href="#support-msf"><img src="https://img.shields.io/badge/Sponsor-Alipay-1677FF?style=for-the-badge&logo=alipay&logoColor=white" alt="Support MSF through Alipay"></a>
 </p>
 
 <p align="center">
@@ -36,9 +32,6 @@
 
 > [!IMPORTANT]
 > MSF does not provide proxy nodes, subscriptions, accounts, access credentials, network lines, or managed proxy services. It does not provide instructions intended to evade network regulation, content filtering, or access controls. Use it only on networks that you own or are fully authorized to administer, and read the [Disclaimer](DISCLAIMER.md) before deployment.
-
-> [!TIP]
-> 🆕 **Original author's project: [ProZip](https://github.com/scoltzero/prozip)**: a native, open-source archive manager for macOS by MSF's original author [@scoltzero](https://github.com/scoltzero) (Swift / SwiftUI). Supports ZIP, 7Z, RAR, DMG and more, with a Finder context-menu extension and Quick Look previews. Give it a try and a Star ⭐️
 
 ## Why MSF
 
@@ -174,23 +167,13 @@ MSF thanks the following projects and maintainers for publishing implementations
 
 These acknowledgements describe provenance and contributions only. They do not imply affiliation, authorization, partnership, or official endorsement. See [BRAND_POLICY.md](BRAND_POLICY.md) for use of the MSF name and Mizar identity.
 
-<a id="support-msf"></a>
-
 ## Support MSF
 
-If MSF is useful to you, support the project with a Star, issue reports, documentation improvements, testing, or maintenance sponsorship.
+If MSF is useful to you, support the project with a Star, issue reports, documentation improvements, or testing.
 
 <p align="center">
-  <a href="https://github.com/scoltzero/msf/stargazers"><img src="https://img.shields.io/badge/Support-Give%20a%20Star-181717?style=for-the-badge&logo=github&logoColor=white" alt="Give MSF a Star"></a>
-  <a href="https://discord.gg/Fu3SBgWwRp"><img src="https://img.shields.io/badge/Support-Join%20Discord-5865F2?style=for-the-badge&logo=discord&logoColor=white" alt="Join MSF Discord"></a>
+  <a href="https://github.com/jianonline/msf/stargazers"><img src="https://img.shields.io/badge/Support-Give%20a%20Star-181717?style=for-the-badge&logo=github&logoColor=white" alt="Give MSF a Star"></a>
 </p>
-
-<details>
-<summary><strong>Alipay sponsorship</strong></summary>
-
-<p align="center">Sponsorship is not available yet. It may be enabled after the formal v1.0.0 release.</p>
-
-</details>
 
 ## Development
 

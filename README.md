@@ -15,16 +15,12 @@
   <a href="https://github.com/jianonline/msf/forks"><img src="https://img.shields.io/github/forks/jianonline/msf?style=flat-square&logo=github&label=Forks" alt="GitHub Forks"></a>
   <a href="https://github.com/jianonline/msf/releases"><img src="https://img.shields.io/github/downloads/jianonline/msf/total?style=flat-square&label=Downloads" alt="GitHub Downloads"></a>
   <a href="https://github.com/jianonline/msf/releases/latest"><img src="https://img.shields.io/github/v/release/jianonline/msf?style=flat-square&label=Release" alt="Latest Release"></a>
-  <a href="https://github.com/scoltzero/msf"><img src="https://img.shields.io/badge/Upstream-scoltzero%2Fmsf-24292F?style=flat-square&logo=github" alt="Upstream scoltzero/msf"></a>
-  <a href="https://discord.gg/Fu3SBgWwRp"><img src="https://dcbadge.limes.pink/api/server/https://discord.gg/Fu3SBgWwRp?style=flat" alt="MSF Discord"></a>
   <a href="LICENSE"><img src="https://img.shields.io/github/license/jianonline/msf?style=flat-square&label=License" alt="License"></a>
 </p>
 
 <p align="center">
   <a href="https://github.com/jianonline/msf/releases/latest"><img src="https://img.shields.io/badge/Download-Latest%20Release-0969DA?style=for-the-badge&logo=github&logoColor=white" alt="下载最新版本"></a>
   <a href="docs/install/linux.md"><img src="https://img.shields.io/badge/Documentation-Install%20Guide-334155?style=for-the-badge&logo=readthedocs&logoColor=white" alt="安装文档"></a>
-  <a href="https://discord.gg/Fu3SBgWwRp"><img src="https://img.shields.io/badge/Community-Discord-5865F2?style=for-the-badge&logo=discord&logoColor=white" alt="加入 Discord"></a>
-  <a href="#support-msf"><img src="https://img.shields.io/badge/Sponsor-Alipay-1677FF?style=for-the-badge&logo=alipay&logoColor=white" alt="通过支付宝支持 MSF"></a>
 </p>
 
 <p align="center">
@@ -36,9 +32,6 @@
 
 > [!IMPORTANT]
 > MSF 不提供代理节点、订阅、账号、访问凭据或托管代理服务，也不提供规避网络监管、内容过滤或访问控制的教程。请仅在你拥有或已获充分管理授权的网络中使用，并在部署前阅读[免责声明](DISCLAIMER.md)。
-
-> [!TIP]
-> 🆕 **原作者项目推荐：[ProZip](https://github.com/scoltzero/prozip)**：MSF 原作者 [@scoltzero](https://github.com/scoltzero) 开发的 macOS 原生开源解压缩与归档管理工具（Swift / SwiftUI）。支持 ZIP、7Z、RAR、DMG 等格式，带 Finder 右键菜单和空格键 Quick Look 预览。欢迎试用和 Star ⭐️
 
 ## 为什么选择 MSF
 
@@ -175,23 +168,13 @@ MSF 感谢以下项目和维护者公开其实现、接口、数据或素材。�
 
 上述鸣谢仅说明来源和贡献，不表示 MSF 与相关项目存在隶属、授权、合作或官方背书关系。MSF 名称与 Mizar 标识的使用边界见 [BRAND_POLICY.md](BRAND_POLICY.md)。
 
-<a id="support-msf"></a>
-
 ## 支持 MSF
 
-如果 MSF 对你有帮助，可以通过 Star、提交 Issue、改进文档、参与测试或赞助维护工作来支持项目。
+如果 MSF 对你有帮助，可以通过 Star、提交 Issue、改进文档或参与测试来支持项目。
 
 <p align="center">
-  <a href="https://github.com/scoltzero/msf/stargazers"><img src="https://img.shields.io/badge/Support-Give%20a%20Star-181717?style=for-the-badge&logo=github&logoColor=white" alt="为 MSF 点 Star"></a>
-  <a href="https://discord.gg/Fu3SBgWwRp"><img src="https://img.shields.io/badge/Support-Join%20Discord-5865F2?style=for-the-badge&logo=discord&logoColor=white" alt="加入 MSF Discord"></a>
+  <a href="https://github.com/jianonline/msf/stargazers"><img src="https://img.shields.io/badge/Support-Give%20a%20Star-181717?style=for-the-badge&logo=github&logoColor=white" alt="为 MSF 点 Star"></a>
 </p>
-
-<details>
-<summary><strong>支付宝赞助</strong></summary>
-
-<p align="center">暂时不支持赞助，等到后期正式版本 v1.0.0 发布再考虑开启赞助。</p>
-
-</details>
 
 ## 开发
 
