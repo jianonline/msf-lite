@@ -1,5 +1,21 @@
 # 更新日志
 
+## v0.2.13 - 2026-12-02
+
+### 中文
+
+- 加固局域网与自定义网段免密安全：免密认证拒绝跨站请求（校验 `Origin` 与 `Sec-Fetch-Site`），开启免密时自动收敛 CORS 不再返回通配 `Access-Control-Allow-Origin: *`；回环反代场景改取 `X-Forwarded-For` 最右侧可信地址防止伪造；保存 `auth.bypass_cidrs` 时严格校验 IP/CIDR 并禁止 `0.0.0.0/0` 与 `::/0`。
+- 修复代理内核切换与自动回滚一致性：启动失败回滚原内核时同步回写 `system_setups.proxy_core` 避免状态错乱与重启后断网；5 秒启动观察期内抑制 `autoRestartLoop` 抢跑竞态；切换 `proxy_core` 时不再多余重启即将下线的旧内核。
+- 修复 Sing-Box 节点转换与校验边界问题：自动去重节点与导入策略组同名导致的 `duplicate outbound tag` 致命冲突；支持 Shadowsocks `plugin: obfs` → `obfs-local` 及 `v2ray-plugin` 选项映射并过滤不支持的插件；支持 VLESS `reality-opts` 自动启用 TLS 与 `network: http` 的 `http-opts`；`sing-box check` 校验时切换工作目录至 `configs/singbox` 避免相对路径误报。
+- 统一打包与仓库链接至 `jianonline/msf-lite`（Dockerfile OCI 源标签、`docker-compose*.yml`、`docker-run.sh`、`docker.env.example`、Unraid CA 模板与顶部帮助文档链接），并移除初始化向导页残留的 WebGL `GradientWaves` 实现全站纯静态背景。
+
+### English
+
+- Harden LAN/CIDR passwordless authentication: block cross-origin requests (`Origin` / `Sec-Fetch-Site`) from passwordless login, disable wildcard `Access-Control-Allow-Origin: *` while passwordless auth is enabled, parse the rightmost `X-Forwarded-For` entry behind loopback reverse proxies to prevent header spoofing, and validate `auth.bypass_cidrs` (rejecting invalid entries and `/0` wildcards).
+- Improve proxy core switch and rollback reliability: persist rolled-back `proxy_core` to `system_setups` on startup failure, suppress `autoRestartLoop` races during the 5-second stabilization window, and skip redundant restarts of the outgoing proxy core during core switches.
+- Fix Sing-Box conversion & validation edge cases: deduplicate node tags colliding with imported proxy group names, map Shadowsocks `obfs`/`v2ray-plugin` options (skipping unsupported plugins), auto-enable TLS for VLESS `reality-opts`, parse Mihomo `http-opts`, and run `sing-box check` with working directory set to `configs/singbox`.
+- Update Docker, Compose, Unraid CA templates, and header docs links to `jianonline/msf-lite`, and remove the remaining WebGL `GradientWaves` background from the setup wizard page.
+
 ## v0.2.12 - 2026-12-02
 
 ### 中文

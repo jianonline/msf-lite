@@ -765,10 +765,24 @@ func (a *App) handleSettingsPut(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if value, exists := raw[settingAuthBypassCIDRs]; exists {
+		if err := validateBypassCIDRs(fmtAny(value)); err != nil {
+			writeError(w, http.StatusBadRequest, "bad_request", err.Error())
+			return
+		}
+	}
 	// setSetting（而非直写 DB）会同步刷新带内存缓存的设置项：
 	// game_udp_bypass_ports 的 nft 渲染只读缓存，直写 DB 会导致改动不生效。
 	for k, value := range raw {
 		if k == settingGitHubToken {
+			continue
+		}
+		if k == settingAuthLANBypassEnabled {
+			if isTruthy(fmtAny(value)) {
+				a.setSetting(k, "true")
+			} else {
+				a.setSetting(k, "false")
+			}
 			continue
 		}
 		a.setSetting(k, fmtAny(value))

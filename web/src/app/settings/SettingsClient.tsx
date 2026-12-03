@@ -1554,7 +1554,7 @@ function SystemTab({ showToast, isAdmin }: { showToast: (message: string) => voi
               <div>
                 <div className="text-sm font-medium text-foreground">局域网免密进入</div>
                 <p className="mt-1 text-xs text-muted-foreground">
-                  开启后，来自局域网私有地址（RFC1918 / 回环 / 链路本地）的访问无需登录即可直接进入控制台。
+                  开启后，来自局域网私有地址（RFC1918 / 回环 / 链路本地）的同源访问无需登录即可直接进入控制台。若通过 Docker bridge NAT 暴露到公网，请勿开启此项（推荐 host 或 macvlan 网络）。
                 </p>
               </div>
               <label className="inline-flex cursor-pointer items-center gap-2 text-sm text-foreground">
@@ -1573,7 +1573,7 @@ function SystemTab({ showToast, isAdmin }: { showToast: (message: string) => voi
             <div>
               <div className="text-sm font-medium text-foreground">自定义免密网段 / IP</div>
               <p className="mt-1 text-xs text-muted-foreground">
-                可选，支持 CIDR 或单个 IP（逗号或换行分隔，如 <code className="font-mono">192.168.10.0/24</code>、<code className="font-mono">100.64.0.0/10</code>）。命中网段的客户端免密直接进入。
+                可选，支持 CIDR 或单个 IP（逗号或换行分隔，如 <code className="font-mono">192.168.10.0/24</code>、<code className="font-mono">100.64.0.0/10</code>；禁止 <code className="font-mono">0.0.0.0/0</code> 或 <code className="font-mono">::/0</code>）。命中网段的同源客户端免密直接进入。
               </p>
             </div>
             <textarea

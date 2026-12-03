@@ -141,7 +141,12 @@ func (a *App) handleSettingsStructuredPut(w http.ResponseWriter, r *http.Request
 				return
 			}
 			if restartRequired || regenerateRequired {
+				targetProxyCore := normalizeProxyCore(cfg.ProxyCore)
+				proxyCoreSwitched := setupExists && normalizeProxyCore(previous.ProxyCore) != targetProxyCore
 				for _, name := range managedServiceNames() {
+					if proxyCoreSwitched && (name == "mihomo" || name == "singbox") && name != targetProxyCore {
+						continue
+					}
 					if a.Services.Status(name).Running {
 						if _, err := a.Services.Restart(r.Context(), name); err != nil {
 							rollbackSetup()

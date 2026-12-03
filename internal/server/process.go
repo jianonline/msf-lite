@@ -33,6 +33,7 @@ type ServiceManager struct {
 	// so the waiter cannot rely on "desired" alone to tell an accidental
 	// death from an intentional one.
 	deliberateStop map[string]bool
+	stabilizing    map[string]bool
 	shuttingDown   bool
 }
 
@@ -73,6 +74,7 @@ func NewServiceManager(app *App) *ServiceManager {
 		startedAt:      map[string]time.Time{},
 		lastBackoff:    map[string]time.Duration{},
 		deliberateStop: map[string]bool{},
+		stabilizing:    map[string]bool{},
 	}
 }
 
@@ -217,7 +219,8 @@ func (sm *ServiceManager) Start(ctx context.Context, name string) (ServiceStatus
 		// deaths keep the escalated interval from the previous loop.
 		deliberate := sm.deliberateStop[name]
 		delete(sm.deliberateStop, name)
-		revive := !deliberate && !sm.shuttingDown && sm.app.setting(serviceDesiredKey(name), "") == "true"
+		stabilizing := sm.stabilizing[name]
+		revive := !deliberate && !stabilizing && !sm.shuttingDown && sm.app.setting(serviceDesiredKey(name), "") == "true"
 		if !revive || time.Since(startedAt) >= autoRestartStableUptime {
 			sm.lastBackoff[name] = 0
 		}
@@ -254,6 +257,7 @@ func (sm *ServiceManager) Start(ctx context.Context, name string) (ServiceStatus
 		sm.setDesired(name, true)
 		sm.app.afterServiceStart(name)
 		if peerCore != "" {
+			sm.stabilizing[name] = true
 			go sm.watchProxyCoreStartup(name, peerCore, st.PID, 5*time.Second)
 		}
 		return st, nil
@@ -283,6 +287,11 @@ func (sm *ServiceManager) Start(ctx context.Context, name string) (ServiceStatus
 // for a 5-second stabilization window. If it crashes within the window (e.g.
 // fatal rule-set 404 or TUN error), it automatically rolls back to peerCore.
 func (sm *ServiceManager) watchProxyCoreStartup(name, peerCore string, pid int, window time.Duration) {
+	defer func() {
+		sm.mu.Lock()
+		delete(sm.stabilizing, name)
+		sm.mu.Unlock()
+	}()
 	deadline := time.Now().Add(window)
 	for time.Now().Before(deadline) {
 		time.Sleep(500 * time.Millisecond)
@@ -309,6 +318,7 @@ func (sm *ServiceManager) rollbackToPeerCore(failedCore, peerCore string) {
 		return
 	}
 	sm.deliberateStop[failedCore] = true
+	delete(sm.stabilizing, failedCore)
 	sm.setDesired(failedCore, false)
 	sm.mu.Unlock()
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
@@ -317,7 +327,16 @@ func (sm *ServiceManager) rollbackToPeerCore(failedCore, peerCore string) {
 		log.Printf("warning: automatic rollback to %s after %s startup failure failed: %v", peerCore, failedCore, err)
 		return
 	}
+	sm.app.revertSetupProxyCore(peerCore)
 	log.Printf("info: automatically rolled back proxy core to %s after %s startup failure", peerCore, failedCore)
+}
+
+func (a *App) revertSetupProxyCore(core string) {
+	if a == nil || a.DB == nil {
+		return
+	}
+	normalized := normalizeProxyCore(core)
+	_, _ = a.DB.Exec(`update system_setups set proxy_core=?, updated_at=? where id=(select id from system_setups order by id desc limit 1)`, normalized, time.Now())
 }
 
 func (sm *ServiceManager) Stop(ctx context.Context, name string) (ServiceStatus, error) {

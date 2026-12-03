@@ -73,6 +73,9 @@ func mihomoProxyToSingBoxOutbound(proxy map[string]any) (map[string]any, bool) {
 		if raw, ok := proxy["tls"]; ok {
 			tlsEnabled = isTruthy(fmtAny(raw))
 		}
+		if ro, ok := proxy["reality-opts"].(map[string]any); ok && strings.TrimSpace(fmtAny(ro["public-key"])) != "" {
+			tlsEnabled = true
+		}
 		if !tlsEnabled {
 			return nil
 		}
@@ -136,6 +139,15 @@ func mihomoProxyToSingBoxOutbound(proxy map[string]any) (map[string]any, bool) {
 				if hosts := stringSliceAny(h["host"]); len(hosts) > 0 {
 					t["host"] = hosts
 				}
+			} else if h, ok := proxy["http-opts"].(map[string]any); ok {
+				if paths := stringSliceAny(h["path"]); len(paths) > 0 {
+					t["path"] = paths[0]
+				}
+				if hdrs, ok := h["headers"].(map[string]any); ok {
+					if hosts := stringSliceAny(hdrs["Host"]); len(hosts) > 0 {
+						t["host"] = hosts
+					}
+				}
 			}
 			return t
 		case "httpupgrade":
@@ -171,8 +183,15 @@ func mihomoProxyToSingBoxOutbound(proxy map[string]any) (map[string]any, bool) {
 			"method":      method,
 			"password":    password,
 		}
-		if plugin := strings.TrimSpace(fmtAny(proxy["plugin"])); plugin != "" {
-			out["plugin"] = plugin
+		if plugin := strings.ToLower(strings.TrimSpace(fmtAny(proxy["plugin"]))); plugin != "" {
+			mappedPlugin, mappedOpts, supported := mapShadowsocksPluginForSingBox(plugin, proxy["plugin-opts"])
+			if !supported {
+				return nil, false
+			}
+			out["plugin"] = mappedPlugin
+			if mappedOpts != "" {
+				out["plugin_opts"] = mappedOpts
+			}
 		}
 		return out, true
 
@@ -358,6 +377,53 @@ func mihomoProxyToSingBoxOutbound(proxy map[string]any) (map[string]any, bool) {
 
 	default:
 		return nil, false
+	}
+}
+
+// mapShadowsocksPluginForSingBox maps Mihomo Shadowsocks plugin + plugin-opts
+// to Sing-Box's supported plugin names (obfs-local, v2ray-plugin) and semicolon
+// delimited plugin_opts string. Returns supported=false for plugins Sing-Box
+// does not support, avoiding startup FATAL errors.
+func mapShadowsocksPluginForSingBox(plugin string, rawOpts any) (string, string, bool) {
+	plugin = strings.ToLower(strings.TrimSpace(plugin))
+	switch plugin {
+	case "obfs", "simple-obfs", "obfs-local":
+		var parts []string
+		if m, ok := rawOpts.(map[string]any); ok {
+			if mode := strings.TrimSpace(fmtAny(m["mode"])); mode != "" {
+				parts = append(parts, "obfs="+mode)
+			}
+			if host := strings.TrimSpace(fmtAny(m["host"])); host != "" {
+				parts = append(parts, "obfs-host="+host)
+			}
+		} else if s := strings.TrimSpace(fmtAny(rawOpts)); s != "" {
+			parts = append(parts, s)
+		}
+		return "obfs-local", strings.Join(parts, ";"), true
+	case "v2ray-plugin":
+		var parts []string
+		if m, ok := rawOpts.(map[string]any); ok {
+			if mode := strings.TrimSpace(fmtAny(m["mode"])); mode != "" {
+				parts = append(parts, "mode="+mode)
+			}
+			if isTruthy(fmtAny(m["tls"])) {
+				parts = append(parts, "tls")
+			}
+			if host := strings.TrimSpace(fmtAny(m["host"])); host != "" {
+				parts = append(parts, "host="+host)
+			}
+			if path := strings.TrimSpace(fmtAny(m["path"])); path != "" {
+				parts = append(parts, "path="+path)
+			}
+			if v, ok := m["mux"]; ok && !isTruthy(fmtAny(v)) {
+				parts = append(parts, "mux=0")
+			}
+		} else if s := strings.TrimSpace(fmtAny(rawOpts)); s != "" {
+			parts = append(parts, s)
+		}
+		return "v2ray-plugin", strings.Join(parts, ";"), true
+	default:
+		return "", "", false
 	}
 }
 
@@ -1295,7 +1361,48 @@ func buildSingBoxOutbounds(nodeOutbounds []map[string]any, nodeTags []string, gr
 		return outbounds, defined
 	}
 
-	// Register all group tags up front so cross-group references validate cleanly.
+	// Register all group tags up front so cross-group references validate cleanly
+	// and node outbounds colliding with group tags are renamed instead of causing
+	// Sing-Box "duplicate outbound tag" fatal errors.
+	groupTags := map[string]bool{"direct": true, "block": true, "dns-out": true, "Proxies": true, "Final": true, "Direct": true}
+	for _, g := range groups {
+		if t := strings.TrimSpace(g.Tag); t != "" {
+			groupTags[t] = true
+		}
+	}
+	safeNodeOutbounds := make([]map[string]any, 0, len(nodeOutbounds))
+	safeNodeTags := make([]string, 0, len(nodeOutbounds))
+	usedNodeTags := map[string]bool{}
+	for idx, ob := range nodeOutbounds {
+		if len(ob) == 0 {
+			continue
+		}
+		tag := strings.TrimSpace(fmtAny(ob["tag"]))
+		if tag == "" {
+			tag = fmt.Sprintf("node-%d", idx+1)
+		}
+		if groupTags[tag] || usedNodeTags[tag] {
+			cloned := make(map[string]any, len(ob))
+			for k, v := range ob {
+				cloned[k] = v
+			}
+			base := tag
+			candidate := base + "-node"
+			for n := 2; groupTags[candidate] || usedNodeTags[candidate]; n++ {
+				candidate = fmt.Sprintf("%s-node-%d", base, n)
+			}
+			tag = candidate
+			cloned["tag"] = tag
+			ob = cloned
+		}
+		usedNodeTags[tag] = true
+		defined[tag] = true
+		safeNodeTags = append(safeNodeTags, tag)
+		safeNodeOutbounds = append(safeNodeOutbounds, ob)
+	}
+	nodeOutbounds = safeNodeOutbounds
+	nodeTags = safeNodeTags
+
 	knownTags := map[string]bool{"direct": true, "Proxies": true, "Final": true, "Direct": true}
 	for _, tag := range nodeTags {
 		knownTags[tag] = true

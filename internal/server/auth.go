@@ -5,10 +5,12 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
 	"net/netip"
+	"net/url"
 	"strings"
 	"time"
 
@@ -71,6 +73,8 @@ func authClientAddr(r *http.Request) (netip.Addr, bool) {
 	}
 	addr = addr.Unmap()
 	// Only trust reverse-proxy forwarded headers when the direct peer is loopback.
+	// Use X-Real-IP first; for X-Forwarded-For take the rightmost valid entry
+	// appended by the local reverse proxy rather than the client-spoofable first entry.
 	if addr.IsLoopback() {
 		if xri := strings.TrimSpace(r.Header.Get("X-Real-IP")); xri != "" {
 			if parsed, pErr := netip.ParseAddr(strings.Trim(xri, "[]")); pErr == nil {
@@ -78,21 +82,129 @@ func authClientAddr(r *http.Request) (netip.Addr, bool) {
 			}
 		}
 		if xff := strings.TrimSpace(r.Header.Get("X-Forwarded-For")); xff != "" {
-			first := strings.TrimSpace(strings.Split(xff, ",")[0])
-			if parsed, pErr := netip.ParseAddr(strings.Trim(first, "[]")); pErr == nil {
-				return parsed.Unmap(), true
+			parts := strings.Split(xff, ",")
+			for i := len(parts) - 1; i >= 0; i-- {
+				candidate := strings.Trim(strings.TrimSpace(parts[i]), "[]")
+				if candidate == "" {
+					continue
+				}
+				if parsed, pErr := netip.ParseAddr(candidate); pErr == nil {
+					return parsed.Unmap(), true
+				}
 			}
 		}
 	}
 	return addr, true
 }
 
+func isSameOriginHeader(origin, requestHost string) bool {
+	origin = strings.TrimSpace(origin)
+	if origin == "" {
+		return true
+	}
+	if strings.EqualFold(origin, "null") {
+		return false
+	}
+	parsed, err := url.Parse(origin)
+	if err != nil || parsed.Host == "" {
+		return false
+	}
+	return strings.EqualFold(parsed.Host, strings.TrimSpace(requestHost))
+}
+
+func isCrossOriginRequest(r *http.Request) bool {
+	if r == nil {
+		return false
+	}
+	if strings.EqualFold(strings.TrimSpace(r.Header.Get("Sec-Fetch-Site")), "cross-site") {
+		return true
+	}
+	if origin := strings.TrimSpace(r.Header.Get("Origin")); origin != "" {
+		return !isSameOriginHeader(origin, r.Host)
+	}
+	return false
+}
+
+func validateBypassCIDRs(raw string) error {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return nil
+	}
+	tokens := strings.FieldsFunc(trimmed, func(ch rune) bool {
+		return ch == ',' || ch == ';' || ch == '\n' || ch == '\r' || ch == ' ' || ch == '\t'
+	})
+	for _, tok := range tokens {
+		tok = strings.TrimSpace(tok)
+		if tok == "" {
+			continue
+		}
+		if strings.Contains(tok, "/") {
+			prefix, err := netip.ParsePrefix(tok)
+			if err != nil {
+				return fmt.Errorf("无效的 CIDR 网段 %q", tok)
+			}
+			if prefix.Bits() == 0 {
+				return fmt.Errorf("出于安全原因禁止配置全网段免密 %q", tok)
+			}
+			continue
+		}
+		if _, err := netip.ParseAddr(tok); err != nil {
+			return fmt.Errorf("无效的 IP 地址 %q", tok)
+		}
+	}
+	return nil
+}
+
+func (a *App) ensurePasswordlessAuthCache() {
+	if a == nil || a.DB == nil {
+		return
+	}
+	a.setCachedPasswordlessLANEnabled(a.setting(settingAuthLANBypassEnabled, "false"))
+	a.setCachedPasswordlessBypassCIDRs(a.setting(settingAuthBypassCIDRs, ""))
+}
+
+func (a *App) setCachedPasswordlessLANEnabled(value string) {
+	if a == nil {
+		return
+	}
+	a.passwordlessAuthMu.Lock()
+	a.passwordlessLANEnabled = isTruthy(value)
+	a.passwordlessAuthMu.Unlock()
+}
+
+func (a *App) setCachedPasswordlessBypassCIDRs(value string) {
+	if a == nil {
+		return
+	}
+	a.passwordlessAuthMu.Lock()
+	a.passwordlessBypassCIDRs = strings.TrimSpace(value)
+	a.passwordlessAuthMu.Unlock()
+}
+
+func (a *App) cachedPasswordlessSettings() (bool, string) {
+	if a == nil {
+		return false, ""
+	}
+	a.passwordlessAuthMu.RLock()
+	lanEnabled := a.passwordlessLANEnabled
+	rawCIDRs := a.passwordlessBypassCIDRs
+	a.passwordlessAuthMu.RUnlock()
+	return lanEnabled, rawCIDRs
+}
+
+func (a *App) hasPasswordlessAuthEnabled() bool {
+	lanEnabled, rawCIDRs := a.cachedPasswordlessSettings()
+	return lanEnabled || rawCIDRs != ""
+}
+
 func (a *App) isPasswordlessRequestAllowed(r *http.Request) bool {
 	if a == nil || a.DB == nil || r == nil {
 		return false
 	}
-	lanEnabled := isTruthy(a.setting(settingAuthLANBypassEnabled, "false"))
-	rawCIDRs := strings.TrimSpace(a.setting(settingAuthBypassCIDRs, ""))
+	if isCrossOriginRequest(r) {
+		return false
+	}
+	lanEnabled, rawCIDRs := a.cachedPasswordlessSettings()
 	if !lanEnabled && rawCIDRs == "" {
 		return false
 	}
@@ -113,7 +225,7 @@ func (a *App) isPasswordlessRequestAllowed(r *http.Request) bool {
 				continue
 			}
 			if prefix, err := netip.ParsePrefix(tok); err == nil {
-				if prefix.Contains(ip) {
+				if prefix.Bits() > 0 && prefix.Contains(ip) {
 					return true
 				}
 				continue

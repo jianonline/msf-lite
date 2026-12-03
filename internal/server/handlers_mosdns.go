@@ -2010,6 +2010,12 @@ func (a *App) setSetting(key, value string) {
 	if key == "network.china_udp_bypass" {
 		a.setCachedChinaUDPBypass(value)
 	}
+	if key == settingAuthLANBypassEnabled {
+		a.setCachedPasswordlessLANEnabled(value)
+	}
+	if key == settingAuthBypassCIDRs {
+		a.setCachedPasswordlessBypassCIDRs(value)
+	}
 }
 
 func (a *App) jsonSetting(key string, fallback any) any {

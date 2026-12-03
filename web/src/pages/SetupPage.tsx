@@ -35,7 +35,6 @@ import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { cn } from "@/lib/utils";
 import GlassSurface from "@/components/react-bits/GlassSurface";
-import GradientWaves from "@/components/react-bits/GradientWaves";
 import { applyTheme, getInitialTheme, prefersDarkMode, themeOptions, type ThemeMode } from "@/lib/appearance";
 import { useLanguage, type AppLanguage } from "@/lib/localization";
 import { validateAllSetupSteps, validateSetupStep, type SetupValidationIssue } from "@/pages/setup/setup-validation";
@@ -210,19 +209,6 @@ const steps = [
   { title: "组件与代理", description: "运行方式", icon: SlidersHorizontal },
   { title: "检查并安装", description: "启动系统", icon: CheckCircle2 },
 ];
-
-const setupWavePalettes = {
-  light: {
-    horizon: "#f3fbff",
-    wave: "#00366f",
-    crest: "#24d7ee",
-  },
-  dark: {
-    horizon: "#0d0f11",
-    wave: "#243241",
-    crest: "#126b9e",
-  },
-} as const;
 
 const inputClass =
   "msf-setup-control h-10 w-full rounded-md border border-input bg-transparent px-3 text-sm text-foreground outline-none transition-[border-color,box-shadow,background-color] focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-primary/15 disabled:cursor-not-allowed disabled:opacity-60";
@@ -743,8 +729,6 @@ function SetupDownloadView({
   error,
   failedComponent,
   busy,
-  wavePalette,
-  reduceMotion,
   onRetry,
   onManual,
 }: {
@@ -754,8 +738,6 @@ function SetupDownloadView({
   error: string;
   failedComponent: string;
   busy: boolean;
-  wavePalette: (typeof setupWavePalettes)[keyof typeof setupWavePalettes];
-  reduceMotion: boolean;
   onRetry: () => void;
   onManual: () => void;
 }) {
@@ -822,38 +804,9 @@ function SetupDownloadView({
   const completed = visualSteps.filter((item) => item.status === "completed" || item.status === "skipped").length;
   const overall = Math.round((completed / Math.max(visualSteps.length, 1)) * 100);
   const failedTitle = downloadComponentMeta[failedComponent]?.title || failedComponent || "-";
-  const darkWaves = wavePalette === setupWavePalettes.dark;
 
   return (
     <div className="gary-public-page msf-setup-page fixed inset-0 z-50 flex min-h-[100dvh] overflow-y-auto px-4 py-[max(2rem,env(safe-area-inset-top))] text-foreground sm:items-center sm:justify-center sm:py-10">
-      <GradientWaves
-        className="msf-setup-gradient-waves"
-        horizonColor={wavePalette.horizon}
-        waveColor={wavePalette.wave}
-        crestColor={wavePalette.crest}
-        speed={reduceMotion ? 0 : 0.2}
-        amplitude={3.4}
-        waveScale={0.72}
-        waveRatio={0.9}
-        swell={38}
-        turbulence={22}
-        tilt={1.11}
-        zoom={1}
-        height={5.5}
-        fogDepth={48}
-        detail="medium"
-        brightness={1}
-        opacity={1}
-        mouseInteraction={false}
-        parallaxStrength={0}
-        grain={false}
-        saturation={darkWaves ? 0.9 : 1.062}
-        contrast={darkWaves ? 1.24 : 1.32}
-        postBrightness={darkWaves ? 0.9 : 1}
-        maxRenderPixels={2_300_000}
-        maxDpr={1.5}
-        powerPreference="high-performance"
-      />
       <div role="status" aria-live="polite" aria-atomic="false" className="gary-public-card relative z-[1] my-auto w-full max-w-md p-5 sm:p-6">
         <div className="mb-8 text-center">
           <div className="mb-4 flex justify-center">
@@ -1006,11 +959,9 @@ export function SetupPage() {
   const [theme, setTheme] = useState<ThemeMode>(() => getInitialTheme());
   const [themeOpen, setThemeOpen] = useState(false);
   const [languageOpen, setLanguageOpen] = useState(false);
-  const [reduceMotion, setReduceMotion] = useState(() => window.matchMedia("(prefers-reduced-motion: reduce)").matches);
   const touchStart = useRef<{ x: number; y: number } | null>(null);
 
   const isDark = theme === "dark" || (theme === "system" && prefersDarkMode());
-  const wavePalette = isDark ? setupWavePalettes.dark : setupWavePalettes.light;
   const ThemeIcon = theme === "system" ? Monitor : isDark ? Moon : Sun;
   const languageOptions: Array<{ id: AppLanguage; label: string }> = [
     { id: "zh-CN", label: "简体中文" },
@@ -1025,14 +976,6 @@ export function SetupPage() {
     media.addEventListener("change", handleChange);
     return () => media.removeEventListener("change", handleChange);
   }, [theme]);
-
-  useEffect(() => {
-    const media = window.matchMedia("(prefers-reduced-motion: reduce)");
-    const handleChange = () => setReduceMotion(media.matches);
-    media.addEventListener("change", handleChange);
-    handleChange();
-    return () => media.removeEventListener("change", handleChange);
-  }, []);
 
   useEffect(() => {
     if (!themeOpen && !languageOpen) return;
@@ -1412,8 +1355,6 @@ export function SetupPage() {
         error={downloadError}
         failedComponent={failedComponent}
         busy={busy}
-        wavePalette={wavePalette}
-        reduceMotion={reduceMotion}
         onRetry={() => void retryDownloads()}
         onManual={() => void goManualDownload()}
       />
@@ -1422,35 +1363,6 @@ export function SetupPage() {
 
   return (
     <div className="gary-public-page msf-setup-page text-foreground">
-      <GradientWaves
-        key={isDark ? "setup-dark" : "setup-light"}
-        className="msf-setup-gradient-waves"
-        horizonColor={wavePalette.horizon}
-        waveColor={wavePalette.wave}
-        crestColor={wavePalette.crest}
-        speed={reduceMotion ? 0 : 0.2}
-        amplitude={3.4}
-        waveScale={0.72}
-        waveRatio={0.9}
-        swell={38}
-        turbulence={22}
-        tilt={1.11}
-        zoom={1}
-        height={5.5}
-        fogDepth={48}
-        detail="medium"
-        brightness={1}
-        opacity={1}
-        mouseInteraction={false}
-        parallaxStrength={0}
-        grain={false}
-        saturation={isDark ? 0.9 : 1.062}
-        contrast={isDark ? 1.24 : 1.32}
-        postBrightness={isDark ? 0.9 : 1}
-        maxRenderPixels={2_300_000}
-        maxDpr={1.5}
-        powerPreference="high-performance"
-      />
       <div className="fixed right-[max(1rem,env(safe-area-inset-right))] top-[max(1rem,env(safe-area-inset-top))] z-40 flex items-center gap-1 rounded-[16px] border border-border/60 bg-background/55 p-1 text-muted-foreground shadow-sm backdrop-blur-xl sm:right-8 sm:top-6">
         <div className="relative">
           <button

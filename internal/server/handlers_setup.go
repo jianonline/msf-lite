@@ -277,7 +277,12 @@ func (a *App) handleSetupPutConfig(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	restarted := []string{}
+	targetProxyCore := normalizeProxyCore(cfg.ProxyCore)
+	proxyCoreSwitched := hasExisting && normalizeProxyCore(existing.ProxyCore) != targetProxyCore
 	for _, name := range managedServiceNames() {
+		if proxyCoreSwitched && (name == "mihomo" || name == "singbox") && name != targetProxyCore {
+			continue
+		}
 		st := a.Services.Status(name)
 		if st.Running {
 			if _, err := a.Services.Restart(r.Context(), name); err != nil {

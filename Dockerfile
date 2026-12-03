@@ -39,11 +39,11 @@ ARG VERSION=0.1.0-dev
 ARG SOURCE_COMMIT=unknown
 ARG BUILD_TIME=unknown
 
-LABEL org.opencontainers.image.title="MSF" \
+LABEL org.opencontainers.image.title="MSF Lite" \
       org.opencontainers.image.version="${VERSION}" \
       org.opencontainers.image.revision="${SOURCE_COMMIT}" \
       org.opencontainers.image.created="${BUILD_TIME}" \
-      org.opencontainers.image.source="https://github.com/scoltzero/msf"
+      org.opencontainers.image.source="https://github.com/jianonline/msf-lite"
 
 RUN apt-get update \
   && apt-get install -y --no-install-recommends ca-certificates iproute2 nftables curl tar unzip gzip \

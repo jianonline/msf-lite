@@ -82,6 +82,9 @@ type App struct {
 	gameUdpBypassValue      string
 	chinaUdpBypassMu        sync.RWMutex
 	chinaUdpBypassValue     string
+	passwordlessAuthMu      sync.RWMutex
+	passwordlessLANEnabled  bool
+	passwordlessBypassCIDRs string
 	githubAPIBaseURL        string
 	dnsBenchmarkMu          sync.Mutex
 	dnsBenchmarkRunning     bool
@@ -146,6 +149,7 @@ func New(opts Options) (*App, error) {
 	app.ensureMihomoControllerSecret()
 	app.ensureGameUDPBypassCache()
 	app.ensureChinaUDPBypassCache()
+	app.ensurePasswordlessAuthCache()
 	app.reconcileMihomoCoreTypeWithBinary()
 	_, _ = app.DB.Exec(`delete from settings where key='factory_reset.completed_id'`)
 	app.Services = NewServiceManager(app)
@@ -248,10 +252,24 @@ func (a *App) withCommonMiddleware(next http.Handler) http.Handler {
 			a.logHTTPRequest(r, rec.statusCode(), time.Since(start))
 		}()
 		rec.Header().Add("Vary", "Origin")
-		rec.Header().Set("Access-Control-Allow-Origin", "*")
-		rec.Header().Set("Access-Control-Allow-Headers", "Authorization, Content-Type")
-		rec.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
+		origin := strings.TrimSpace(r.Header.Get("Origin"))
+		passwordlessActive := a.hasPasswordlessAuthEnabled()
+		if passwordlessActive {
+			if origin != "" && isSameOriginHeader(origin, r.Host) {
+				rec.Header().Set("Access-Control-Allow-Origin", origin)
+				rec.Header().Set("Access-Control-Allow-Headers", "Authorization, Content-Type")
+				rec.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
+			}
+		} else {
+			rec.Header().Set("Access-Control-Allow-Origin", "*")
+			rec.Header().Set("Access-Control-Allow-Headers", "Authorization, Content-Type")
+			rec.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
+		}
 		if r.Method == http.MethodOptions {
+			if passwordlessActive && origin != "" && !isSameOriginHeader(origin, r.Host) {
+				rec.WriteHeader(http.StatusForbidden)
+				return
+			}
 			rec.WriteHeader(http.StatusNoContent)
 			return
 		}

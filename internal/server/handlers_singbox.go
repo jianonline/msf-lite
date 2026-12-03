@@ -495,7 +495,12 @@ func (a *App) validateSingBoxConfigContent(ctx context.Context, content string) 
 	}
 	checkCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	out, runErr := exec.CommandContext(checkCtx, bin, "check", "-c", tmpPath).CombinedOutput()
+	cmd := exec.CommandContext(checkCtx, bin, "check", "-c", tmpPath)
+	cfgDir := filepath.Join(a.DataDir, "configs", "singbox")
+	if st, statErr := os.Stat(cfgDir); statErr == nil && st.IsDir() {
+		cmd.Dir = cfgDir
+	}
+	out, runErr := cmd.CombinedOutput()
 	if runErr != nil {
 		msg := strings.TrimSpace(string(out))
 		if msg == "" {

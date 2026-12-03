@@ -831,3 +831,177 @@ func TestSingBoxControllerTrafficProxiesAndAuth(t *testing.T) {
 		t.Fatalf("expected switch Proxies -> JP-01, got %q -> %q", switchedGroup, switchedTarget)
 	}
 }
+
+func TestSecurityAndSingBoxReviewFixes(t *testing.T) {
+	app := newTestApp(t)
+
+	// 1. Cross-origin requests must never pass passwordless auth or get wildcard CORS.
+	app.setSetting(settingAuthLANBypassEnabled, "true")
+
+	sameOriginReq := httptest.NewRequest(http.MethodGet, "/api/v1/auth/me", nil)
+	sameOriginReq.RemoteAddr = "192.168.1.50:54321"
+	sameOriginReq.Host = "192.168.1.1:7777"
+	sameOriginReq.Header.Set("Origin", "http://192.168.1.1:7777")
+	if !app.isPasswordlessRequestAllowed(sameOriginReq) {
+		t.Fatalf("expected same-origin LAN request to be allowed")
+	}
+
+	crossOriginReq := httptest.NewRequest(http.MethodGet, "/api/v1/auth/me", nil)
+	crossOriginReq.RemoteAddr = "192.168.1.50:54321"
+	crossOriginReq.Host = "192.168.1.1:7777"
+	crossOriginReq.Header.Set("Origin", "https://evil.example")
+	if app.isPasswordlessRequestAllowed(crossOriginReq) {
+		t.Fatalf("expected cross-origin LAN request to be denied passwordless auth")
+	}
+	crossRec := httptest.NewRecorder()
+	app.Router().ServeHTTP(crossRec, crossOriginReq)
+	if crossRec.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401 for cross-origin passwordless request, got %d", crossRec.Code)
+	}
+	if acao := crossRec.Header().Get("Access-Control-Allow-Origin"); acao != "" {
+		t.Fatalf("expected empty Access-Control-Allow-Origin for cross-origin request while passwordless enabled, got %q", acao)
+	}
+
+	crossPreflight := httptest.NewRequest(http.MethodOptions, "/api/v1/settings", nil)
+	crossPreflight.RemoteAddr = "192.168.1.50:54321"
+	crossPreflight.Host = "192.168.1.1:7777"
+	crossPreflight.Header.Set("Origin", "https://evil.example")
+	preflightRec := httptest.NewRecorder()
+	app.Router().ServeHTTP(preflightRec, crossPreflight)
+	if preflightRec.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 for cross-origin OPTIONS while passwordless enabled, got %d", preflightRec.Code)
+	}
+
+	secFetchReq := httptest.NewRequest(http.MethodPost, "/api/v1/settings", nil)
+	secFetchReq.RemoteAddr = "192.168.1.50:54321"
+	secFetchReq.Header.Set("Sec-Fetch-Site", "cross-site")
+	if app.isPasswordlessRequestAllowed(secFetchReq) {
+		t.Fatalf("expected Sec-Fetch-Site: cross-site request to be denied passwordless auth")
+	}
+
+	// 2. X-Forwarded-For behind loopback proxy must use rightmost valid IP to prevent spoofing.
+	spoofedXFF := httptest.NewRequest(http.MethodGet, "/api/v1/auth/me", nil)
+	spoofedXFF.RemoteAddr = "127.0.0.1:41234"
+	spoofedXFF.Header.Set("X-Forwarded-For", "192.168.1.10, 203.0.113.99")
+	if addr, ok := authClientAddr(spoofedXFF); !ok || addr.String() != "203.0.113.99" {
+		t.Fatalf("expected rightmost XFF IP 203.0.113.99, got %v (ok=%v)", addr, ok)
+	}
+	if app.isPasswordlessRequestAllowed(spoofedXFF) {
+		t.Fatalf("expected spoofed leftmost XFF private IP to be rejected")
+	}
+
+	// 3. auth.bypass_cidrs validation rejects /0 wildcards and malformed entries.
+	for _, bad := range []string{"0.0.0.0/0", "::/0", "not-an-ip", "192.168.1.0/99"} {
+		if err := validateBypassCIDRs(bad); err == nil {
+			t.Fatalf("expected validateBypassCIDRs(%q) to fail", bad)
+		}
+	}
+	if err := validateBypassCIDRs("192.168.1.0/24\n100.64.0.0/10, 10.0.0.5"); err != nil {
+		t.Fatalf("expected valid bypass CIDRs to pass, got %v", err)
+	}
+	badSettingsReq := httptest.NewRequest(http.MethodPut, "/api/v1/settings", strings.NewReader(`{"auth.bypass_cidrs":"0.0.0.0/0"}`))
+	badSettingsRec := httptest.NewRecorder()
+	app.handleSettingsPut(badSettingsRec, badSettingsReq)
+	if badSettingsRec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 when saving 0.0.0.0/0 bypass CIDR, got %d (%s)", badSettingsRec.Code, badSettingsRec.Body.String())
+	}
+
+	// 4. revertSetupProxyCore updates latest system_setups.proxy_core so activeProxyCore stays aligned after rollback.
+	cfg := SetupConfig{Username: "root", ProxyCore: "singbox"}
+	cfg.defaults()
+	if _, err := app.insertSetupSnapshot(cfg, true); err != nil {
+		t.Fatalf("insertSetupSnapshot: %v", err)
+	}
+	if got := app.activeProxyCore(); got != "singbox" {
+		t.Fatalf("activeProxyCore() = %q, want singbox", got)
+	}
+	app.revertSetupProxyCore("mihomo")
+	if got := app.activeProxyCore(); got != "mihomo" {
+		t.Fatalf("activeProxyCore() after revert = %q, want mihomo", got)
+	}
+
+	// 5. Sing-Box converter edge cases: SS obfs plugin, unsupported SS plugin, VLESS reality without tls:true, HTTP transport.
+	ssOb, ok := mihomoProxyToSingBoxOutbound(map[string]any{
+		"name":        "SS-Obfs",
+		"type":        "ss",
+		"server":      "ss.example.com",
+		"port":        443,
+		"cipher":      "aes-128-gcm",
+		"password":    "pass",
+		"plugin":      "obfs",
+		"plugin-opts": map[string]any{"mode": "tls", "host": "cdn.example.com"},
+	})
+	if !ok || ssOb["plugin"] != "obfs-local" || ssOb["plugin_opts"] != "obfs=tls;obfs-host=cdn.example.com" {
+		t.Fatalf("unexpected SS obfs conversion: ok=%v ob=%+v", ok, ssOb)
+	}
+	if _, ok := mihomoProxyToSingBoxOutbound(map[string]any{
+		"name":     "SS-ShadowTLS",
+		"type":     "ss",
+		"server":   "ss.example.com",
+		"port":     443,
+		"cipher":   "aes-128-gcm",
+		"password": "pass",
+		"plugin":   "shadow-tls",
+	}); ok {
+		t.Fatalf("expected unsupported SS plugin shadow-tls to be skipped")
+	}
+
+	vlessOb, ok := mihomoProxyToSingBoxOutbound(map[string]any{
+		"name":         "VLESS-Reality",
+		"type":         "vless",
+		"server":       "v.example.com",
+		"port":         443,
+		"uuid":         "11111111-2222-3333-4444-555555555555",
+		"servername":   "www.microsoft.com",
+		"reality-opts": map[string]any{"public-key": "pub123", "short-id": "ab"},
+	})
+	if !ok {
+		t.Fatalf("expected VLESS reality conversion to succeed")
+	}
+	vTLS, _ := vlessOb["tls"].(map[string]any)
+	vReality, _ := vTLS["reality"].(map[string]any)
+	if vTLS["enabled"] != true || vReality["enabled"] != true || vReality["public_key"] != "pub123" {
+		t.Fatalf("expected reality-opts to auto-enable TLS, got %+v", vlessOb["tls"])
+	}
+
+	vmessHTTP, ok := mihomoProxyToSingBoxOutbound(map[string]any{
+		"name":    "VMess-HTTP",
+		"type":    "vmess",
+		"server":  "m.example.com",
+		"port":    80,
+		"uuid":    "11111111-2222-3333-4444-555555555555",
+		"network": "http",
+		"http-opts": map[string]any{
+			"path":    []any{"/api"},
+			"headers": map[string]any{"Host": []any{"a.example.com"}},
+		},
+	})
+	if !ok {
+		t.Fatalf("expected VMess HTTP conversion to succeed")
+	}
+	tr, _ := vmessHTTP["transport"].(map[string]any)
+	if tr["type"] != "http" || tr["path"] != "/api" {
+		t.Fatalf("expected http-opts transport mapping, got %+v", tr)
+	}
+
+	// 6. buildSingBoxOutbounds must never emit duplicate tags when a node shares a name with a proxy group.
+	nodes := []map[string]any{
+		{"type": "trojan", "tag": "Google", "server": "g.example.com", "server_port": 443, "password": "pw"},
+		{"type": "trojan", "tag": "HK-01", "server": "hk.example.com", "server_port": 443, "password": "pw"},
+	}
+	groups := []SingBoxProxyGroup{
+		{Tag: "Google", Type: "selector", IncludeAllNodes: true},
+	}
+	outbounds, _ := buildSingBoxOutbounds(nodes, []string{"Google", "HK-01"}, groups)
+	seenTags := map[string]bool{}
+	for _, ob := range outbounds {
+		tag := fmtAny(ob["tag"])
+		if seenTags[tag] {
+			t.Fatalf("duplicate outbound tag %q in buildSingBoxOutbounds output", tag)
+		}
+		seenTags[tag] = true
+	}
+	if !seenTags["Google"] || !seenTags["Google-node"] {
+		t.Fatalf("expected group Google and renamed node Google-node, got tags=%+v", seenTags)
+	}
+}
