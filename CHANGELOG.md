@@ -1,5 +1,21 @@
 # 更新日志
 
+## v0.2.14 - 2026-12-02
+
+### 中文
+
+- 修复仪表盘代理服务卡片在切换至 Sing-Box 后仍显示「Mihomo 服务」的问题：卡片标题栏、图标与组件选择器随当前代理核心动态切换为「Sing-Box 服务 / Sing-Box」，仪表盘流量与连接概览数据同步接入 `/api/v1/singbox/overview` 与 `/api/v1/singbox/connections`。
+- 解决不支持 ICMP Ping 的协议（如 AnyTLS、Hysteria2、TUIC 等）测速与健康检查问题：
+  - 新增 Sing-Box 真连接测速（URL Test）与 TCP Ping 测速接口（`GET /api/v1/singbox/proxies/{name}/delay`、`GET /api/v1/singbox/group/{name}/delay`、`POST /api/v1/singbox/nodes/test`），支持 `url`（真连接测速）、`tcp`（TCP 握手测速）与 `auto`（真连接优先，失败自动回退 TCP Ping）三种模式，并在 Sing-Box 节点页面提供批量与单节点测速控件；Mihomo 节点测速接口同步支持 `mode=tcp` / `fallback_tcp=1`。
+  - 补齐手工分享链接与 Base64 订阅中的 `anytls://` 协议解析与 uTLS `fingerprint` 兼容；将 Mihomo `UrlTest` 与订阅 `health-check` 超时提升至 5000ms（`expected-status: 204`），Sing-Box `urltest` 补充 `idle_timeout: 30m` 与 `interrupt_exist_connections: false`，避免慢握手节点被误判剔除。
+
+### English
+
+- Fix the dashboard service card continuing to display "Mihomo 服务" after switching to Sing-Box: the card header title, icon, and widget picker now dynamically switch to "Sing-Box 服务" / "Sing-Box", and dashboard overview/connection widgets route to `/api/v1/singbox/overview` and `/api/v1/singbox/connections`.
+- Add URL Test (real proxy connection) & TCP Ping probing for protocols where ICMP Ping is unsupported (e.g., AnyTLS, Hysteria2, TUIC):
+  - Add `GET /api/v1/singbox/proxies/{name}/delay`, `GET /api/v1/singbox/group/{name}/delay`, and `POST /api/v1/singbox/nodes/test` supporting `url`, `tcp`, and `auto` (URL Test with TCP Ping fallback) modes, plus single-node and batch speedtest controls in the Sing-Box nodes UI; also add optional `mode=tcp` / `fallback_tcp=1` on Mihomo's proxy delay endpoint.
+  - Add `anytls://` manual share-link parsing and uTLS `fingerprint` fallback, raise Mihomo `UrlTest` / provider `health-check` timeouts to 5000ms (`expected-status: 204`), and configure Sing-Box `urltest` outbounds with `idle_timeout: 30m` and `interrupt_exist_connections: false`.
+
 ## v0.2.13 - 2026-12-02
 
 ### 中文

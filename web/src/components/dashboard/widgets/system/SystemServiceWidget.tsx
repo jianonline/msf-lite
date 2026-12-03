@@ -83,7 +83,10 @@ export type ServiceWidgetProps = Omit<SystemServiceWidgetProps, "serviceKey" | "
 export function MosdnsServiceWidget(props: ServiceWidgetProps) { return <SystemServiceWidget {...props} serviceKey="mosdns" label="MosDNS" icon={Server} />; }
 export function MihomoServiceWidget(props: ServiceWidgetProps) {
   const { proxyCore } = useAuth();
-  if (proxyCore === "singbox") {
+  const { services } = useSystemDashboardData();
+  const singboxRunning = services.some((item) => item.key === "singbox" && item.running);
+  const mihomoRunning = services.some((item) => item.key === "mihomo" && item.running);
+  if (proxyCore === "singbox" || (singboxRunning && !mihomoRunning)) {
     return <SystemServiceWidget {...props} serviceKey="singbox" label="Sing-Box" icon={Box} />;
   }
   return <SystemServiceWidget {...props} serviceKey="mihomo" label="Mihomo" icon={Zap} />;

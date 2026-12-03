@@ -7,6 +7,7 @@ import {
   startMihomoDashboardPolling,
   startMihomoTrafficStream,
 } from "./data/MihomoDashboardProvider";
+import { getWidgetCategoryLabel, getWidgetDefinition, getWidgetDisplay } from "./widgetRegistry";
 
 class FakeSocket {
   onopen: (() => void) | null = null;
@@ -168,5 +169,13 @@ describe("Mihomo traffic stream lifecycle", () => {
     cleanup();
     expect(retries.has(9)).toBe(false);
     expect(createSocket).not.toHaveBeenCalled();
+  });
+
+  it("displays Sing-Box service title and category when proxyCore is singbox", () => {
+    const def = getWidgetDefinition("mihomo-service");
+    expect(getWidgetDisplay(def, "mihomo").label).toBe("Mihomo 服务");
+    expect(getWidgetDisplay(def, "singbox").label).toBe("Sing-Box 服务");
+    expect(getWidgetCategoryLabel("mihomo", "mihomo")).toBe("Mihomo");
+    expect(getWidgetCategoryLabel("mihomo", "singbox")).toBe("Sing-Box");
   });
 });

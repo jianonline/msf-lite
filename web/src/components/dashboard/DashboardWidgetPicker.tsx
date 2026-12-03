@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
 import { Check, GripHorizontal, RotateCcw, Undo2, X } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { useAuth } from "@/lib/auth";
 import { DASHBOARD_MAX_WIDGETS, type DashboardSettings } from "@/lib/dashboard-settings";
 import { addDashboardWidget, removeDashboardWidget } from "./layout/dashboardLayout";
 import { clampWidgetPickerPosition, type WidgetPickerPosition } from "./layout/widgetPickerPosition";
-import { widgetCategoryLabels, widgetRegistry } from "./widgetRegistry";
+import { getWidgetCategoryLabel, getWidgetDisplay, widgetRegistry } from "./widgetRegistry";
 
 const PICKER_POSITION_KEY = "msf.dashboard.widget-picker-position";
 
@@ -26,6 +27,7 @@ export function DashboardWidgetPicker({ settings, canUndo, onChange, onCommand, 
   onCommand: (command: "edit" | "done" | "undo" | "reset") => void;
   onClose: () => void;
 }) {
+  const { proxyCore } = useAuth();
   const atLimit = settings.instances.length >= DASHBOARD_MAX_WIDGETS;
   const dialogRef = useRef<HTMLElement>(null);
   const dragOffsetRef = useRef<WidgetPickerPosition | null>(null);
@@ -133,9 +135,10 @@ export function DashboardWidgetPicker({ settings, canUndo, onChange, onCommand, 
         <div className="scrollbar-hide min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain px-4 py-4">
           {(["system", "mosdns", "mihomo"] as const).map((category) => (
             <section key={category} aria-labelledby={`widget-category-${category}`}>
-              <h3 id={`widget-category-${category}`} className="mb-2 text-xs font-semibold uppercase tracking-[0.12em] text-muted-foreground">{widgetCategoryLabels[category]}</h3>
+              <h3 id={`widget-category-${category}`} className="mb-2 text-xs font-semibold uppercase tracking-[0.12em] text-muted-foreground">{getWidgetCategoryLabel(category, proxyCore)}</h3>
               <div className="flex flex-wrap gap-2">
                 {widgetRegistry.filter((item) => item.category === category).map((definition) => {
+                  const display = getWidgetDisplay(definition, proxyCore);
                   const selected = settings.instances.filter((instance) => instance.type === definition.type);
                   const isSelected = selected.length > 0;
                   const disabled = atLimit && (!isSelected || definition.allowMultiple);
@@ -148,8 +151,8 @@ export function DashboardWidgetPicker({ settings, canUndo, onChange, onCommand, 
                     }
                   };
                   return (
-                    <button key={definition.type} type="button" onClick={toggle} disabled={disabled} aria-pressed={isSelected} title={disabled ? "最多启用 15 个组件" : definition.description} className={cn("gary-glass-button inline-flex max-w-full items-center gap-2 rounded-xl px-3 py-2 text-xs disabled:cursor-not-allowed disabled:opacity-40", isSelected && "text-primary")}>
-                      <definition.icon className="h-3.5 w-3.5 shrink-0" /><span>{definition.label}</span>
+                    <button key={definition.type} type="button" onClick={toggle} disabled={disabled} aria-pressed={isSelected} title={disabled ? "最多启用 15 个组件" : display.description} className={cn("gary-glass-button inline-flex max-w-full items-center gap-2 rounded-xl px-3 py-2 text-xs disabled:cursor-not-allowed disabled:opacity-40", isSelected && "text-primary")}>
+                      <display.icon className="h-3.5 w-3.5 shrink-0" /><span>{display.label}</span>
                       {definition.allowMultiple && selected.length ? <span className="rounded-full bg-primary/12 px-1.5 tabular-nums">{selected.length}</span> : isSelected ? <Check className="h-3.5 w-3.5" /> : null}
                     </button>
                   );

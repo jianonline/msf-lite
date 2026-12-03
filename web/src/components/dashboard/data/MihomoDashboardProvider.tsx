@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { api, getToken } from "@/lib/api";
+import { useAuth } from "@/lib/auth";
 import {
   clearClosedConnections,
   pruneClosedConnections,
@@ -164,6 +165,8 @@ const initialSnapshot: Snapshot = {
 function message(error: unknown) { return error instanceof Error ? error.message : String(error); }
 
 export function MihomoDashboardProvider({ children, enabledScopes, connectionHistoryRequested = false }: { children: ReactNode; enabledScopes: readonly MihomoDashboardScope[]; connectionHistoryRequested?: boolean }) {
+  const { proxyCore } = useAuth();
+  const isSingBox = proxyCore === "singbox";
   const [snapshot, setSnapshot] = useState<Snapshot>(() => ({ ...initialSnapshot, trafficHistory: sharedTrafficHistory }));
   const mounted = useRef(true);
   const requests = useRef(new Map<string, AbortController>());
@@ -203,13 +206,13 @@ export function MihomoDashboardProvider({ children, enabledScopes, connectionHis
     }
   }, []);
 
-  const refreshOverview = useCallback(() => load("overview", "/api/v1/mihomo/overview", (payload) => {
+  const refreshOverview = useCallback(() => load("overview", isSingBox ? "/api/v1/singbox/overview" : "/api/v1/mihomo/overview", (payload) => {
     const overview = unwrapMihomoData(payload);
     const stats = overview.stats ?? overview;
     const connections = Number(overview.activeConnections ?? overview.active_connections ?? stats.activeConnections ?? stats.active_connections ?? 0) || 0;
     connectionCount.current = connections;
     setSnapshot((current) => ({ ...current, overview, loading: false, error: "" }));
-    if (Date.now() - socketSampleAt.current > 2_500) {
+    if (isSingBox || Date.now() - socketSampleAt.current > 2_500) {
       appendTraffic({
         timestamp: Date.now(),
         downloadSpeed: Number(overview.downloadSpeed ?? overview.download_speed ?? stats.downloadSpeed ?? stats.download_speed ?? 0) || 0,
@@ -217,24 +220,30 @@ export function MihomoDashboardProvider({ children, enabledScopes, connectionHis
         connections,
       });
     }
-  }), [appendTraffic, load]);
+  }), [appendTraffic, isSingBox, load]);
 
-  const refreshConnections = useCallback(() => load("connections", "/api/v1/mihomo/connections", async (payload) => {
+  const refreshConnections = useCallback(() => load("connections", isSingBox ? "/api/v1/singbox/connections" : "/api/v1/mihomo/connections", async (payload) => {
     const connections = normalizeMihomoConnections(payload);
     connectionCount.current = connections.length;
     const history = await reconcileMihomoConnectionHistory({ previous: previousConnections.current, connections });
     previousConnections.current = history.current;
     if (history.closedConnections && mounted.current) setSnapshot((current) => ({ ...current, closedConnections: history.closedConnections! }));
     if (mounted.current) setSnapshot((current) => ({ ...current, connections }));
-  }), [load]);
+  }), [isSingBox, load]);
 
-  const refreshProviders = useCallback(() => load("providers", "/api/v1/mihomo/proxy-providers", (payload) => {
-    setSnapshot((current) => ({ ...current, providers: normalizeMihomoProviderTraffic(payload) }));
-  }), [load]);
+  const refreshProviders = useCallback(() => {
+    if (isSingBox) return Promise.resolve();
+    return load("providers", "/api/v1/mihomo/proxy-providers", (payload) => {
+      setSnapshot((current) => ({ ...current, providers: normalizeMihomoProviderTraffic(payload) }));
+    });
+  }, [isSingBox, load]);
 
-  const refreshRules = useCallback(() => load("rules", "/api/v1/mihomo/rules?page_size=10000", (payload) => {
-    setSnapshot((current) => ({ ...current, ruleHits: normalizeMihomoRuleHits(payload) }));
-  }), [load]);
+  const refreshRules = useCallback(() => {
+    if (isSingBox) return Promise.resolve();
+    return load("rules", "/api/v1/mihomo/rules?page_size=10000", (payload) => {
+      setSnapshot((current) => ({ ...current, ruleHits: normalizeMihomoRuleHits(payload) }));
+    });
+  }, [isSingBox, load]);
 
   const refresh = useCallback(async () => {
     const scopes = enabledRef.current;
@@ -319,7 +328,7 @@ export function MihomoDashboardProvider({ children, enabledScopes, connectionHis
   }, [enabled, refreshConnections, refreshOverview, refreshProviders, refreshRules]);
 
   useEffect(() => {
-    if (!enabled.has("traffic")) {
+    if (!enabled.has("traffic") || isSingBox) {
       setSnapshot((current) => current.trafficConnected ? { ...current, trafficConnected: false } : current);
       return;
     }
@@ -339,7 +348,7 @@ export function MihomoDashboardProvider({ children, enabledScopes, connectionHis
       },
       onClose: () => { if (mounted.current) setSnapshot((current) => ({ ...current, trafficConnected: false })); },
     });
-  }, [appendTraffic, enabled]);
+  }, [appendTraffic, enabled, isSingBox]);
 
   const value = useMemo<MihomoDashboardData>(() => ({ ...snapshot, refresh, clearConnectionHistory, applyConnectionRetention }), [applyConnectionRetention, clearConnectionHistory, refresh, snapshot]);
   return <MihomoDashboardDataContext.Provider value={value}>{children}</MihomoDashboardDataContext.Provider>;

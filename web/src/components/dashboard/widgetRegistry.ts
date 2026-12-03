@@ -1,6 +1,7 @@
 import type { LucideIcon } from "lucide-react";
 import {
   Activity,
+  Box,
   ChartNoAxesCombined,
   CircleGauge,
   Cpu,
@@ -22,6 +23,7 @@ import {
   Zap,
 } from "lucide-react";
 import type { DashboardWidgetCategory, DashboardWidgetType } from "@/lib/dashboard-settings";
+import type { ProxyCore } from "@/lib/auth";
 
 export type DashboardWidgetSize = "xs" | "s" | "m" | "l";
 
@@ -43,6 +45,28 @@ export const widgetCategoryLabels: Record<DashboardWidgetCategory, string> = {
   mosdns: "MosDNS",
   mihomo: "Mihomo",
 };
+
+export function getWidgetCategoryLabel(category: DashboardWidgetCategory, proxyCore: ProxyCore = "mihomo"): string {
+  if (category === "mihomo" && proxyCore === "singbox") {
+    return "Sing-Box";
+  }
+  return widgetCategoryLabels[category];
+}
+
+export function getWidgetDisplay(definition: WidgetDefinition, proxyCore: ProxyCore = "mihomo"): { label: string; description: string; icon: LucideIcon } {
+  if (definition.type === "mihomo-service" && proxyCore === "singbox") {
+    return {
+      label: "Sing-Box 服务",
+      description: definition.description,
+      icon: Box,
+    };
+  }
+  return {
+    label: definition.label,
+    description: definition.description,
+    icon: definition.icon,
+  };
+}
 
 export const sizeColumns: Record<DashboardWidgetSize, number> = { xs: 3, s: 4, m: 6, l: 12 };
 

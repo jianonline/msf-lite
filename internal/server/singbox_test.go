@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -1003,5 +1004,170 @@ func TestSecurityAndSingBoxReviewFixes(t *testing.T) {
 	}
 	if !seenTags["Google"] || !seenTags["Google-node"] {
 		t.Fatalf("expected group Google and renamed node Google-node, got tags=%+v", seenTags)
+	}
+}
+
+func TestSingBoxOverviewAnyTLSLinkAndDelayModes(t *testing.T) {
+	app := newTestApp(t)
+
+	// 1. Verify readScopeAllows includes Sing-Box overview and group delay.
+	for _, p := range []string{
+		"/api/v1/singbox/overview",
+		"/api/v1/sing-box/overview",
+		"/api/v1/singbox/group/Auto/delay",
+		"/api/v1/sing-box/group/Auto/delay",
+	} {
+		if !readScopeAllows(http.MethodGet, p) {
+			t.Fatalf("expected readScopeAllows(GET, %q) to be true", p)
+		}
+	}
+
+	// 2. Parse manual anytls:// share link and convert to Sing-Box outbound.
+	parsed, ok := parseMihomoManualProxyLink("anytls://s3cr3t@any.example.com:8443?sni=sni.example.com&insecure=1&fp=chrome#HK-AnyTLS")
+	if !ok {
+		t.Fatalf("expected parseMihomoManualProxyLink to parse anytls:// link")
+	}
+	sbOb, ok := mihomoProxyToSingBoxOutbound(parsed)
+	if !ok {
+		t.Fatalf("expected mihomoProxyToSingBoxOutbound to convert parsed anytls link: %+v", parsed)
+	}
+	if sbOb["type"] != "anytls" || sbOb["tag"] != "HK-AnyTLS" || sbOb["server_port"] != 8443 || sbOb["password"] != "s3cr3t" {
+		t.Fatalf("unexpected converted anytls outbound: %+v", sbOb)
+	}
+	sbTLS, _ := sbOb["tls"].(map[string]any)
+	if sbTLS["server_name"] != "sni.example.com" || sbTLS["insecure"] != true {
+		t.Fatalf("unexpected anytls tls config: %+v", sbTLS)
+	}
+
+	// 3. Start a local TCP listener to test TCP Ping (without ICMP) and a mock Sing-Box Clash API for URL Test & overview.
+	tcpLn, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen tcp: %v", err)
+	}
+	defer tcpLn.Close()
+	go func() {
+		for {
+			conn, aErr := tcpLn.Accept()
+			if aErr != nil {
+				return
+			}
+			_ = conn.Close()
+		}
+	}()
+	tcpAddr := tcpLn.Addr().(*net.TCPAddr)
+
+	if err := app.writeSingBoxNodeStore(SingBoxNodeStore{
+		CustomNodes: []map[string]any{
+			{
+				"type":        "anytls",
+				"tag":         "AnyTLS-URL",
+				"server":      "127.0.0.1",
+				"server_port": tcpAddr.Port,
+				"password":    "pw",
+				"tls":         map[string]any{"enabled": true, "server_name": "any.example.com"},
+			},
+			{
+				"type":        "anytls",
+				"tag":         "AnyTLS-TCPFallback",
+				"server":      "127.0.0.1",
+				"server_port": tcpAddr.Port,
+				"password":    "pw",
+				"tls":         map[string]any{"enabled": true, "server_name": "any.example.com"},
+			},
+		},
+	}); err != nil {
+		t.Fatalf("writeSingBoxNodeStore: %v", err)
+	}
+
+	mock := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/traffic":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte("{\"up\":321,\"down\":654}\n"))
+		case r.Method == http.MethodGet && r.URL.Path == "/connections":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"downloadTotal":200,"uploadTotal":100,"connections":[{"id":"c1"},{"id":"c2"}]}`))
+		case r.Method == http.MethodGet && r.URL.Path == "/proxies/AnyTLS-URL/delay":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"delay":88}`))
+		case r.Method == http.MethodGet && r.URL.Path == "/proxies/AnyTLS-TCPFallback/delay":
+			http.Error(w, "timeout", http.StatusGatewayTimeout)
+		case r.Method == http.MethodGet && r.URL.Path == "/group/Auto/delay":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"AnyTLS-URL":88}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer mock.Close()
+
+	cfgPath := filepath.Join(app.DataDir, filepath.FromSlash(singboxActiveConfigRelPath))
+	if err := os.MkdirAll(filepath.Dir(cfgPath), 0o755); err != nil {
+		t.Fatalf("mkdir singbox config dir: %v", err)
+	}
+	mockHost := strings.TrimPrefix(mock.URL, "http://")
+	if err := os.WriteFile(cfgPath, []byte(`{"experimental":{"clash_api":{"external_controller":"`+mockHost+`"}}}`), 0o644); err != nil {
+		t.Fatalf("write mock singbox config: %v", err)
+	}
+
+	// 4. Test /api/v1/singbox/overview
+	recOverview := httptest.NewRecorder()
+	app.handleSingBoxOverview(recOverview, httptest.NewRequest(http.MethodGet, "/api/v1/singbox/overview", nil))
+	if recOverview.Code != http.StatusOK {
+		t.Fatalf("handleSingBoxOverview status = %d, body = %s", recOverview.Code, recOverview.Body.String())
+	}
+	var ov struct {
+		Success bool           `json:"success"`
+		Data    map[string]any `json:"data"`
+	}
+	if err := json.Unmarshal(recOverview.Body.Bytes(), &ov); err != nil || !ov.Success {
+		t.Fatalf("decode overview: %v body=%s", err, recOverview.Body.String())
+	}
+	if ov.Data["active_connections"] != float64(2) || ov.Data["download_speed"] != float64(654) || ov.Data["upload_speed"] != float64(321) {
+		t.Fatalf("unexpected overview payload: %+v", ov.Data)
+	}
+
+	// 5. Test single proxy delay: URL Test mode
+	reqURL := httptest.NewRequest(http.MethodGet, "/api/v1/singbox/proxies/AnyTLS-URL/delay?mode=url", nil)
+	reqURL.SetPathValue("name", "AnyTLS-URL")
+	recURL := httptest.NewRecorder()
+	app.handleSingBoxProxyDelay(recURL, reqURL)
+	var urlRes struct {
+		Success bool           `json:"success"`
+		Data    map[string]any `json:"data"`
+	}
+	if err := json.Unmarshal(recURL.Body.Bytes(), &urlRes); err != nil || !urlRes.Success || urlRes.Data["delay"] != float64(88) || urlRes.Data["method"] != "url_test" {
+		t.Fatalf("unexpected url_test delay response: %s", recURL.Body.String())
+	}
+
+	// 6. Test single proxy delay: auto mode falls back to TCP Ping when URL Test fails
+	reqAuto := httptest.NewRequest(http.MethodGet, "/api/v1/singbox/proxies/AnyTLS-TCPFallback/delay?mode=auto", nil)
+	reqAuto.SetPathValue("name", "AnyTLS-TCPFallback")
+	recAuto := httptest.NewRecorder()
+	app.handleSingBoxProxyDelay(recAuto, reqAuto)
+	var autoRes struct {
+		Success bool           `json:"success"`
+		Data    map[string]any `json:"data"`
+	}
+	if err := json.Unmarshal(recAuto.Body.Bytes(), &autoRes); err != nil || !autoRes.Success || autoRes.Data["method"] != "tcp_ping" {
+		t.Fatalf("expected auto mode fallback to tcp_ping, got: %s", recAuto.Body.String())
+	}
+
+	// 7. Test batch POST /api/v1/singbox/nodes/test in auto mode (one url_test + one tcp_ping)
+	reqBatch := httptest.NewRequest(http.MethodPost, "/api/v1/singbox/nodes/test", strings.NewReader(`{"mode":"auto","timeout":3000}`))
+	recBatch := httptest.NewRecorder()
+	app.handleSingBoxNodesTest(recBatch, reqBatch)
+	var batchRes struct {
+		Success bool `json:"success"`
+		Data    struct {
+			Results []map[string]any `json:"results"`
+			Summary map[string]any   `json:"summary"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(recBatch.Body.Bytes(), &batchRes); err != nil || !batchRes.Success {
+		t.Fatalf("batch test failed: %s", recBatch.Body.String())
+	}
+	if batchRes.Data.Summary["total"] != float64(2) || batchRes.Data.Summary["alive"] != float64(2) {
+		t.Fatalf("expected 2/2 alive nodes in batch test, got %+v", batchRes.Data)
 	}
 }

@@ -127,6 +127,7 @@ const manualTranslations: Record<string, string> = {
   "内存使用率": "Memory usage",
   "MosDNS 服务": "MosDNS service",
   "Mihomo 服务": "Mihomo service",
+  "Sing-Box 服务": "Sing-Box service",
   "1 分钟": "1 minute",
   "指定客户端直连": "Direct access for selected clients",
   "缓存统计": "Cache statistics",

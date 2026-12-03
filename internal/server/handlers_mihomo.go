@@ -483,14 +483,94 @@ func (a *App) handleMihomoProxySelect(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) handleMihomoProxyDelay(w http.ResponseWriter, r *http.Request) {
-	path := "/proxies/" + url.PathEscape(r.PathValue("name")) + "/delay"
+	name := strings.TrimSpace(r.PathValue("name"))
+	q := r.URL.Query()
+	mode := strings.ToLower(strings.TrimSpace(q.Get("mode")))
+	if mode == "tcp" || mode == "tcp_ping" || mode == "tcping" {
+		if server, port, ok := a.lookupMihomoProxyAddress(name); ok {
+			timeoutMS := normalizeMihomoProxyTimeout(q.Get("timeout"))
+			delay, err := tcpPingServer(r.Context(), server, port, time.Duration(timeoutMS)*time.Millisecond)
+			if err != nil {
+				writeJSON(w, http.StatusOK, map[string]any{
+					"success": false,
+					"error":   err.Error(),
+					"data":    map[string]any{"name": name, "delay": 0, "alive": false, "method": "tcp_ping"},
+				})
+				return
+			}
+			writeJSON(w, http.StatusOK, map[string]any{
+				"success": true,
+				"data":    map[string]any{"name": name, "delay": delay, "alive": true, "method": "tcp_ping"},
+			})
+			return
+		}
+	}
+	path := "/proxies/" + url.PathEscape(name) + "/delay"
 	path = mihomoAppendQuery(path, mihomoDelayQuery(r, false))
 	raw, ok, err := a.mihomoControllerJSONWithTimeout(http.MethodGet, path, nil, mihomoRequestProxyTestControllerTimeout(r))
 	if !ok {
+		if isTruthy(q.Get("fallback_tcp")) || mode == "auto" {
+			if server, port, found := a.lookupMihomoProxyAddress(name); found {
+				timeoutMS := normalizeMihomoProxyTimeout(q.Get("timeout"))
+				if delay, dialErr := tcpPingServer(r.Context(), server, port, time.Duration(timeoutMS)*time.Millisecond); dialErr == nil {
+					writeJSON(w, http.StatusOK, map[string]any{
+						"success": true,
+						"data":    map[string]any{"name": name, "delay": delay, "alive": true, "method": "tcp_ping"},
+					})
+					return
+				}
+			}
+		}
 		writeMihomoProxyTestError(w, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"success": true, "data": raw})
+}
+
+func (a *App) lookupMihomoProxyAddress(name string) (string, int, bool) {
+	if a == nil || strings.TrimSpace(name) == "" {
+		return "", 0, false
+	}
+	checkFile := func(fullPath string) (string, int, bool) {
+		raw, err := os.ReadFile(fullPath)
+		if err != nil || len(raw) == 0 {
+			return "", 0, false
+		}
+		var doc map[string]any
+		if err := yaml.Unmarshal(raw, &doc); err != nil {
+			return "", 0, false
+		}
+		list, _ := doc["proxies"].([]any)
+		for _, item := range list {
+			m, ok := item.(map[string]any)
+			if !ok {
+				continue
+			}
+			if strings.TrimSpace(fmtAny(m["name"])) == name {
+				srv := strings.TrimSpace(fmtAny(m["server"]))
+				port := parseProxyPort(fmtAny(m["port"]), 0)
+				if srv != "" && port > 0 {
+					return srv, port, true
+				}
+			}
+		}
+		return "", 0, false
+	}
+	if srv, port, ok := checkFile(filepath.Join(a.DataDir, mihomoActiveConfigRelPath)); ok {
+		return srv, port, true
+	}
+	provDir := filepath.Join(a.DataDir, "configs", "mihomo", "proxy_providers")
+	if entries, err := os.ReadDir(provDir); err == nil {
+		for _, entry := range entries {
+			if entry.IsDir() {
+				continue
+			}
+			if srv, port, ok := checkFile(filepath.Join(provDir, entry.Name())); ok {
+				return srv, port, true
+			}
+		}
+	}
+	return "", 0, false
 }
 
 func (a *App) handleMihomoRules(w http.ResponseWriter, r *http.Request) {

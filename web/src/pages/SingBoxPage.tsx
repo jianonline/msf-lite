@@ -8,6 +8,7 @@ import {
   CheckCircle2,
   Download,
   FileCode,
+  Gauge,
   Lock,
   Network,
   Play,
@@ -41,6 +42,13 @@ interface SingBoxNodeSummary {
   type: string;
   server: string;
   server_port: number;
+}
+
+interface SingBoxNodeTestResult {
+  delay: number;
+  alive: boolean;
+  method: "url_test" | "tcp_ping";
+  error?: string;
 }
 
 interface SingBoxRuleItem {
@@ -110,6 +118,10 @@ export function SingBoxPage({ tab }: { tab: SingBoxTab }) {
   const [manualLinksText, setManualLinksText] = useState("");
   const [parsedNodes, setParsedNodes] = useState<SingBoxNodeSummary[]>([]);
   const [nodesLoaded, setNodesLoaded] = useState(false);
+  const [testMode, setTestMode] = useState<"auto" | "url" | "tcp">("auto");
+  const [testUrl, setTestUrl] = useState("https://www.gstatic.com/generate_204");
+  const [nodeTestResults, setNodeTestResults] = useState<Record<string, SingBoxNodeTestResult>>({});
+  const [testingTag, setTestingTag] = useState("");
 
   // Rules & rule_sets tab state
   const [proxyGroupTags, setProxyGroupTags] = useState<string[]>([]);
@@ -331,6 +343,80 @@ export function SingBoxPage({ tab }: { tab: SingBoxTab }) {
       await Promise.all([loadNodes(), status.reload()]);
     } catch (err) {
       setNotice({ kind: "err", text: err instanceof Error ? err.message : "刷新订阅失败" });
+    } finally {
+      setBusy("");
+    }
+  };
+
+  const testSingleNode = async (tag: string) => {
+    setTestingTag(tag);
+    try {
+      const qs = new URLSearchParams({
+        mode: testMode,
+        url: testUrl.trim() || "https://www.gstatic.com/generate_204",
+        timeout: "5000",
+      });
+      const res = await api<any>(`/api/v1/singbox/proxies/${encodeURIComponent(tag)}/delay?${qs.toString()}`);
+      const item = apiData<any>(res, {});
+      setNodeTestResults((prev) => ({
+        ...prev,
+        [tag]: {
+          delay: Number(item.delay || 0),
+          alive: Boolean(item.alive ?? res?.success),
+          method: item.method === "tcp_ping" ? "tcp_ping" : "url_test",
+          error: item.error || (res?.success === false ? res?.error : undefined),
+        },
+      }));
+    } catch (err) {
+      setNodeTestResults((prev) => ({
+        ...prev,
+        [tag]: {
+          delay: 0,
+          alive: false,
+          method: testMode === "tcp" ? "tcp_ping" : "url_test",
+          error: err instanceof Error ? err.message : "测速失败",
+        },
+      }));
+    } finally {
+      setTestingTag("");
+    }
+  };
+
+  const testAllNodes = async () => {
+    if (parsedNodes.length === 0) return;
+    setBusy("test-nodes");
+    setNotice(null);
+    try {
+      const res = await api<any>("/api/v1/singbox/nodes/test", {
+        method: "POST",
+        body: JSON.stringify({
+          mode: testMode,
+          url: testUrl.trim() || "https://www.gstatic.com/generate_204",
+          timeout: 5000,
+        }),
+      });
+      const payload = apiData<any>(res, {});
+      const list = Array.isArray(payload.results) ? payload.results : [];
+      const next: Record<string, SingBoxNodeTestResult> = {};
+      for (const item of list) {
+        const tag = String(item?.tag || item?.name || "");
+        if (!tag) continue;
+        next[tag] = {
+          delay: Number(item.delay || 0),
+          alive: Boolean(item.alive),
+          method: item.method === "tcp_ping" ? "tcp_ping" : "url_test",
+          error: item.error ? String(item.error) : undefined,
+        };
+      }
+      setNodeTestResults(next);
+      const summary = payload.summary || {};
+      const modeLabel = testMode === "tcp" ? "TCP Ping" : testMode === "url" ? "真连接 URL Test" : "自动（真连接优先 / TCP 回退）";
+      setNotice({
+        kind: "ok",
+        text: `${modeLabel} 测速完成：可用 ${summary.alive ?? 0} / ${summary.total ?? list.length} 个节点`,
+      });
+    } catch (err) {
+      setNotice({ kind: "err", text: err instanceof Error ? err.message : "批量测速失败" });
     } finally {
       setBusy("");
     }
@@ -760,7 +846,7 @@ export function SingBoxPage({ tab }: { tab: SingBoxTab }) {
               )}
 
               <div className="space-y-2 border-t pt-4">
-                <label className="text-sm font-medium">手工节点分享链接（每行一条，支持协议：VLESS / VMess / Shadowsocks / Trojan / Hysteria2 / TUIC）</label>
+                <label className="text-sm font-medium">手工节点分享链接（每行一条，支持协议：VLESS / VMess / Shadowsocks / Trojan / Hysteria2 / TUIC / AnyTLS）</label>
                 <textarea
                   value={manualLinksText}
                   onChange={(e) => setManualLinksText(e.target.value)}
@@ -795,22 +881,90 @@ export function SingBoxPage({ tab }: { tab: SingBoxTab }) {
             </section>
 
             <section className="rounded-xl border bg-card p-5 space-y-3">
-              <div className="text-sm font-semibold">已生效节点列表（{parsedNodes.length}）</div>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <div className="text-sm font-semibold">已生效节点列表（{parsedNodes.length}）</div>
+                  <p className="mt-0.5 text-[11px] text-muted-foreground">
+                    使用真连接测速（URL Test）与 TCP Ping，不依赖 ICMP Ping，兼容 AnyTLS / Hysteria2 / TUIC / VLESS 等协议。
+                  </p>
+                </div>
+                {parsedNodes.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <select
+                      aria-label="测速方式"
+                      value={testMode}
+                      onChange={(e) => setTestMode(e.target.value as "auto" | "url" | "tcp")}
+                      className="h-8 rounded-md border bg-background px-2 text-xs"
+                    >
+                      <option value="auto">自动（真连接优先 / TCP 回退）</option>
+                      <option value="url">真连接测速 (URL Test)</option>
+                      <option value="tcp">TCP Ping（握手测速）</option>
+                    </select>
+                    {testMode !== "tcp" && (
+                      <input
+                        aria-label="测速 URL"
+                        value={testUrl}
+                        onChange={(e) => setTestUrl(e.target.value)}
+                        placeholder="https://www.gstatic.com/generate_204"
+                        className="h-8 w-56 rounded-md border bg-background px-2 font-mono text-[11px]"
+                      />
+                    )}
+                    <button
+                      type="button"
+                      disabled={!!busy}
+                      onClick={() => void testAllNodes()}
+                      className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-primary/40 bg-primary/10 px-3 text-xs font-medium text-primary hover:bg-primary/20 disabled:opacity-50"
+                    >
+                      <Gauge className={"h-3.5 w-3.5 " + (busy === "test-nodes" ? "animate-pulse" : "")} />
+                      {busy === "test-nodes" ? "测速中..." : "全部测速"}
+                    </button>
+                  </div>
+                )}
+              </div>
               {parsedNodes.length === 0 ? (
                 <div className="text-xs text-muted-foreground">暂无已解析节点。保存订阅后点击“刷新全部订阅”，或粘贴手工分享链接。</div>
               ) : (
                 <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-                  {parsedNodes.map((n) => (
-                    <div key={n.tag} className="rounded-lg border bg-muted/20 p-3 text-xs">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="truncate font-semibold">{n.tag}</span>
-                        <span className="rounded bg-primary/10 px-1.5 py-0.5 font-mono text-[10px] uppercase text-primary">{n.type}</span>
+                  {parsedNodes.map((n) => {
+                    const tr = nodeTestResults[n.tag];
+                    const delayTone = !tr
+                      ? "text-muted-foreground"
+                      : !tr.alive || tr.delay <= 0
+                        ? "text-destructive"
+                        : tr.delay < 200
+                          ? "text-emerald-600 dark:text-emerald-400"
+                          : tr.delay < 600
+                            ? "text-amber-600 dark:text-amber-400"
+                            : "text-rose-600 dark:text-rose-400";
+                    return (
+                      <div key={n.tag} className="rounded-lg border bg-muted/20 p-3 text-xs">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="truncate font-semibold" title={n.tag}>{n.tag}</span>
+                          <span className="shrink-0 rounded bg-primary/10 px-1.5 py-0.5 font-mono text-[10px] uppercase text-primary">{n.type}</span>
+                        </div>
+                        <div className="mt-1 flex items-center justify-between gap-2">
+                          <span className="truncate font-mono text-[11px] text-muted-foreground">
+                            {n.server}:{n.server_port}
+                          </span>
+                          <button
+                            type="button"
+                            disabled={!!busy || testingTag === n.tag}
+                            onClick={() => void testSingleNode(n.tag)}
+                            title={tr?.error || "点击测速"}
+                            className={`inline-flex shrink-0 items-center gap-1 rounded border px-1.5 py-0.5 font-mono text-[10px] hover:bg-accent disabled:opacity-50 ${delayTone}`}
+                          >
+                            {testingTag === n.tag
+                              ? "测速中..."
+                              : tr
+                                ? tr.alive && tr.delay > 0
+                                  ? `${tr.delay}ms · ${tr.method === "tcp_ping" ? "TCP" : "URL"}`
+                                  : `超时 · ${tr.method === "tcp_ping" ? "TCP" : "URL"}`
+                                : "测速"}
+                          </button>
+                        </div>
                       </div>
-                      <div className="mt-1 truncate font-mono text-[11px] text-muted-foreground">
-                        {n.server}:{n.server_port}
-                      </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
             </section>

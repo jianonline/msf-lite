@@ -89,7 +89,13 @@ func mihomoProxyToSingBoxOutbound(proxy map[string]any) (map[string]any, bool) {
 		if alpn := stringSliceAny(proxy["alpn"]); len(alpn) > 0 {
 			tlsCfg["alpn"] = alpn
 		}
-		if fp := strings.TrimSpace(fmtAny(proxy["client-fingerprint"])); fp != "" {
+		fp := strings.TrimSpace(fmtAny(proxy["client-fingerprint"]))
+		if fp == "" {
+			if cand := strings.ToLower(strings.TrimSpace(fmtAny(proxy["fingerprint"]))); isKnownUTLSFingerprint(cand) {
+				fp = cand
+			}
+		}
+		if fp != "" {
 			tlsCfg["utls"] = map[string]any{"enabled": true, "fingerprint": fp}
 		}
 		if ro, ok := proxy["reality-opts"].(map[string]any); ok && len(ro) > 0 {
@@ -424,6 +430,15 @@ func mapShadowsocksPluginForSingBox(plugin string, rawOpts any) (string, string,
 		return "v2ray-plugin", strings.Join(parts, ";"), true
 	default:
 		return "", "", false
+	}
+}
+
+func isKnownUTLSFingerprint(fp string) bool {
+	switch strings.ToLower(strings.TrimSpace(fp)) {
+	case "chrome", "firefox", "edge", "safari", "360", "qq", "ios", "android", "random", "randomized":
+		return true
+	default:
+		return false
 	}
 }
 
@@ -1305,12 +1320,14 @@ func buildSingBoxOutbounds(nodeOutbounds []map[string]any, nodeTags []string, gr
 					"default":   "Auto",
 				},
 				map[string]any{
-					"type":      "urltest",
-					"tag":       "Auto",
-					"outbounds": nodeTags,
-					"url":       "https://www.gstatic.com/generate_204",
-					"interval":  "5m",
-					"tolerance": 50,
+					"type":                        "urltest",
+					"tag":                         "Auto",
+					"outbounds":                   nodeTags,
+					"url":                         "https://www.gstatic.com/generate_204",
+					"interval":                    "3m",
+					"tolerance":                   50,
+					"idle_timeout":                "30m",
+					"interrupt_exist_connections": false,
 				},
 				map[string]any{
 					"type":      "selector",
@@ -1448,12 +1465,14 @@ func buildSingBoxOutbounds(nodeOutbounds []map[string]any, nodeTags []string, gr
 				tol = 50
 			}
 			outbounds = append(outbounds, map[string]any{
-				"type":      "urltest",
-				"tag":       tag,
-				"outbounds": members,
-				"url":       firstNonEmpty(strings.TrimSpace(g.URL), "https://www.gstatic.com/generate_204"),
-				"interval":  firstNonEmpty(strings.TrimSpace(g.Interval), "5m"),
-				"tolerance": tol,
+				"type":                        "urltest",
+				"tag":                         tag,
+				"outbounds":                   members,
+				"url":                         firstNonEmpty(strings.TrimSpace(g.URL), "https://www.gstatic.com/generate_204"),
+				"interval":                    firstNonEmpty(strings.TrimSpace(g.Interval), "3m"),
+				"tolerance":                   tol,
+				"idle_timeout":                "30m",
+				"interrupt_exist_connections": false,
 			})
 			continue
 		}

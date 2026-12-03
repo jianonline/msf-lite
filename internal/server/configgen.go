@@ -1102,7 +1102,7 @@ func renderProxyProvidersYAML(providers map[string]string, includeManual bool) s
 	var b strings.Builder
 	b.WriteString("proxy-providers:\n")
 	if includeManual {
-		b.WriteString("  msf_manual:\n    type: file\n    path: './proxy_providers/msf_manual.yaml'\n    health-check:\n      enable: true\n      url: https://www.gstatic.com/generate_204\n      interval: 120\n")
+		b.WriteString("  msf_manual:\n    type: file\n    path: './proxy_providers/msf_manual.yaml'\n    health-check:\n      enable: true\n      url: https://www.gstatic.com/generate_204\n      interval: 120\n      timeout: 5000\n      expected-status: 204\n")
 	}
 	keys := make([]string, 0, len(providers))
 	for k := range providers {
@@ -1111,7 +1111,7 @@ func renderProxyProvidersYAML(providers map[string]string, includeManual bool) s
 	sort.Strings(keys)
 	for _, tag := range keys {
 		subscriptionURL := providers[tag]
-		b.WriteString(fmt.Sprintf("  %q:\n    type: http\n    url: %q\n    interval: 3600\n    path: './proxy_providers/%s.yaml'\n    health-check:\n      enable: true\n      url: https://www.gstatic.com/generate_204\n      interval: 120\n", tag, subscriptionURL, safeFilename(tag)))
+		b.WriteString(fmt.Sprintf("  %q:\n    type: http\n    url: %q\n    interval: 3600\n    path: './proxy_providers/%s.yaml'\n    health-check:\n      enable: true\n      url: https://www.gstatic.com/generate_204\n      interval: 120\n      timeout: 5000\n      expected-status: 204\n", tag, subscriptionURL, safeFilename(tag)))
 	}
 	return b.String()
 }
@@ -1981,6 +1981,8 @@ func parseMihomoManualProxyLink(raw string) (map[string]any, bool) {
 		return parseHysteriaProxyLink(u, "hysteria2")
 	case "tuic":
 		return parseTUICProxyLink(u)
+	case "anytls":
+		return parseAnyTLSProxyLink(u)
 	default:
 		return nil, false
 	}
@@ -2280,6 +2282,52 @@ func parseTUICProxyLink(u *url.URL) (map[string]any, bool) {
 	}
 	if alpn := q.Get("alpn"); alpn != "" {
 		proxy["alpn"] = strings.Split(alpn, ",")
+	}
+	return proxy, true
+}
+
+func parseAnyTLSProxyLink(u *url.URL) (map[string]any, bool) {
+	server := u.Hostname()
+	port := parseProxyPort(u.Port(), 443)
+	password := u.User.Username()
+	if pass, hasPass := u.User.Password(); hasPass && pass != "" {
+		if password != "" {
+			password = password + ":" + pass
+		} else {
+			password = pass
+		}
+	}
+	if server == "" || port <= 0 || password == "" {
+		return nil, false
+	}
+	q := u.Query()
+	sni := firstNonEmpty(q.Get("sni"), q.Get("servername"), q.Get("peer"), server)
+	proxy := map[string]any{
+		"name":     manualProxyName(u.Fragment, server),
+		"type":     "anytls",
+		"server":   server,
+		"port":     port,
+		"password": password,
+		"sni":      sni,
+		"udp":      true,
+	}
+	if insecure := firstNonEmpty(q.Get("insecure"), q.Get("allowInsecure"), q.Get("skip-cert-verify")); insecure != "" {
+		proxy["skip-cert-verify"] = insecure == "1" || strings.EqualFold(insecure, "true")
+	}
+	if alpn := q.Get("alpn"); alpn != "" {
+		proxy["alpn"] = strings.Split(alpn, ",")
+	}
+	if fp := firstNonEmpty(q.Get("fp"), q.Get("client-fingerprint")); fp != "" {
+		proxy["client-fingerprint"] = fp
+	}
+	if v := firstNonEmpty(q.Get("idle_session_check_interval"), q.Get("idle-session-check-interval")); v != "" {
+		proxy["idle-session-check-interval"] = v
+	}
+	if v := firstNonEmpty(q.Get("idle_session_timeout"), q.Get("idle-session-timeout")); v != "" {
+		proxy["idle-session-timeout"] = v
+	}
+	if v := firstNonEmpty(q.Get("min_idle_session"), q.Get("min-idle-session")); v != "" {
+		proxy["min-idle-session"] = v
 	}
 	return proxy, true
 }

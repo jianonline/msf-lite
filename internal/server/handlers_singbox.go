@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -12,6 +13,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -20,6 +22,7 @@ const singboxActiveConfigRelPath = "configs/singbox/config.json"
 func (a *App) registerSingBoxRoutes(mux *http.ServeMux) {
 	for _, prefix := range []string{"/api/v1/singbox", "/api/v1/sing-box"} {
 		mux.HandleFunc("GET "+prefix+"/status", a.handleSingBoxStatus)
+		mux.HandleFunc("GET "+prefix+"/overview", a.handleSingBoxOverview)
 		mux.HandleFunc("POST "+prefix+"/start", a.handleSingBoxStart)
 		mux.HandleFunc("POST "+prefix+"/stop", a.handleSingBoxStop)
 		mux.HandleFunc("POST "+prefix+"/restart", a.handleSingBoxRestart)
@@ -36,6 +39,7 @@ func (a *App) registerSingBoxRoutes(mux *http.ServeMux) {
 		mux.HandleFunc("POST "+prefix+"/config-mode", a.handleSingBoxConfigModeSet)
 		mux.HandleFunc("GET "+prefix+"/nodes", a.handleSingBoxNodesGet)
 		mux.HandleFunc("PUT "+prefix+"/nodes", a.handleSingBoxNodesPut)
+		mux.HandleFunc("POST "+prefix+"/nodes/test", a.handleSingBoxNodesTest)
 		mux.HandleFunc("POST "+prefix+"/subscriptions/{id}/refresh", a.handleSingBoxSubscriptionRefresh)
 		mux.HandleFunc("GET "+prefix+"/rules", a.handleSingBoxRulesGet)
 		mux.HandleFunc("PUT "+prefix+"/rules", a.handleSingBoxRulesPut)
@@ -49,6 +53,8 @@ func (a *App) registerSingBoxRoutes(mux *http.ServeMux) {
 		mux.HandleFunc("GET "+prefix+"/traffic", a.handleSingBoxTraffic)
 		mux.HandleFunc("GET "+prefix+"/proxies", a.handleSingBoxProxies)
 		mux.HandleFunc("PUT "+prefix+"/proxies/{name}", a.handleSingBoxProxySwitch)
+		mux.HandleFunc("GET "+prefix+"/proxies/{name}/delay", a.handleSingBoxProxyDelay)
+		mux.HandleFunc("GET "+prefix+"/group/{name}/delay", a.handleSingBoxGroupDelay)
 	}
 }
 
@@ -967,4 +973,337 @@ func (a *App) handleSingBoxProxySwitch(w http.ResponseWriter, r *http.Request) {
 		a.audit(user, "singbox.proxy.switch", "singbox", group+" -> "+req.Name, true, "")
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"success": true, "data": map[string]any{"group": group, "name": req.Name}})
+}
+
+func (a *App) handleSingBoxOverview(w http.ResponseWriter, r *http.Request) {
+	status := a.enhancedServiceStatus("singbox")
+	traffic, trafficOK := a.singboxControllerFirstLineMap("/traffic", 1500*time.Millisecond)
+	conns, connsOK := a.singboxControllerMap("/connections")
+	up := numericMapValue(traffic, "up")
+	down := numericMapValue(traffic, "down")
+	connList := anySlice(conns["connections"])
+	downloadTotal := numericMapValue(conns, "downloadTotal")
+	uploadTotal := numericMapValue(conns, "uploadTotal")
+	stats := map[string]any{
+		"running":            status["running"],
+		"available":          trafficOK || connsOK,
+		"active_connections": len(connList),
+		"activeConnections":  len(connList),
+		"download_speed":     down,
+		"downloadSpeed":      down,
+		"upload_speed":       up,
+		"uploadSpeed":        up,
+		"downloadTotal":      downloadTotal,
+		"uploadTotal":        uploadTotal,
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"success": true,
+		"data": map[string]any{
+			"service":            status,
+			"running":            status["running"],
+			"available":          trafficOK || connsOK,
+			"active_connections": len(connList),
+			"activeConnections":  len(connList),
+			"download_speed":     down,
+			"downloadSpeed":      down,
+			"upload_speed":       up,
+			"uploadSpeed":        up,
+			"downloadTotal":      downloadTotal,
+			"uploadTotal":        uploadTotal,
+			"stats":              stats,
+		},
+	})
+}
+
+// tcpPingServer measures TCP handshake RTT to server:port without using ICMP
+// echo, so protocols or servers that drop ICMP (such as AnyTLS / relay nodes)
+// can still be reliably probed.
+func tcpPingServer(ctx context.Context, server string, port int, timeout time.Duration) (int, error) {
+	server = strings.TrimSpace(server)
+	if server == "" || port <= 0 || port > 65535 {
+		return 0, fmt.Errorf("invalid node address %s:%d", server, port)
+	}
+	if timeout <= 0 {
+		timeout = 5 * time.Second
+	}
+	dialer := &net.Dialer{Timeout: timeout}
+	start := time.Now()
+	conn, err := dialer.DialContext(ctx, "tcp", net.JoinHostPort(server, strconv.Itoa(port)))
+	if err != nil {
+		return 0, err
+	}
+	_ = conn.Close()
+	ms := int(time.Since(start).Milliseconds())
+	if ms < 1 {
+		ms = 1
+	}
+	return ms, nil
+}
+
+type singboxNodeTarget struct {
+	Tag    string
+	Type   string
+	Server string
+	Port   int
+}
+
+func (a *App) singboxNodeTargetMap() map[string]singboxNodeTarget {
+	nodes := a.readSingBoxNodeStore().collectAllNodes()
+	out := make(map[string]singboxNodeTarget, len(nodes))
+	for _, n := range nodes {
+		tag := strings.TrimSpace(fmtAny(n["tag"]))
+		if tag == "" {
+			continue
+		}
+		out[tag] = singboxNodeTarget{
+			Tag:    tag,
+			Type:   strings.TrimSpace(fmtAny(n["type"])),
+			Server: strings.TrimSpace(fmtAny(n["server"])),
+			Port:   parseProxyPort(fmtAny(n["server_port"]), 0),
+		}
+	}
+	// Also inspect active config.json outbounds in case the user is in custom mode.
+	cfg := a.singboxConfigMap()
+	if list, ok := cfg["outbounds"].([]any); ok {
+		for _, item := range list {
+			m, ok := item.(map[string]any)
+			if !ok {
+				continue
+			}
+			tag := strings.TrimSpace(fmtAny(m["tag"]))
+			server := strings.TrimSpace(fmtAny(m["server"]))
+			port := parseProxyPort(fmtAny(m["server_port"]), 0)
+			if tag == "" || server == "" || port <= 0 {
+				continue
+			}
+			if _, exists := out[tag]; !exists {
+				out[tag] = singboxNodeTarget{
+					Tag:    tag,
+					Type:   strings.TrimSpace(fmtAny(m["type"])),
+					Server: server,
+					Port:   port,
+				}
+			}
+		}
+	}
+	return out
+}
+
+func normalizeSingBoxTestMode(raw string) string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "tcp", "tcp_ping", "tcping":
+		return "tcp"
+	case "url", "url_test", "urltest", "http":
+		return "url"
+	default:
+		return "auto"
+	}
+}
+
+func (a *App) singboxProbeNode(ctx context.Context, name, mode, testURL string, timeoutMS int, targets map[string]singboxNodeTarget) map[string]any {
+	mode = normalizeSingBoxTestMode(mode)
+	if strings.TrimSpace(testURL) == "" {
+		testURL = defaultMihomoProxyTestURL
+	}
+	if timeoutMS < minMihomoProxyTimeout {
+		timeoutMS = defaultMihomoProxyTimeout
+	}
+	if timeoutMS > maxMihomoProxyTimeout {
+		timeoutMS = maxMihomoProxyTimeout
+	}
+	timeout := time.Duration(timeoutMS) * time.Millisecond
+	target := targets[name]
+
+	result := map[string]any{
+		"tag":         name,
+		"name":        name,
+		"type":        target.Type,
+		"server":      target.Server,
+		"server_port": target.Port,
+		"url":         testURL,
+		"tested_at":   time.Now().UTC().Format(time.RFC3339Nano),
+	}
+
+	runURLTest := func() (int, error) {
+		q := url.Values{}
+		q.Set("url", testURL)
+		q.Set("timeout", strconv.Itoa(timeoutMS))
+		path := "/proxies/" + url.PathEscape(name) + "/delay?" + q.Encode()
+		raw, ok, err := a.singboxControllerJSONWithTimeout(http.MethodGet, path, nil, timeout+mihomoProxyTimeoutMargin)
+		if !ok {
+			if err != nil {
+				return 0, err
+			}
+			return 0, fmt.Errorf("sing-box controller unavailable")
+		}
+		if d, convErr := structuredIntValue(mihomoDelayValue(raw)); convErr == nil && d > 0 {
+			return d, nil
+		}
+		return 0, fmt.Errorf("url test returned no latency")
+	}
+
+	if mode == "url" || mode == "auto" {
+		if delay, err := runURLTest(); err == nil && delay > 0 {
+			result["delay"] = delay
+			result["alive"] = true
+			result["method"] = "url_test"
+			return result
+		} else if mode == "url" {
+			result["delay"] = 0
+			result["alive"] = false
+			result["method"] = "url_test"
+			result["error"] = err.Error()
+			return result
+		}
+	}
+
+	// TCP Ping path (explicit mode=tcp or auto fallback when URL Test / core is unavailable).
+	if target.Server != "" && target.Port > 0 {
+		delay, err := tcpPingServer(ctx, target.Server, target.Port, timeout)
+		if err == nil && delay > 0 {
+			result["delay"] = delay
+			result["alive"] = true
+			result["method"] = "tcp_ping"
+			return result
+		}
+		result["delay"] = 0
+		result["alive"] = false
+		result["method"] = "tcp_ping"
+		if err != nil {
+			result["error"] = err.Error()
+		}
+		return result
+	}
+
+	result["delay"] = 0
+	result["alive"] = false
+	result["method"] = "tcp_ping"
+	result["error"] = "node server/port not found for TCP ping"
+	return result
+}
+
+func (a *App) handleSingBoxProxyDelay(w http.ResponseWriter, r *http.Request) {
+	name := strings.TrimSpace(r.PathValue("name"))
+	if name == "" {
+		writeError(w, http.StatusBadRequest, "bad_request", "proxy name is required")
+		return
+	}
+	q := r.URL.Query()
+	mode := normalizeSingBoxTestMode(q.Get("mode"))
+	testURL := firstNonEmpty(strings.TrimSpace(q.Get("url")), defaultMihomoProxyTestURL)
+	timeoutMS := normalizeMihomoProxyTimeout(q.Get("timeout"))
+	targets := a.singboxNodeTargetMap()
+	res := a.singboxProbeNode(r.Context(), name, mode, testURL, timeoutMS, targets)
+	alive, _ := res["alive"].(bool)
+	if !alive {
+		writeJSON(w, http.StatusOK, map[string]any{
+			"success": false,
+			"error":   firstNonEmpty(fmtAny(res["error"]), "delay test failed"),
+			"data":    res,
+		})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"success": true,
+		"data":    res,
+	})
+}
+
+func (a *App) handleSingBoxGroupDelay(w http.ResponseWriter, r *http.Request) {
+	name := strings.TrimSpace(r.PathValue("name"))
+	if name == "" {
+		writeError(w, http.StatusBadRequest, "bad_request", "group name is required")
+		return
+	}
+	q := r.URL.Query()
+	testURL := firstNonEmpty(strings.TrimSpace(q.Get("url")), defaultMihomoProxyTestURL)
+	timeoutMS := normalizeMihomoProxyTimeout(q.Get("timeout"))
+	params := url.Values{}
+	params.Set("url", testURL)
+	params.Set("timeout", strconv.Itoa(timeoutMS))
+	path := "/group/" + url.PathEscape(name) + "/delay?" + params.Encode()
+	raw, ok, err := a.singboxControllerJSONWithTimeout(http.MethodGet, path, nil, time.Duration(timeoutMS)*time.Millisecond+mihomoProxyTimeoutMargin)
+	if !ok {
+		writeJSON(w, http.StatusOK, map[string]any{
+			"success": false,
+			"error":   errString(err, "sing-box controller unavailable"),
+			"data":    map[string]any{"group": name, "delays": map[string]any{}},
+		})
+		return
+	}
+	delays := mihomoDelayValues(raw)
+	writeJSON(w, http.StatusOK, map[string]any{
+		"success": true,
+		"data": map[string]any{
+			"group":     name,
+			"delays":    delays,
+			"method":    "url_test",
+			"url":       testURL,
+			"tested_at": time.Now().UTC().Format(time.RFC3339Nano),
+			"raw":       raw,
+		},
+	})
+}
+
+func (a *App) handleSingBoxNodesTest(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Tags    []string `json:"tags"`
+		Mode    string   `json:"mode"`    // url | tcp | auto
+		URL     string   `json:"url"`     // default https://www.gstatic.com/generate_204
+		Timeout int      `json:"timeout"` // ms, default 5000
+	}
+	_ = decodeJSON(r, &req)
+	mode := normalizeSingBoxTestMode(req.Mode)
+	testURL := firstNonEmpty(strings.TrimSpace(req.URL), defaultMihomoProxyTestURL)
+	timeoutMS := req.Timeout
+	if timeoutMS <= 0 {
+		timeoutMS = defaultMihomoProxyTimeout
+	}
+	timeoutMS = normalizeMihomoProxyTimeout(strconv.Itoa(timeoutMS))
+
+	targets := a.singboxNodeTargetMap()
+	tags := req.Tags
+	if len(tags) == 0 {
+		nodes := a.readSingBoxNodeStore().collectAllNodes()
+		tags = make([]string, 0, len(nodes))
+		for _, n := range nodes {
+			if tag := strings.TrimSpace(fmtAny(n["tag"])); tag != "" {
+				tags = append(tags, tag)
+			}
+		}
+	}
+
+	results := make([]map[string]any, len(tags))
+	sem := make(chan struct{}, 8)
+	var wg sync.WaitGroup
+	for i, tag := range tags {
+		wg.Add(1)
+		go func(idx int, nodeTag string) {
+			defer wg.Done()
+			sem <- struct{}{}
+			defer func() { <-sem }()
+			results[idx] = a.singboxProbeNode(r.Context(), nodeTag, mode, testURL, timeoutMS, targets)
+		}(i, tag)
+	}
+	wg.Wait()
+
+	aliveCount := 0
+	for _, item := range results {
+		if ok, _ := item["alive"].(bool); ok {
+			aliveCount++
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"success": true,
+		"data": map[string]any{
+			"results": results,
+			"summary": map[string]any{
+				"total":  len(results),
+				"alive":  aliveCount,
+				"failed": len(results) - aliveCount,
+				"mode":   mode,
+				"url":    testURL,
+			},
+		},
+	})
 }
