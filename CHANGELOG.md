@@ -1,5 +1,15 @@
 # 更新日志
 
+## v0.2.23 - 2026-12-03
+
+### 中文
+
+- 修复 macOS 下 `ServiceManager.Start` 的 300ms 早期退出探测窗口短于系统首次执行新二进制/脚本的安全校验耗时（`syspolicyd` / EndpointSecurity），导致启动即退出的子进程误报启动成功且 `TestServiceStartReportsNewStdoutFailure` 失败的问题；macOS 下探测窗口调整为 2 秒，Linux 保持 300ms 不变。
+
+### English
+
+- Fix `ServiceManager.Start` on macOS missing early-exit startup failures (such as `TestServiceStartReportsNewStdoutFailure`) when first execution of a newly written binary or script spends >300ms in macOS provenance/EndpointSecurity checks; extend the darwin startup probe window to 2s while keeping 300ms on Linux.
+
 ## v0.2.22 - 2026-12-03
 
 ### 中文

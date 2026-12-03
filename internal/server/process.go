@@ -47,6 +47,17 @@ const (
 	autoRestartStableUptime   = 2 * time.Minute
 )
 
+// serviceStartProbeWindow returns how long Start waits for an early-exit
+// crash before considering the child process stably launched. On macOS, first
+// execution of a newly written binary or script can spend 0.5-1s in kernel
+// provenance/EndpointSecurity checks before execve completes.
+func serviceStartProbeWindow() time.Duration {
+	if runtime.GOOS == "darwin" {
+		return 2 * time.Second
+	}
+	return 300 * time.Millisecond
+}
+
 var processProcRoot = "/proc"
 
 type ServiceStatus struct {
@@ -233,7 +244,7 @@ func (sm *ServiceManager) Start(ctx context.Context, name string) (ServiceStatus
 			go sm.autoRestartLoop(name)
 		}
 	}()
-	timer := time.NewTimer(300 * time.Millisecond)
+	timer := time.NewTimer(serviceStartProbeWindow())
 	defer timer.Stop()
 	exitedDuringStartup := false
 	select {
