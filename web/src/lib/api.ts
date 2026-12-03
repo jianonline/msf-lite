@@ -178,8 +178,10 @@ async function apiRequest<T = any>(path: string, options: ApiOptions, isRetry: b
           return apiRequest<T>(path, { ...options, headers: retryHeaders }, true);
         }
       }
-      clearSession();
-      window.dispatchEvent(new Event("msf-auth-expired"));
+      if (!skipAuth && !path.startsWith("/api/v1/auth/login")) {
+        clearSession();
+        window.dispatchEvent(new Event("msf-auth-expired"));
+      }
     }
     const code =
       payload && typeof payload === "object" && "error" in payload

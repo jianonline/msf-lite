@@ -564,7 +564,9 @@ func (a *App) startSelfUpdateInstaller(archivePath string) error {
 		if err := a.writeSelfUpdateTask(selfUpdateTask{Kind: "systemd", Unit: unit, StartedAt: time.Now()}); err != nil {
 			return fmt.Errorf("record self update task: %w", err)
 		}
-		out, err := exec.Command("systemd-run", runArgs...).CombinedOutput()
+		runCtx, runCancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer runCancel()
+		out, err := exec.CommandContext(runCtx, "systemd-run", runArgs...).CombinedOutput()
 		if err != nil {
 			a.clearSelfUpdateTask()
 			return fmt.Errorf("start update installer: %w: %s", err, strings.TrimSpace(string(out)))

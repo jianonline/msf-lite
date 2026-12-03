@@ -1,5 +1,29 @@
 # 更新日志
 
+## v0.2.26 - 2026-12-03
+
+### 中文
+
+- **前后端稳定性与仓库瘦身修复**：
+  - 修复 `MihomoDashboardProvider` 的 `startMihomoTrafficStream` 在局域网免密模式（空 Token）下每 2 秒空转死循环、无法建立流量 WebSocket 的问题；同时补齐 2s → 30s 指数退避、页面不可见暂停/切回重连与 `msf-auth-expired` 停止监听，并同步更新单元测试。
+  - 修复 `web/src/lib/api.ts` 在 `skipAuth: true` 或登录接口（`/api/v1/auth/login`）返回 `401` 时误触发 `clearSession()` 与 `msf-auth-expired` 的问题。
+  - 为自更新安装器 `startSelfUpdateInstaller` 的 `systemd-run` 调用补充 15 秒 `context.WithTimeout` + `exec.CommandContext` 超时保护，防止 D-Bus 异常导致请求挂起。
+  - 从 Git 仓库移除 90 张冗余动效中间帧（`logo_motion_lite/_motion_frames/`）并加入 `.gitignore`。
+- **文档与品牌清理**：
+  - 移除中英文 README 底部的 `linux.do` 徽章广告。
+  - 将 `README.md`、`README.en.md`、`BRAND_POLICY.md`、`ca_profile.xml`、Unraid 插件页标题及 Docker 文档中残留的旧 MSF / Mizar / MSF Free 资料统一更新为 MSF Lite。
+
+### English
+
+- **Frontend, Backend & Repository Fixes**:
+  - Fix `startMihomoTrafficStream` in `MihomoDashboardProvider` failing to connect in LAN passwordless mode (empty token) and looping every 2s; add exponential backoff (2s → 30s), `document.visibilityState` pause/resume, and `msf-auth-expired` stop handling, with updated unit tests.
+  - Guard `clearSession()` and `msf-auth-expired` dispatch on HTTP `401` in `web/src/lib/api.ts` so `skipAuth` and `/api/v1/auth/login` requests do not clear sessions.
+  - Add a 15-second `context.WithTimeout` + `exec.CommandContext` timeout to `systemd-run` in `startSelfUpdateInstaller`.
+  - Remove 90 intermediate animation frames (`logo_motion_lite/_motion_frames/`) from Git tracking and ignore the directory in `.gitignore`.
+- **Documentation & Brand Cleanup**:
+  - Remove the `linux.do` badge from `README.md` and `README.en.md`.
+  - Replace remaining legacy MSF / Mizar / MSF Free references with MSF Lite across `README.md`, `README.en.md`, `BRAND_POLICY.md`, `ca_profile.xml`, the Unraid plugin page title, and Docker docs.
+
 ## v0.2.25 - 2026-12-03
 
 ### 中文

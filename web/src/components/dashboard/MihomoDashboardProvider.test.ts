@@ -152,23 +152,72 @@ describe("Mihomo traffic stream lifecycle", () => {
     expect(cancelRetry).toHaveBeenCalledOnce();
   });
 
-  it("cancels token retry when the scope is disabled before connecting", () => {
-    const createSocket = vi.fn();
-    const retries = new Map<number, () => void>();
+  it("connects without a token in passwordless mode, backs off retries, pauses when hidden, and stops on auth expiry", () => {
+    const sockets: FakeSocket[] = [];
+    const urls: string[] = [];
+    const retries = new Map<number, { callback: () => void; delay: number }>();
+    let nextTimer = 1;
+    let hidden = false;
+    let onVisibility: (() => void) | undefined;
+    let onAuthExpired: (() => void) | undefined;
+    const onClose = vi.fn();
+
     const cleanup = startMihomoTrafficStream({
       token: () => "",
-      url: () => "ws://test/traffic",
-      createSocket,
-      retry: (callback) => { retries.set(9, callback); return 9; },
-      cancelRetry: (timer) => retries.delete(timer),
+      url: (token) => token ? `ws://test/traffic?token=${token}` : "ws://test/traffic",
+      createSocket: (url) => {
+        urls.push(url);
+        const socket = new FakeSocket();
+        sockets.push(socket);
+        return socket as unknown as WebSocket;
+      },
+      retry: (callback, delay) => {
+        const id = nextTimer++;
+        retries.set(id, { callback, delay });
+        return id;
+      },
+      cancelRetry: (timer) => { retries.delete(timer); },
+      hidden: () => hidden,
+      addVisibilityListener: (cb) => { onVisibility = cb; },
+      removeVisibilityListener: () => { onVisibility = undefined; },
+      addAuthExpiredListener: (cb) => { onAuthExpired = cb; },
+      removeAuthExpiredListener: () => { onAuthExpired = undefined; },
       onOpen: vi.fn(),
       onMessage: vi.fn(),
-      onClose: vi.fn(),
+      onClose,
     });
-    expect(retries.has(9)).toBe(true);
+
+    expect(urls).toEqual(["ws://test/traffic"]);
+    expect(sockets).toHaveLength(1);
+
+    // Close triggers exponential backoff: 2s -> 4s
+    sockets[0].close();
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(retries.get(1)?.delay).toBe(2_000);
+    retries.get(1)?.callback();
+    expect(sockets).toHaveLength(2);
+
+    sockets[1].close();
+    expect(retries.get(2)?.delay).toBe(4_000);
+
+    // Hiding pauses pending retry
+    hidden = true;
+    onVisibility?.();
+    expect(retries.size).toBe(0);
+
+    // Becoming visible resets backoff and reconnects
+    hidden = false;
+    onVisibility?.();
+    expect(sockets).toHaveLength(3);
+
+    // Auth expiry permanently stops reconnecting
+    onAuthExpired?.();
+    expect(sockets[2].closed).toBe(true);
+    expect(retries.size).toBe(0);
+
     cleanup();
-    expect(retries.has(9)).toBe(false);
-    expect(createSocket).not.toHaveBeenCalled();
+    expect(onVisibility).toBeUndefined();
+    expect(onAuthExpired).toBeUndefined();
   });
 
   it("displays Sing-Box service title and category when proxyCore is singbox", () => {

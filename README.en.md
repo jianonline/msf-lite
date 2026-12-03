@@ -40,7 +40,7 @@
 | Unified control | Manage MosDNS, Mihomo / Sing-Box, rules, connections, logs, component updates, and system state from one WebUI that adapts to the selected proxy core. |
 | Lean & API-first | Built-in administrator AI assistant removed while preserving all `/api/v1/*` endpoints and API Token access. |
 | Auditable operation | Keep configuration, sources, runtime state, and updates visible instead of hiding the underlying services. |
-| Independent implementation | The Go backend, React WebUI, Mizar identity, and cross-platform control logic are maintained in this repository. |
+| Independent implementation | The Go backend, React WebUI, MSF Lite brand identity, and cross-platform control logic are maintained in this repository. |
 | Flexible deployment | Run on Linux, Docker, or Unraid with nftables or TUN where supported. |
 | Configuration ownership | Bring your own subscriptions, manual connections, rule sources, custom configuration, and offline components. |
 | Clear boundaries | No bundled nodes, accounts, or credentials, with explicit provenance, licensing, and use policies. |
@@ -152,12 +152,12 @@ MSF Lite thanks the following projects and maintainers for publishing implementa
 | [Zephyruso/zashboard](https://github.com/Zephyruso/zashboard) | Connection rendering, Earth visualization, and interaction foundations | MIT |
 | [React Bits](https://github.com/DavidHDev/react-bits) | `GradientWaves` and `GlassSurface` | MIT + Commons Clause |
 | [Solar System Scope](https://www.solarsystemscope.com/textures/) / [Three.js](https://threejs.org/) / [DB-IP](https://db-ip.com/) | Earth textures, rendering examples, and optional GeoIP data | CC BY 4.0 / MIT / CC BY 4.0 |
-| [nolangz/pixel2motion](https://github.com/nolangz/pixel2motion) | Mizar SVG fitting and brand-motion tooling | MIT |
+| [nolangz/pixel2motion](https://github.com/nolangz/pixel2motion) | Brand SVG fitting and motion tooling | MIT |
 | [Gzh256](https://github.com/Gzh256) | Multi-release testing and validation | Acknowledgement |
 | [Timeink88](https://github.com/Timeink88) | Primary implementation of PR #13: appearance, DNS and networking improvements, GitHub downloads, and runtime operations | Code contributor |
 | [sh06y](https://github.com/sh06y) | [PR #20](https://github.com/scoltzero/msf/pull/20): log search crash fixes, faster log reads and live updates, plus MosDNS learning validation and rule priority improvements | Code contributor |
 
-These acknowledgements describe provenance and contributions only. They do not imply affiliation, authorization, partnership, or official endorsement. See [BRAND_POLICY.md](BRAND_POLICY.md) for use of the MSF Lite name and Mizar identity.
+These acknowledgements describe provenance and contributions only. They do not imply affiliation, authorization, partnership, or official endorsement. See [BRAND_POLICY.md](BRAND_POLICY.md) for use of the MSF Lite name and brand identity.
 
 ## Support MSF Lite
 
@@ -179,8 +179,4 @@ See [RELEASING.md](RELEASING.md) for release engineering and [packaging/unraid/R
 
 - MSF Lite-authored code: [GNU GPL v3.0](LICENSE)
 - Third-party code, data, and assets: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)
-- MSF Lite name and Mizar identity: [BRAND_POLICY.md](BRAND_POLICY.md)
-
-<p align="center">
-  <a href="https://linux.do/"><img src="https://ld.xh.do/ld-badge.svg" alt="Approved by linux.do"></a>
-</p>
+- MSF Lite name and brand identity: [BRAND_POLICY.md](BRAND_POLICY.md)

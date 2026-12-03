@@ -40,7 +40,7 @@
 | 一体化控制 | 在一个 WebUI 中管理 MosDNS、Mihomo / Sing-Box、规则、连接、日志、组件更新与系统状态，前端界面随所选代理核心自动切换。 |
 | 精简与 API 优先 | 已移除内置管理员 AI 助手，完整保留 `/api/v1/*` 接口与 API Token 认证调用。 |
 | 可审计 | 配置、来源、运行状态和更新过程保持可见，不隐藏底层服务行为。 |
-| 独立实现 | Go 后端、React WebUI、Mizar 品牌和跨平台控制逻辑均在仓库持续维护。 |
+| 独立实现 | Go 后端、React WebUI、MSF Lite 品牌标识和跨平台控制逻辑均在仓库持续维护。 |
 | 灵活部署 | 覆盖 Linux、Docker 与 Unraid，支持 nftables 或 TUN。 |
 | 配置自由 | 支持用户提供的订阅、手动连接、规则源、自定义配置和离线组件。 |
 | 安全边界 | 默认不内置节点、账号或凭据，并提供明确的使用、来源和许可证说明。 |
@@ -152,13 +152,13 @@ MSF Lite 感谢以下项目和维护者公开其实现、接口、数据或素�
 | [Zephyruso/zashboard](https://github.com/Zephyruso/zashboard) | 连接展示、地球可视化和交互实现基础 | MIT |
 | [React Bits](https://github.com/DavidHDev/react-bits) | `GradientWaves` 与 `GlassSurface` | MIT + Commons Clause |
 | [Solar System Scope](https://www.solarsystemscope.com/textures/) / [Three.js](https://threejs.org/) / [DB-IP](https://db-ip.com/) | 地球纹理、渲染示例和可选 GeoIP 数据 | CC BY 4.0 / MIT / CC BY 4.0 |
-| [nolangz/pixel2motion](https://github.com/nolangz/pixel2motion) | Mizar SVG 拟合与品牌动效制作工具 | MIT |
+| [nolangz/pixel2motion](https://github.com/nolangz/pixel2motion) | 品牌 SVG 拟合与动效制作工具 | MIT |
 | [Gzh256](https://github.com/Gzh256) | 多版本测试与验证 | 致谢 |
 | [Timeink88](https://github.com/Timeink88) | PR #13 的外观系统、DNS 与网络优化、GitHub 下载和运行治理主体实现 | 代码贡献者 |
 | [sh06y](https://github.com/sh06y) | [PR #20](https://github.com/scoltzero/msf/pull/20) 的日志搜索白屏修复、日志读取与实时更新优化，以及 MosDNS 分流学习校验和规则优先级改进 | 代码贡献者 |
 | [ipverse/country-ip-blocks](https://github.com/ipverse/country-ip-blocks) | 国内 UDP 直连使用的可复现 CN IPv4/IPv6 委派数据 | CC0-1.0 |
 
-上述鸣谢仅说明来源和贡献，不表示 MSF Lite 与相关项目存在隶属、授权、合作或官方背书关系。MSF Lite 名称与 Mizar 标识的使用边界见 [BRAND_POLICY.md](BRAND_POLICY.md)。
+上述鸣谢仅说明来源和贡献，不表示 MSF Lite 与相关项目存在隶属、授权、合作或官方背书关系。MSF Lite 名称与品牌标识的使用边界见 [BRAND_POLICY.md](BRAND_POLICY.md)。
 
 ## 支持 MSF Lite
 
@@ -180,8 +180,4 @@ go run ./cmd/msf serve -c ./data -p 7777
 
 - MSF Lite 自有代码：[GNU GPL v3.0](LICENSE)
 - 第三方代码、数据与素材：[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)
-- MSF Lite 名称与 Mizar 品牌：[BRAND_POLICY.md](BRAND_POLICY.md)
-
-<p align="center">
-  <a href="https://linux.do/"><img src="https://ld.xh.do/ld-badge.svg" alt="认可 linux.do"></a>
-</p>
+- MSF Lite 名称与品牌标识：[BRAND_POLICY.md](BRAND_POLICY.md)

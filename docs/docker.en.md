@@ -218,7 +218,7 @@ The script creates the `msf-macvlan` Docker network if it does not already exist
 The repository provides the Community Applications Docker template `packaging/unraid/ca/msf-docker.xml`. Installing **MSF Docker** from CA pre-fills the following settings; you can still create the container manually in Unraid Dockerman.
 
 1. Enable custom networks in Unraid Docker settings, and choose `macvlan` or the custom network implementation recommended for your current system.
-2. Install **MSF Docker** from CA, or create a container and set the image to `ghcr.io/jianonline/msf-lite:latest`.
+2. Install **MSF Lite Docker** from CA, or create a container and set the image to `ghcr.io/jianonline/msf-lite:latest`.
 3. Set Network Type to a custom LAN network such as `br0`.
 4. Set Fixed IP address to a static IPv4 address outside your DHCP pool, for example `192.168.1.10`.
 5. Add this to Extra Parameters or advanced parameters:

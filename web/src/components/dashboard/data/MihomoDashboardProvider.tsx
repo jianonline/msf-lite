@@ -67,6 +67,9 @@ export async function reconcileMihomoConnectionHistory({
   return { current, closedConnections: await read() };
 }
 
+const TRAFFIC_RETRY_BASE_MS = 2_000;
+const TRAFFIC_RETRY_MAX_MS = 30_000;
+
 type TrafficStreamOptions = {
   token: () => string;
   url: (token: string) => string;
@@ -76,6 +79,11 @@ type TrafficStreamOptions = {
   onOpen: () => void;
   onMessage: (payload: unknown) => void;
   onClose: () => void;
+  hidden?: () => boolean;
+  addVisibilityListener?: (callback: () => void) => void;
+  removeVisibilityListener?: (callback: () => void) => void;
+  addAuthExpiredListener?: (callback: () => void) => void;
+  removeAuthExpiredListener?: (callback: () => void) => void;
 };
 
 type RestScope = Exclude<MihomoDashboardScope, "traffic">;
@@ -129,13 +137,35 @@ export function startMihomoDashboardPolling(options: PollingOptions) {
 export function startMihomoTrafficStream(options: TrafficStreamOptions) {
   let socket: WebSocket | null = null;
   let retryTimer = 0;
+  let retryDelay = TRAFFIC_RETRY_BASE_MS;
   let stopped = false;
+  const isHidden = () => options.hidden?.() ?? false;
+
+  const clearPendingRetry = () => {
+    if (retryTimer) {
+      options.cancelRetry(retryTimer);
+      retryTimer = 0;
+    }
+  };
+
+  const scheduleReconnect = () => {
+    if (stopped || isHidden()) return;
+    clearPendingRetry();
+    const delay = retryDelay;
+    retryDelay = Math.min(retryDelay * 2, TRAFFIC_RETRY_MAX_MS);
+    retryTimer = options.retry(connect, delay);
+  };
+
   const connect = () => {
-    if (stopped) return;
+    if (stopped || isHidden() || socket) return;
+    clearPendingRetry();
     const token = options.token();
-    if (!token) { retryTimer = options.retry(connect, 2_000); return; }
     socket = options.createSocket(options.url(token));
-    socket.onopen = () => { if (!stopped) options.onOpen(); };
+    socket.onopen = () => {
+      if (stopped) return;
+      retryDelay = TRAFFIC_RETRY_BASE_MS;
+      options.onOpen();
+    };
     socket.onmessage = (event) => {
       try { if (!stopped) options.onMessage(JSON.parse(String(event.data))); } catch { /* keep the latest valid sample */ }
     };
@@ -144,15 +174,60 @@ export function startMihomoTrafficStream(options: TrafficStreamOptions) {
       socket = null;
       if (stopped) return;
       options.onClose();
-      retryTimer = options.retry(connect, 2_000);
+      scheduleReconnect();
     };
   };
-  connect();
+
+  const onVisibilityChange = () => {
+    if (stopped) return;
+    if (isHidden()) {
+      clearPendingRetry();
+      if (socket) {
+        const active = socket;
+        socket = null;
+        active.onclose = null;
+        active.onerror = null;
+        active.close();
+        options.onClose();
+      }
+      return;
+    }
+    retryDelay = TRAFFIC_RETRY_BASE_MS;
+    connect();
+  };
+
+  const onAuthExpired = () => {
+    stopped = true;
+    clearPendingRetry();
+    if (socket) {
+      const active = socket;
+      socket = null;
+      active.onclose = null;
+      active.onerror = null;
+      active.close();
+      options.onClose();
+    }
+  };
+
+  options.addVisibilityListener?.(onVisibilityChange);
+  options.addAuthExpiredListener?.(onAuthExpired);
+  if (!isHidden()) {
+    connect();
+  }
+
   return () => {
     stopped = true;
+    options.removeVisibilityListener?.(onVisibilityChange);
+    options.removeAuthExpiredListener?.(onAuthExpired);
     options.cancelRetry(retryTimer);
-    socket?.close();
-    socket = null;
+    retryTimer = 0;
+    if (socket) {
+      const active = socket;
+      socket = null;
+      active.onclose = null;
+      active.onerror = null;
+      active.close();
+    }
   };
 }
 
@@ -336,10 +411,18 @@ export function MihomoDashboardProvider({ children, enabledScopes, connectionHis
     const trafficEndpoint = isSingBox ? "/api/v1/singbox/controller/traffic" : "/api/v1/mihomo/controller/traffic";
     return startMihomoTrafficStream({
       token: getToken,
-      url: (token) => `${protocol}//${window.location.host}${trafficEndpoint}?token=${encodeURIComponent(token)}`,
+      url: (token) => {
+        const query = token ? `?token=${encodeURIComponent(token)}` : "";
+        return `${protocol}//${window.location.host}${trafficEndpoint}${query}`;
+      },
       createSocket: (url) => new WebSocket(url),
       retry: (callback, delay) => window.setTimeout(callback, delay),
       cancelRetry: (timer) => window.clearTimeout(timer),
+      hidden: () => document.visibilityState !== "visible",
+      addVisibilityListener: (callback) => document.addEventListener("visibilitychange", callback),
+      removeVisibilityListener: (callback) => document.removeEventListener("visibilitychange", callback),
+      addAuthExpiredListener: (callback) => window.addEventListener("msf-auth-expired", callback),
+      removeAuthExpiredListener: (callback) => window.removeEventListener("msf-auth-expired", callback),
       onOpen: () => { if (mounted.current) setSnapshot((current) => ({ ...current, trafficConnected: true })); },
       onMessage: (value) => {
         const payload = value as Record<string, unknown>;

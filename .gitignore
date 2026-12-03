@@ -39,3 +39,4 @@ docs/research/components/login-logo-showcase.spec.md
 .zcode/
 /*.jpg
 web/pnpm-lock.yaml
+logo_motion_lite/_motion_frames/
