@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState } from "react";
+import { Component, lazy, Suspense, useEffect, useState, type ErrorInfo, type ReactNode } from "react";
 import { Navigate, Route, Routes, useLocation, useSearchParams } from "react-router-dom";
 import { AlertCircle, Loader2, RefreshCw } from "lucide-react";
 import { useAuth } from "@/lib/auth";
@@ -77,6 +77,33 @@ function InitializationFailure({ message, onRetry }: { message?: string | null; 
       </GlassSurface>
     </div>
   );
+}
+
+class AppErrorBoundary extends Component<{ children: ReactNode }, { hasError: boolean; message: string }> {
+  state = { hasError: false, message: "" };
+
+  static getDerivedStateFromError(error: Error) {
+    return { hasError: true, message: error?.message || "页面渲染发生异常" };
+  }
+
+  componentDidCatch(error: Error, info: ErrorInfo) {
+    console.error("AppErrorBoundary caught error:", error, info);
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <InitializationFailure
+          message={this.state.message}
+          onRetry={() => {
+            this.setState({ hasError: false, message: "" });
+            window.location.reload();
+          }}
+        />
+      );
+    }
+    return this.props.children;
+  }
 }
 
 function safeInternalRedirect(value: unknown) {
@@ -178,6 +205,7 @@ export function App() {
         ? <Suspense fallback={null}><SceneBackdrop /></Suspense>
         : null}
 
+    <AppErrorBoundary>
     <Suspense fallback={<Splash />}>
       <Routes>
       <Route path="/setup" element={<SetupRoute />} />
@@ -244,6 +272,7 @@ export function App() {
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </Suspense>
+    </AppErrorBoundary>
     </>
   );
 }

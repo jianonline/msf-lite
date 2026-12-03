@@ -177,14 +177,8 @@ func isSensitiveQueryKey(key string) bool {
 }
 
 func clientIPFromRequest(r *http.Request) string {
-	if forwarded := strings.TrimSpace(r.Header.Get("X-Forwarded-For")); forwarded != "" {
-		if idx := strings.Index(forwarded, ","); idx >= 0 {
-			forwarded = forwarded[:idx]
-		}
-		return strings.TrimSpace(forwarded)
-	}
-	if realIP := strings.TrimSpace(r.Header.Get("X-Real-IP")); realIP != "" {
-		return realIP
+	if addr, ok := authClientAddr(r); ok {
+		return addr.String()
 	}
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err == nil && host != "" {

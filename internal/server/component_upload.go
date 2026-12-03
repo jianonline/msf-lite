@@ -4,6 +4,7 @@ import (
 	"archive/tar"
 	"archive/zip"
 	"compress/gzip"
+	"context"
 	"debug/elf"
 	"debug/macho"
 	"fmt"
@@ -28,7 +29,8 @@ func (a *App) handleComponentUpdateUpload(w http.ResponseWriter, r *http.Request
 		a.configApplyMu.Lock()
 		defer a.configApplyMu.Unlock()
 	}
-	if err := r.ParseMultipartForm(maxComponentUploadSize); err != nil {
+	r.Body = http.MaxBytesReader(w, r.Body, maxComponentUploadSize+(1<<20))
+	if err := r.ParseMultipartForm(8 << 20); err != nil {
 		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
 		return
 	}
@@ -54,9 +56,15 @@ func (a *App) handleComponentUpdateUpload(w http.ResponseWriter, r *http.Request
 	}
 	tmpPath := tmp.Name()
 	defer os.Remove(tmpPath)
-	if _, err := io.Copy(tmp, io.LimitReader(file, maxComponentUploadSize+1)); err != nil {
+	n, copyErr := io.Copy(tmp, io.LimitReader(file, maxComponentUploadSize+1))
+	if copyErr != nil {
 		tmp.Close()
-		writeError(w, http.StatusInternalServerError, "write_failed", err.Error())
+		writeError(w, http.StatusInternalServerError, "write_failed", copyErr.Error())
+		return
+	}
+	if n > maxComponentUploadSize {
+		tmp.Close()
+		writeError(w, http.StatusBadRequest, "too_large", "uploaded component is too large")
 		return
 	}
 	if err := tmp.Close(); err != nil {
@@ -89,16 +97,26 @@ func (a *App) handleComponentUpdateUpload(w http.ResponseWriter, r *http.Request
 	}
 
 	restarted := false
+	var restartErr string
 	if component == "mosdns" || component == "mihomo" || component == "singbox" {
 		if a.Services.Status(component).Running {
-			_, _ = a.Services.Restart(r.Context(), component)
-			restarted = true
+			restartCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			_, err := a.Services.Restart(restartCtx, component)
+			cancel()
+			if err != nil {
+				restartErr = err.Error()
+			} else {
+				restarted = true
+			}
 		}
 	}
-	_, _ = a.DB.Exec(`update component_update_info set current_version=?,latest_version=?,has_update=false,download_url=?,download_digest='',verified_digest='',verified=false,verification_source=?,installed_verified_digest='',installed_verification_source=?,installed_verified_at=NULL,status='completed',progress=100,error_message='',last_check_time=?,updated_at=? where component=?`,
-		version, version, downloadURL, componentVerificationSourceLocalUpload, componentVerificationSourceLocalUpload, now, now, component)
+	_, _ = a.DB.Exec(`update component_update_info set current_version=?,latest_version=?,has_update=false,download_url=?,download_digest='',verified_digest='',verified=false,verification_source=?,installed_verified_digest='',installed_verification_source=?,installed_verified_at=NULL,status='completed',progress=100,error_message=?,last_check_time=?,updated_at=? where component=?`,
+		version, version, downloadURL, componentVerificationSourceLocalUpload, componentVerificationSourceLocalUpload, restartErr, now, now, component)
 	state := a.componentUpdateState(component)
 	state["restarted"] = restarted
+	if restartErr != "" {
+		state["restart_error"] = restartErr
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"success": true, "data": state})
 }
 

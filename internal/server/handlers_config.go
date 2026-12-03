@@ -297,10 +297,13 @@ func (a *App) handleConfigDownload(w http.ResponseWriter, r *http.Request) {
 	serveLocalFile(w, r, path)
 }
 
+const maxConfigUploadSize = 64 << 20
+
 func (a *App) handleConfigUpload(w http.ResponseWriter, r *http.Request) {
 	rel := normalizeConfigRel(r.URL.Query().Get("path"))
+	r.Body = http.MaxBytesReader(w, r.Body, maxConfigUploadSize+(1<<20))
 	if strings.Contains(r.Header.Get("Content-Type"), "multipart/form-data") {
-		if err := r.ParseMultipartForm(64 << 20); err != nil {
+		if err := r.ParseMultipartForm(8 << 20); err != nil {
 			writeError(w, http.StatusBadRequest, "bad_upload", err.Error())
 			return
 		}
@@ -329,9 +332,13 @@ func (a *App) handleConfigUpload(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusInternalServerError, "mkdir_failed", err.Error())
 			return
 		}
-		b, err := io.ReadAll(io.LimitReader(file, 64<<20))
+		b, err := io.ReadAll(io.LimitReader(file, maxConfigUploadSize+1))
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, "upload_failed", err.Error())
+			return
+		}
+		if len(b) > maxConfigUploadSize {
+			writeError(w, http.StatusBadRequest, "too_large", "uploaded config file is too large")
 			return
 		}
 		historyID, err := a.saveConfigFileWithHistory(rel, string(b), "auto backup before upload", currentUsername(r))
@@ -361,9 +368,13 @@ func (a *App) handleConfigUpload(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "mkdir_failed", err.Error())
 		return
 	}
-	b, err := io.ReadAll(io.LimitReader(r.Body, 64<<20))
+	b, err := io.ReadAll(io.LimitReader(r.Body, maxConfigUploadSize+1))
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "upload_failed", err.Error())
+		return
+	}
+	if len(b) > maxConfigUploadSize {
+		writeError(w, http.StatusBadRequest, "too_large", "uploaded config file is too large")
 		return
 	}
 	historyID, err := a.saveConfigFileWithHistory(rel, string(b), "auto backup before upload", currentUsername(r))
@@ -535,11 +546,6 @@ func (a *App) handleHistoryCompare(w http.ResponseWriter, r *http.Request) {
 
 func (a *App) handleConfigBackup(w http.ResponseWriter, r *http.Request) {
 	root := filepath.Join(a.DataDir, "configs")
-	b, err := zipDir(root)
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "backup_failed", err.Error())
-		return
-	}
 	name := "configs-" + time.Now().Format("20060102-150405") + ".zip"
 	rel := filepath.ToSlash(filepath.Join("backups", name))
 	path, err := a.safePath(rel)
@@ -551,11 +557,12 @@ func (a *App) handleConfigBackup(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "mkdir_failed", err.Error())
 		return
 	}
-	if err := os.WriteFile(path, b, 0644); err != nil {
+	size, err := zipDirToFile(root, path)
+	if err != nil {
 		writeError(w, http.StatusInternalServerError, "backup_failed", err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"success": true, "data": map[string]any{"name": name, "path": rel, "size": len(b), "created_at": nowString()}})
+	writeJSON(w, http.StatusOK, map[string]any{"success": true, "data": map[string]any{"name": name, "path": rel, "size": size, "created_at": nowString()}})
 }
 
 func (a *App) handleConfigBackups(w http.ResponseWriter, r *http.Request) {
@@ -570,7 +577,10 @@ func (a *App) handleConfigBackups(w http.ResponseWriter, r *http.Request) {
 		if entry.IsDir() || !strings.HasSuffix(strings.ToLower(entry.Name()), ".zip") {
 			continue
 		}
-		info, _ := entry.Info()
+		info, err := entry.Info()
+		if err != nil || info == nil {
+			continue
+		}
 		rows = append(rows, map[string]any{"name": entry.Name(), "path": filepath.ToSlash(filepath.Join("backups", entry.Name())), "size": info.Size(), "created_at": info.ModTime().Format(time.RFC3339)})
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"success": true, "data": rows, "backups": rows})
@@ -635,6 +645,68 @@ func (a *App) rejectAppliedMihomoUserConfigRemoval(w http.ResponseWriter, rel st
 	}
 	writeError(w, http.StatusBadRequest, "protected_applied_user_config", "the applied Mihomo user config cannot be deleted or renamed from generic config management; apply another config or restore the default first")
 	return true
+}
+
+func zipDirToFile(root, destPath string) (int64, error) {
+	tmp, err := os.CreateTemp(filepath.Dir(destPath), ".backup-*.zip.tmp")
+	if err != nil {
+		return 0, err
+	}
+	tmpPath := tmp.Name()
+	cleanup := true
+	defer func() {
+		if cleanup {
+			_ = os.Remove(tmpPath)
+		}
+	}()
+	zw := zip.NewWriter(tmp)
+	walkErr := filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		if d.Type()&os.ModeSymlink != 0 {
+			return nil
+		}
+		rel, err := filepath.Rel(root, path)
+		if err != nil {
+			return err
+		}
+		w, err := zw.Create(filepath.ToSlash(rel))
+		if err != nil {
+			return err
+		}
+		f, err := os.Open(path)
+		if err != nil {
+			return err
+		}
+		_, copyErr := io.Copy(w, f)
+		_ = f.Close()
+		return copyErr
+	})
+	if walkErr != nil {
+		_ = zw.Close()
+		_ = tmp.Close()
+		return 0, walkErr
+	}
+	if err := zw.Close(); err != nil {
+		_ = tmp.Close()
+		return 0, err
+	}
+	info, statErr := tmp.Stat()
+	if err := tmp.Close(); err != nil {
+		return 0, err
+	}
+	if err := os.Chmod(tmpPath, 0644); err != nil {
+		return 0, err
+	}
+	if err := os.Rename(tmpPath, destPath); err != nil {
+		return 0, err
+	}
+	cleanup = false
+	if statErr != nil {
+		return 0, nil
+	}
+	return info.Size(), nil
 }
 
 func zipDir(root string) ([]byte, error) {

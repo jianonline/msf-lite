@@ -27,6 +27,8 @@ export function useMihomoTrafficStream() {
     let socket: WebSocket | null = null;
     let reconnectTimer = 0;
     let stopped = false;
+    let consecutiveFailures = 0;
+    const maxRetries = 10;
 
     const disconnect = () => {
       window.clearTimeout(reconnectTimer);
@@ -51,6 +53,7 @@ export function useMihomoTrafficStream() {
       socket = ws;
       ws.onopen = () => {
         if (stopped || socket !== ws) return;
+        consecutiveFailures = 0;
         setState((current) => ({ ...current, connected: true }));
       };
       ws.onmessage = (event) => {
@@ -74,25 +77,36 @@ export function useMihomoTrafficStream() {
         if (socket === ws) socket = null;
         if (stopped) return;
         setState({ connected: false, sample: null });
+        consecutiveFailures += 1;
+        if (consecutiveFailures > maxRetries) return;
         if (typeof document === "undefined" || document.visibilityState === "visible") {
-          reconnectTimer = window.setTimeout(connect, 2000);
+          const delay = Math.min(30000, 2000 * Math.pow(2, consecutiveFailures - 1));
+          reconnectTimer = window.setTimeout(connect, delay);
         }
       };
     };
 
     const onVisibilityChange = () => {
       if (document.visibilityState === "visible") {
+        consecutiveFailures = 0;
         connect();
       } else {
         disconnect();
       }
     };
 
+    const onAuthExpired = () => {
+      stopped = true;
+      disconnect();
+    };
+
     connect();
     document.addEventListener("visibilitychange", onVisibilityChange);
+    window.addEventListener("msf-auth-expired", onAuthExpired);
     return () => {
       stopped = true;
       document.removeEventListener("visibilitychange", onVisibilityChange);
+      window.removeEventListener("msf-auth-expired", onAuthExpired);
       disconnect();
     };
   }, []);

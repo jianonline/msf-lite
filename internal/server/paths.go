@@ -36,6 +36,22 @@ func (a *App) safePath(rel string) (string, error) {
 	if abs != base && !strings.HasPrefix(abs, base+string(filepath.Separator)) {
 		return "", errors.New("path escapes data dir")
 	}
+	if realBase, err := filepath.EvalSymlinks(base); err == nil {
+		check := abs
+		for {
+			if realTarget, err := filepath.EvalSymlinks(check); err == nil {
+				if realTarget != realBase && !strings.HasPrefix(realTarget, realBase+string(filepath.Separator)) {
+					return "", errors.New("path escapes data dir via symlink")
+				}
+				break
+			}
+			parent := filepath.Dir(check)
+			if parent == check || parent == base {
+				break
+			}
+			check = parent
+		}
+	}
 	return abs, nil
 }
 

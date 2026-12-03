@@ -355,30 +355,37 @@ func requestMutatesState(r *http.Request) bool {
 }
 
 func (a *App) publicAPI(path string) bool {
-	public := []string{
+	alwaysPublic := []string{
 		"/api/v1/version",
 		"/api/v1/setup/check",
-		"/api/v1/setup/system-info",
-		"/api/v1/setup/network-interfaces",
-		"/api/v1/setup/privilege",
-		"/api/v1/setup/preflight",
-		"/api/v1/setup/initialize",
-		"/api/v1/setup/activate",
 		"/api/v1/setup/reset/status",
 		"/api/v1/auth/login",
 		"/api/v1/auth/refresh",
 		"/api/v1/license-activation/status",
 		"/api/v1/license-activation/hardware-fingerprint",
 	}
-	for _, p := range public {
+	for _, p := range alwaysPublic {
 		if path == p {
 			return true
 		}
 	}
-	if path == "/api/v1/system/dns-benchmark" {
-		return !a.IsInitialized()
+	preInitOnly := []string{
+		"/api/v1/setup/system-info",
+		"/api/v1/setup/network-interfaces",
+		"/api/v1/setup/privilege",
+		"/api/v1/setup/preflight",
+		"/api/v1/setup/initialize",
+		"/api/v1/system/dns-benchmark",
 	}
-	return strings.HasPrefix(path, "/api/v1/setup/download/")
+	for _, p := range preInitOnly {
+		if path == p {
+			return !a.IsInitialized()
+		}
+	}
+	if path == "/api/v1/setup/activate" || strings.HasPrefix(path, "/api/v1/setup/download/") {
+		return a.allowPublicSetupCompletion()
+	}
+	return false
 }
 
 func (a *App) registerRoutes(mux *http.ServeMux) {

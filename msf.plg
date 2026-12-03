@@ -1,8 +1,8 @@
 <!DOCTYPE PLUGIN [
 <!ENTITY name "msf">
-<!ENTITY author "luochuhan">
+<!ENTITY author "jianonline">
 <!ENTITY version "0.6.0">
-<!ENTITY githubRepo "scoltzero/msf">
+<!ENTITY githubRepo "jianonline/msf-lite">
 <!ENTITY releaseTag "v0.6.0">
 <!ENTITY packageName "msf-0.6.0-x86_64-1">
 <!ENTITY packageFile "&packageName;.txz">

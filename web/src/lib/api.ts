@@ -84,7 +84,39 @@ function parsePayloadMessage(payload: unknown, fallback: string) {
   return fallback;
 }
 
+let refreshInFlight: Promise<string | null> | null = null;
+
+async function tryRefreshAccessToken(): Promise<string | null> {
+  const refreshToken = getRefreshToken();
+  if (!refreshToken) return null;
+  if (refreshInFlight) return refreshInFlight;
+  refreshInFlight = (async () => {
+    try {
+      const res = await fetch("/api/v1/auth/refresh", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ refresh_token: refreshToken }),
+      });
+      if (!res.ok) return null;
+      const data = await res.json().catch(() => null);
+      const nextToken = typeof data?.token === "string" ? data.token : "";
+      if (!nextToken) return null;
+      setSession(nextToken, typeof data?.refresh_token === "string" ? data.refresh_token : undefined);
+      return nextToken;
+    } catch {
+      return null;
+    } finally {
+      refreshInFlight = null;
+    }
+  })();
+  return refreshInFlight;
+}
+
 export async function api<T = any>(path: string, options: ApiOptions = {}): Promise<T> {
+  return apiRequest<T>(path, options, false);
+}
+
+async function apiRequest<T = any>(path: string, options: ApiOptions, isRetry: boolean): Promise<T> {
   const { skipAuth, timeoutMs, ...requestOptions } = options;
   const headers = new Headers(requestOptions.headers);
   if (requestOptions.body && !(requestOptions.body instanceof FormData) && !headers.has("Content-Type")) {
@@ -133,6 +165,19 @@ export async function api<T = any>(path: string, options: ApiOptions = {}): Prom
 
   if (!response.ok) {
     if (response.status === 401) {
+      const canRefresh =
+        !isRetry &&
+        !skipAuth &&
+        !path.startsWith("/api/v1/auth/login") &&
+        !path.startsWith("/api/v1/auth/refresh");
+      if (canRefresh) {
+        const nextToken = await tryRefreshAccessToken();
+        if (nextToken) {
+          const retryHeaders = new Headers(requestOptions.headers);
+          retryHeaders.set("Authorization", `Bearer ${nextToken}`);
+          return apiRequest<T>(path, { ...options, headers: retryHeaders }, true);
+        }
+      }
       clearSession();
       window.dispatchEvent(new Event("msf-auth-expired"));
     }

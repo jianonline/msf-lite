@@ -234,13 +234,11 @@ func (sm *ServiceManager) Start(ctx context.Context, name string) (ServiceStatus
 		}
 	}()
 	timer := time.NewTimer(300 * time.Millisecond)
+	defer timer.Stop()
 	exitedDuringStartup := false
 	select {
 	case <-waitDone:
 		exitedDuringStartup = true
-		if !timer.Stop() {
-			<-timer.C
-		}
 	case <-timer.C:
 		select {
 		case <-waitDone:
@@ -419,7 +417,9 @@ func (sm *ServiceManager) stopLocked(ctx context.Context, name string, persistDe
 }
 
 func (sm *ServiceManager) Restart(ctx context.Context, name string) (ServiceStatus, error) {
-	_, _ = sm.stop(ctx, name, false)
+	if st, err := sm.stop(ctx, name, false); err != nil {
+		return st, err
+	}
 	return sm.Start(ctx, name)
 }
 

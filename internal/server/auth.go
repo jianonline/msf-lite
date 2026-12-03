@@ -278,7 +278,7 @@ func (a *App) authenticateRequest(r *http.Request) (*AuthIdentity, error) {
 func (a *App) authenticateJWT(tokenStr string) (*AuthIdentity, error) {
 	token, err := jwt.ParseWithClaims(tokenStr, &Claims{}, func(token *jwt.Token) (any, error) {
 		return a.currentSecret(), nil
-	})
+	}, jwt.WithValidMethods([]string{jwt.SigningMethodHS256.Alg()}))
 	if err != nil || !token.Valid {
 		return nil, errors.New("invalid jwt")
 	}
@@ -402,6 +402,21 @@ func (a *App) recordLoginFailure(r *http.Request, username string) {
 			if now.Sub(rec.WindowStart) > loginLockoutWindow && now.After(rec.LockedUntil) {
 				delete(a.loginFailures, k)
 			}
+		}
+		// Enforce hard memory cap if still full during high-cardinality brute force.
+		for len(a.loginFailures) >= loginLimiterMaxBuckets {
+			var oldestKey string
+			var oldestTime time.Time
+			for k, rec := range a.loginFailures {
+				if oldestKey == "" || rec.WindowStart.Before(oldestTime) {
+					oldestKey = k
+					oldestTime = rec.WindowStart
+				}
+			}
+			if oldestKey == "" {
+				break
+			}
+			delete(a.loginFailures, oldestKey)
 		}
 	}
 	bump := func(key string, limit int) {
@@ -560,6 +575,23 @@ func (a *App) handleLogin(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) handleLogout(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		RefreshToken string `json:"refresh_token"`
+		Refresh      string `json:"refresh"`
+	}
+	if r.Body != nil {
+		defer r.Body.Close()
+		_ = json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&req)
+	}
+	refresh := strings.TrimSpace(req.RefreshToken)
+	if refresh == "" {
+		refresh = strings.TrimSpace(req.Refresh)
+	}
+	if refresh != "" {
+		_, _ = a.DB.Exec(`update refresh_tokens set revoked=true where token_hash=? and revoked=false`, tokenHash(refresh))
+	} else if u := currentUser(r); u != nil {
+		_, _ = a.DB.Exec(`update refresh_tokens set revoked=true where user_id=? and revoked=false`, u.ID)
+	}
 	clearUIAuthCookie(w)
 	writeJSON(w, http.StatusOK, map[string]any{"success": true})
 }
@@ -596,8 +628,8 @@ func (a *App) handleRefresh(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	u, err := a.userByID(userID)
-	if err != nil {
-		writeError(w, http.StatusUnauthorized, "unauthorized", "user not found")
+	if err != nil || !u.IsActive {
+		writeError(w, http.StatusUnauthorized, "unauthorized", "user not found or inactive")
 		return
 	}
 	if refreshAuthVersion != u.AuthVersion {

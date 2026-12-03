@@ -27,16 +27,37 @@ var setupApplyProxyNetworkState = func(a *App, ctx context.Context, cfg SetupCon
 	return err
 }
 
+const setupActivatedSettingKey = "setup.activated"
+
+func (a *App) setupNeedsRecovery() bool {
+	if !a.IsInitialized() {
+		return false
+	}
+	cfg, ok := a.latestSetupConfig()
+	if !ok {
+		return false
+	}
+	cfg.defaults()
+	return len(a.setupMissingComponentsForConfig(cfg)) > 0
+}
+
+func (a *App) allowPublicSetupCompletion() bool {
+	if !a.IsInitialized() {
+		return true
+	}
+	if a.setting(setupActivatedSettingKey, "") == "false" {
+		return true
+	}
+	return a.setupNeedsRecovery()
+}
+
 func (a *App) handleSetupCheck(w http.ResponseWriter, r *http.Request) {
 	initialized := a.IsInitialized()
 	missing := []string{}
-	var existing map[string]any
 	if initialized {
 		if cfg, ok := a.latestSetupConfig(); ok {
 			cfg.defaults()
-			a.applyMihomoProviderFieldsFromEffectiveConfig(&cfg)
 			missing = a.setupMissingComponentsForConfig(cfg)
-			existing = setupConfigPayload(cfg, true)
 		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
@@ -46,7 +67,6 @@ func (a *App) handleSetupCheck(w http.ResponseWriter, r *http.Request) {
 		"needs_recovery":     initialized && len(missing) > 0,
 		"needs_download":     len(missing) > 0,
 		"download_component": missing,
-		"existing_config":    existing,
 	})
 }
 
@@ -480,11 +500,13 @@ func (a *App) handleSetupInitialize(w http.ResponseWriter, r *http.Request) {
 	if err := a.validateProxyModeRuntimeState(cfg); err != nil {
 		_, _ = a.DB.Exec(`delete from system_setups where id=?`, setupID)
 		a.Services.setDesired("mihomo", false)
+		a.Services.setDesired("singbox", false)
 		a.Services.setDesired("mosdns", false)
 		a.setSetting(nftDesiredKey, "false")
 		writeError(w, http.StatusConflict, "proxy_mode_mismatch", err.Error())
 		return
 	}
+	a.setSetting(setupActivatedSettingKey, "false")
 	a.audit(nil, "setup.initialize", "system", cfg.Username, true, "")
 	missing := a.setupMissingComponentsForConfig(cfg)
 	writeJSON(w, http.StatusOK, map[string]any{
@@ -510,7 +532,7 @@ func (a *App) insertInitializedSetup(cfg SetupConfig) (int64, error) {
 	now := time.Now()
 	res, err := a.DB.Exec(`insert into system_setups(created_at,updated_at,username,email,timezone,web_port,amd64v3_enabled,selected_interface,mihomo_core_type,auto_set_dns,dns_on,dns_off,enable_ipv6,fake_ip_range_v4,fake_ip_range_v6,linux_proxy_mode,nft_proxy_policy,proxy_core,mos_dns_enabled,subscription_urls,mihomo_proxies,github_proxy_enabled,github_https_proxy,github_http_proxy,github_socks5_proxy,github_accelerator_enabled,github_accelerator_url,is_initialized)
 		values(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,true)`,
-		now, now, cfg.Username, cfg.Email, cfg.Timezone, cfg.WebPort, cfg.AMD64v3Enabled, cfg.SelectedInterface, cfg.MihomoCoreType, cfg.AutoSetDNS, cfg.DNSOn, cfg.DNSOff, cfg.EnableIPv6, cfg.FakeIPRangeV4, cfg.FakeIPRangeV6, cfg.LinuxProxyMode, cfg.NFTProxyPolicy, "mihomo", true, cfg.SubscriptionURLs, cfg.MihomoProxies, cfg.GitHubProxyEnabled, cfg.GitHubHTTPSProxy, cfg.GitHubHTTPProxy, cfg.GitHubSocks5Proxy, cfg.GitHubAcceleratorEnabled, cfg.GitHubAcceleratorURL)
+		now, now, cfg.Username, cfg.Email, cfg.Timezone, cfg.WebPort, cfg.AMD64v3Enabled, cfg.SelectedInterface, cfg.MihomoCoreType, cfg.AutoSetDNS, cfg.DNSOn, cfg.DNSOff, cfg.EnableIPv6, cfg.FakeIPRangeV4, cfg.FakeIPRangeV6, cfg.LinuxProxyMode, cfg.NFTProxyPolicy, normalizeProxyCore(cfg.ProxyCore), cfg.MosDNSEnabled, cfg.SubscriptionURLs, cfg.MihomoProxies, cfg.GitHubProxyEnabled, cfg.GitHubHTTPSProxy, cfg.GitHubHTTPProxy, cfg.GitHubSocks5Proxy, cfg.GitHubAcceleratorEnabled, cfg.GitHubAcceleratorURL)
 	if err != nil {
 		return 0, err
 	}
@@ -814,6 +836,7 @@ func (a *App) handleSetupActivate(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
+	a.setSetting(setupActivatedSettingKey, "true")
 	writeJSON(w, http.StatusOK, map[string]any{
 		"success":            true,
 		"port_changed":       false,

@@ -2,9 +2,11 @@ package server
 
 import (
 	"embed"
+	"encoding/json"
 	"io/fs"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -200,10 +202,29 @@ func (a *App) zashboardSetupQuery(r *http.Request) string {
 	return q
 }
 
+func isLoopbackRemotePeer(r *http.Request) bool {
+	if r == nil {
+		return false
+	}
+	host := strings.TrimSpace(r.RemoteAddr)
+	if h, _, err := net.SplitHostPort(host); err == nil {
+		host = h
+	}
+	addr, err := netip.ParseAddr(strings.Trim(host, "[]"))
+	return err == nil && addr.Unmap().IsLoopback()
+}
+
 func requestHostName(r *http.Request) string {
 	host := r.Host
-	if forwarded := strings.TrimSpace(r.Header.Get("X-Forwarded-Host")); forwarded != "" {
-		host = forwarded
+	if isLoopbackRemotePeer(r) {
+		if forwarded := strings.TrimSpace(r.Header.Get("X-Forwarded-Host")); forwarded != "" {
+			if idx := strings.Index(forwarded, ","); idx >= 0 {
+				forwarded = strings.TrimSpace(forwarded[:idx])
+			}
+			if forwarded != "" {
+				host = forwarded
+			}
+		}
 	}
 	if h, _, err := net.SplitHostPort(host); err == nil {
 		host = h
@@ -221,19 +242,29 @@ func serveJavaScript(w http.ResponseWriter, body string) {
 	_, _ = w.Write([]byte(body))
 }
 
+func jsStringLiteral(value string) string {
+	b, err := json.Marshal(value)
+	if err != nil {
+		return `""`
+	}
+	// Escape HTML-sensitive characters so inline <script> injection cannot break out.
+	s := strings.ReplaceAll(string(b), "<", `\u003c`)
+	s = strings.ReplaceAll(s, ">", `\u003e`)
+	s = strings.ReplaceAll(s, "&", `\u0026`)
+	return s
+}
+
 func (a *App) zashboardAutoBackendScript(r *http.Request) string {
 	authorized := a.canExposeZashboardSecret(r)
 	secret := ""
 	hasSecret := "0"
 	if authorized {
 		hasSecret = "1"
-		if raw := a.activeControllerSecret(); raw != "" {
-			secret = urlQueryEscape(raw)
-		}
+		secret = a.activeControllerSecret()
 	}
-	out := strings.ReplaceAll(zashboardAutoBackendScriptTemplate, "__MSF_HOST__", urlQueryEscape(requestHostName(r)))
-	out = strings.ReplaceAll(out, "__MSF_PORT__", urlQueryEscape(a.activeControllerPort()))
-	out = strings.ReplaceAll(out, "__MSF_SECRET__", secret)
+	out := strings.ReplaceAll(zashboardAutoBackendScriptTemplate, "__MSF_HOST_JSON__", jsStringLiteral(requestHostName(r)))
+	out = strings.ReplaceAll(out, "__MSF_PORT_JSON__", jsStringLiteral(a.activeControllerPort()))
+	out = strings.ReplaceAll(out, "__MSF_SECRET_JSON__", jsStringLiteral(secret))
 	out = strings.ReplaceAll(out, "__MSF_HAS_SECRET__", hasSecret)
 	return out
 }
@@ -248,9 +279,9 @@ const zashboardAutoBackendScriptTemplate = `<script id="msf-zashboard-auto-backe
     if (!window.localStorage) return
     var listKey = "setup/api-list"
     var activeKey = "setup/active-uuid"
-    var presetHost = decodeURIComponent("__MSF_HOST__")
-    var presetPort = decodeURIComponent("__MSF_PORT__") || "9090"
-    var presetSecret = decodeURIComponent("__MSF_SECRET__")
+    var presetHost = __MSF_HOST_JSON__
+    var presetPort = __MSF_PORT_JSON__ || "9090"
+    var presetSecret = __MSF_SECRET_JSON__
     var hasPresetSecret = "__MSF_HAS_SECRET__" === "1"
     var host = presetHost || window.location.hostname || "127.0.0.1"
     var loopback = function (value) {
