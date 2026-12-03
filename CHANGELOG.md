@@ -1,5 +1,35 @@
 # 更新日志
 
+## v0.2.20 - 2026-12-03
+
+### 中文
+
+- **初始化与认证安全加固**：
+  - 收紧初始化后 `/api/v1/setup/*` 公开接口边界：`/api/v1/setup/check` 移除 `existing_config` 敏感字段（不再向未登录请求暴露订阅链接、手动节点凭据及管理员信息）；初始化完成后将 `system-info`、`network-interfaces`、`privilege`、`preflight`、`initialize` 锁定为需管理员鉴权；通过 `setup.activated` 与恢复状态控制组件下载和激活窗口期，激活完成后自动关闭免鉴权。
+  - 加固认证与路径边界：JWT 校验显式限定 `HS256`；登出接口吊销对应 `refresh_tokens`；刷新接口拦截禁用用户；登录失败限流表增加硬上限淘汰防止高基数爆破 OOM；`safePath` 增加软链接解析校验防止越权读写；HTTP 日志客户端 IP 复用 `authClientAddr` 防止伪造转发头。
+- **核心持久化、进程并发与配置可靠性修复**：
+  - 修复 `insertInitializedSetup` 硬编码写入 `"mihomo"` 与 `true` 导致修改系统设置时 `proxy_core` 被静默重置回 Mihomo 的严重问题。
+  - 修复 `ServiceManager.Start` 在 Go 1.24 下使用 `if !timer.Stop() { <-timer.C }` 导致持有 `sm.mu` 永久死锁的风险；修复 `ServiceManager.Restart` 忽略停止错误的问题。
+  - 加固组件与配置上传（增加 `http.MaxBytesReader`、8 MiB 内存缓冲阈值与超限检查，修复组件重启吞错问题）；修复 `handleConfigBackups` 潜在 nil 指针解引用，并将 `handleConfigBackup` 改为流式落盘打包（`zipDirToFile`）。
+  - 修复 Zashboard 自动注入脚本使用 `url.QueryEscape` + `decodeURIComponent` 破坏含空格密码的问题（改用 `json.Marshal` 字面量），并限制 `X-Forwarded-Host` 仅在回环反代时可信；同步修正根 `msf.plg` 的仓库与作者元数据为 `jianonline/msf-lite`。
+- **前端会话续期、重连保护与全局容错**：
+  - `web/src/lib/api.ts` 接入 401 单飞自动 Refresh Token 续期并重试请求，避免持有有效 Refresh Token 时仍被直接踢出登录。
+  - `useMihomoTrafficStream` 流量 WebSocket 增加指数退避、重试上限与鉴权失效中止逻辑，并在 `web/src/App.tsx` 外层补充全局 `AppErrorBoundary` 防止单页异常整站白屏。
+
+### English
+
+- **Setup & Authentication Security Hardening**:
+  - Lock down post-initialization `/api/v1/setup/*` endpoints: remove sensitive `existing_config` fields (subscription URLs, manual proxy credentials, admin info) from `/api/v1/setup/check`; require admin authentication for `system-info`, `network-interfaces`, `privilege`, `preflight`, and `initialize` once initialized; gate `download` and `activate` behind `setup.activated` and recovery state.
+  - Harden auth and path boundaries: restrict JWT verification explicitly to `HS256`, revoke `refresh_tokens` on logout, reject inactive users on token refresh, enforce a hard cap on the login rate-limiter map, validate symlink targets in `safePath`, and reuse `authClientAddr` in HTTP request logging.
+- **Core Persistence, Process Concurrency & Config Reliability Fixes**:
+  - Fix `insertInitializedSetup` hardcoding `"mihomo"` and `true`, which silently reset `proxy_core` back to Mihomo whenever setup settings were updated.
+  - Fix Go 1.24 `if !timer.Stop() { <-timer.C }` deadlock risk under `sm.mu` in `ServiceManager.Start` and stop swallowing stop errors in `ServiceManager.Restart`.
+  - Add `http.MaxBytesReader`, 8 MiB multipart memory cap, and size checks to component/config uploads; capture restart errors after component upload; guard `entry.Info()` in `handleConfigBackups` and stream config backups directly to disk (`zipDirToFile`).
+  - Fix Zashboard auto-backend script corrupting secrets containing spaces by injecting `json.Marshal` literals, trust `X-Forwarded-Host` only from loopback reverse proxies, and update root `msf.plg` metadata to `jianonline/msf-lite`.
+- **Frontend Token Refresh, Reconnect Backoff & Error Boundary**:
+  - Wire single-flight `/api/v1/auth/refresh` retry on HTTP 401 in `web/src/lib/api.ts`.
+  - Add exponential backoff, retry cap, and auth-expiry stop handling to `useMihomoTrafficStream`, and wrap routes in a root `AppErrorBoundary` in `web/src/App.tsx`.
+
 ## v0.2.19 - 2026-12-03
 
 ### 中文
