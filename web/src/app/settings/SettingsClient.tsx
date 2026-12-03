@@ -30,13 +30,11 @@ import {
   TriangleAlert,
   Upload,
   User,
-  Users,
   X,
   XCircle,
   type LucideIcon,
 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
-import { UsersSettingsPanel } from "@/app/users/page";
 import { ToastStack, useToaster } from "@/components/Toaster";
 import { GlassSurface } from "@/components/liquid-glass/GlassSurface";
 import { ModalViewport } from "@/components/liquid-glass/ModalViewport";
@@ -84,7 +82,7 @@ import { buildSkinCSSTemplate } from "@/lib/skinTemplate";
 import { GitHubAcceleratorCard } from "@/app/settings/GitHubAcceleratorCard";
 import { GameUdpBypassCard } from "@/app/settings/GameUdpBypassCard";
 
-type TabId = "profile" | "system" | "users" | "appearance" | "update" | "reset";
+type TabId = "profile" | "system" | "appearance" | "update" | "reset";
 type ThemeMode = "light" | "dark" | "system";
 type GlassSceneMode = "dynamic" | "static" | "neutral";
 type GlassQuality = "full" | "balanced" | "reduced";
@@ -259,7 +257,6 @@ interface NetworkInterfaceInfo {
 const tabs: Array<{ id: TabId; label: string; Icon: LucideIcon }> = [
   { id: "profile", label: "个人中心", Icon: User },
   { id: "system", label: "系统管理", Icon: Settings },
-  { id: "users", label: "用户管理", Icon: Users },
   { id: "appearance", label: "外观设置", Icon: Palette },
   { id: "update", label: "系统更新", Icon: RefreshCw },
   { id: "reset", label: "重置系统", Icon: ShieldAlert },
@@ -843,7 +840,7 @@ function ProfileTab({ showToast }: { showToast: (message: string) => void }) {
       <Card title="个人信息" Icon={User}>
         <div className="grid gap-4 md:grid-cols-4">
           <PlainInfo label="用户名" value={profile.username || "-"} />
-          <PlainInfo label="角色" value={profile.role || "-"} badge />
+          <PlainInfo label="身份" value="管理员" badge />
           <PlainInfo label="显示名称" value={profile.display_name || "未设置"} />
           <PlainInfo label="邮箱" value={profile.email || "未设置"} />
         </div>
@@ -3688,11 +3685,11 @@ export function SettingsClient({ initialTab }: { initialTab: TabId }) {
   const { user } = useAuth();
   const [activeTab, setActiveTab] = useState<TabId>(initialTab);
   const isAdmin = user?.role === "admin";
-  const visibleTabs = tabs.filter((tab) => (tab.id !== "users" && tab.id !== "appearance") || isAdmin);
+  const visibleTabs = tabs.filter((tab) => tab.id !== "appearance" || isAdmin);
 
   const changeTab = (tab: TabId) => {
     setActiveTab(tab);
-    const url = tab === "users" ? "/settings/users" : tab === "profile" ? "/settings?tab=profile" : `/settings?tab=${tab}`;
+    const url = tab === "profile" ? "/settings?tab=profile" : `/settings?tab=${tab}`;
     window.history.replaceState(null, "", url);
   };
 
@@ -3727,7 +3724,6 @@ export function SettingsClient({ initialTab }: { initialTab: TabId }) {
         <div role="tabpanel" className="mt-2 animate-slide-up">
           {activeTab === "profile" && <ProfileTab showToast={showToast} />}
           {activeTab === "system" && <SystemTab showToast={showToast} isAdmin={isAdmin} />}
-          {activeTab === "users" && (isAdmin ? <UsersSettingsPanel /> : <SolidPlate tone="strong" className="rounded-[19.2px] p-6 text-sm text-muted-foreground">当前账号没有用户管理权限。</SolidPlate>)}
           {activeTab === "appearance" && (isAdmin ? <AppearanceTab showToast={showToast} /> : <SolidPlate tone="strong" className="rounded-[19.2px] p-6 text-sm text-muted-foreground">仅管理员可以修改实例外观设置。</SolidPlate>)}
           {activeTab === "update" && <UpdateTab showToast={showToast} onNavigateSystem={() => changeTab("system")} />}
           {activeTab === "reset" && <ResetTab showToast={showToast} />}

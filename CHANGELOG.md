@@ -1,5 +1,29 @@
 # 更新日志
 
+## v0.2.17 - 2026-12-03
+
+### 中文
+
+- **精简为单管理员模型（移除冗余多角色）**：
+  - 后端收口为单管理员模式（仅保留 `admin` 角色，禁止创建多余账号与分配 `operator`/`viewer`/`guest` 角色，API Token 仍保留 `admin`/`operate`/`read` 自动化作用域）。
+  - 前端移除系统设置中的「用户管理」页签与顶部头像下拉菜单中的「用户管理」入口，兼容旧路径 `/settings/users` 自动跳转至 `/settings?tab=profile`；个人中心与顶栏统一展示「管理员」身份，精简账号与密码管理体验。
+- **修复核心冲突、统一代理接口与并发竞态 Bug**：
+  - 修复 `POST /api/v1/services/start-all` / `restart-all` 同时遍历启动 `mihomo` 与 `singbox` 导致两个代理核心互相抢占杀死或报错的严重问题，批量启动/重启改为仅操作 `mosdns` 与当前生效代理核心。
+  - 修复统一代理接口 `/api/v1/proxy`、`/api/v1/proxy/{status,overview,stats,traffic,connections,proxies,rules,logs,config}` 及 `/api/v1/services/proxy` 在 Sing-Box 模式下仍硬编码返回 Mihomo 数据的问题，改为随当前代理核心动态分派。
+  - 为 Sing-Box 配置写入、节点保存、规则保存、Mihomo 同步与订阅刷新补充 `configApplyMu` 并发互斥保护（订阅网络拉取在锁外执行，避免阻塞其他操作），杜绝并发写覆盖。
+  - 在 Sing-Box 模式下为仪表盘「订阅流量统计」「规则命中统计」组件补充「仅 Mihomo 核心」说明提示。
+
+### English
+
+- **Simplify to Single-Admin Account Model**:
+  - Enforce a single-admin user model on the backend (only `admin` role is accepted; extra user creation returns `400 single_admin_only`; API token scopes `admin`/`operate`/`read` remain supported for automation).
+  - Remove the multi-user "用户管理" tab and header menu entry, redirect `/settings/users` to `/settings?tab=profile`, and display the single administrator identity cleanly across the header and profile settings.
+- **Fix Core Batch Conflict, Unified Proxy Routes, and Config Concurrency**:
+  - Fix `POST /api/v1/services/start-all` and `restart-all` attempting to launch both `mihomo` and `singbox` (which killed the peer core or failed when only one core was installed); batch start/restart now operates exclusively on `mosdns` + the active proxy core.
+  - Make `proxySnapshot()` and `/api/v1/proxy/{status,overview,stats,traffic,connections,proxies,rules,logs,config}` dynamically dispatch to Sing-Box when Sing-Box is active.
+  - Serialize Sing-Box config, node, rule, sync, and subscription-refresh mutations with `configApplyMu` (fetching remote subscriptions outside the lock) to prevent concurrent overwrites.
+  - Clearly annotate Mihomo-only dashboard widgets (`mihomo-provider-traffic`, `mihomo-rule-hits`) when Sing-Box is active.
+
 ## v0.2.16 - 2026-12-03
 
 ### 中文

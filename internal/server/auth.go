@@ -471,8 +471,7 @@ func (a *App) canExposeZashboardSecret(r *http.Request) bool {
 		if id == nil || id.User == nil || !id.User.IsActive {
 			return false
 		}
-		role := strings.ToLower(strings.TrimSpace(id.User.Role))
-		if role != "admin" && role != "operator" {
+		if !strings.EqualFold(strings.TrimSpace(id.User.Role), "admin") {
 			return false
 		}
 		if id.AuthType == "api_token" && normalizeTokenScope(id.TokenScope) == "read" {
@@ -500,9 +499,8 @@ func (a *App) handleUISession(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnauthorized, "unauthorized", "请提供认证令牌")
 		return
 	}
-	role := strings.ToLower(strings.TrimSpace(id.User.Role))
-	if (role != "admin" && role != "operator") || (id.AuthType == "api_token" && normalizeTokenScope(id.TokenScope) == "read") {
-		writeError(w, http.StatusForbidden, "forbidden", "当前角色无权获取控制面板凭据")
+	if !strings.EqualFold(strings.TrimSpace(id.User.Role), "admin") || (id.AuthType == "api_token" && normalizeTokenScope(id.TokenScope) == "read") {
+		writeError(w, http.StatusForbidden, "forbidden", "当前凭据无权获取控制面板密码")
 		return
 	}
 	token, err := a.makeToken(id.User, 24*time.Hour)
@@ -686,12 +684,12 @@ func (a *App) authorizeRequest(identity *AuthIdentity, r *http.Request) bool {
 	if identity == nil || identity.User == nil || !identity.User.IsActive {
 		return false
 	}
+	if identity.AuthType == "local_menubar" {
+		return localMenuBarAllows(r.Method, r.URL.Path)
+	}
 	u := identity.User
 	if !roleAllows(u.Role, r.Method, r.URL.Path) {
 		return false
-	}
-	if identity.AuthType == "local_menubar" {
-		return localMenuBarAllows(r.Method, r.URL.Path)
 	}
 	if identity.AuthType != "api_token" {
 		return true
@@ -699,33 +697,10 @@ func (a *App) authorizeRequest(identity *AuthIdentity, r *http.Request) bool {
 	return tokenScopeAllows(identity.TokenScope, r.Method, r.URL.Path)
 }
 
+// MSF Lite uses a single-admin user model; fine-grained API automation
+// permissions are handled via API token scopes (admin/operate/read).
 func roleAllows(role, method, path string) bool {
-	role = strings.ToLower(strings.TrimSpace(role))
-	if role == "" {
-		role = "guest"
-	}
-	if role == "admin" {
-		return true
-	}
-	if selfServiceAllows(method, path) {
-		return true
-	}
-	if path == "/api/v1/settings/profile" {
-		return role != "guest"
-	}
-	if path == "/api/v1/settings/appearance" || path == "/api/v1/settings/proxy-page" {
-		return method == http.MethodGet && role != "guest"
-	}
-	if role == "operator" {
-		return operatorAllows(method, path)
-	}
-	if role == "viewer" {
-		return viewerAllows(method, path)
-	}
-	if role == "guest" {
-		return guestAllows(method, path)
-	}
-	return false
+	return strings.EqualFold(strings.TrimSpace(role), "admin")
 }
 
 func operatorAllows(method, path string) bool {
@@ -749,43 +724,6 @@ func operatorAllows(method, path string) bool {
 		return false
 	}
 	return true
-}
-
-func viewerAllows(method, path string) bool {
-	if method == http.MethodPost && path == "/api/v1/system/diagnostics/run" {
-		return true
-	}
-	if method != http.MethodGet {
-		return false
-	}
-	deniedPrefixes := []string{
-		"/api/v1/users",
-		"/api/v1/settings",
-		"/api/v1/audit-logs",
-		"/api/v1/api-tokens",
-	}
-	for _, prefix := range deniedPrefixes {
-		if strings.HasPrefix(path, prefix) {
-			return false
-		}
-	}
-	return strings.HasPrefix(path, "/api/v1/version") ||
-		strings.HasPrefix(path, "/api/v1/monitor") ||
-		strings.HasPrefix(path, "/api/v1/services") ||
-		strings.HasPrefix(path, "/api/v1/logs") ||
-		strings.HasPrefix(path, "/api/v1/events/logs") ||
-		strings.HasPrefix(path, "/api/v1/config") ||
-		strings.HasPrefix(path, "/api/v1/history") ||
-		strings.HasPrefix(path, "/api/v1/mosdns") ||
-		strings.HasPrefix(path, "/api/v1/mihomo") ||
-		strings.HasPrefix(path, "/api/v1/singbox") ||
-		strings.HasPrefix(path, "/api/v1/sing-box") ||
-		strings.HasPrefix(path, "/api/v1/network/runtime") ||
-		strings.HasPrefix(path, "/api/v1/network/info") ||
-		strings.HasPrefix(path, "/api/v1/netlink/nftables/status") ||
-		strings.HasPrefix(path, "/api/v1/system/diagnostics") ||
-		strings.HasPrefix(path, "/api/v1/update") ||
-		strings.HasPrefix(path, "/api/v1/component-updates")
 }
 
 func normalizeTokenScope(scope string) string {
@@ -895,18 +833,6 @@ func readScopeAllows(method, path string) bool {
 		}
 	}
 	return false
-}
-
-func guestAllows(method, path string) bool {
-	if method != http.MethodGet {
-		return false
-	}
-	return path == "/api/v1/version" ||
-		path == "/api/v1/auth/me" ||
-		path == "/api/v1/profile" ||
-		path == "/api/v1/monitor/system" ||
-		path == "/api/v1/monitor/hardware" ||
-		path == "/api/v1/license-activation/status"
 }
 
 func passwordMatches(hash, supplied string) bool {

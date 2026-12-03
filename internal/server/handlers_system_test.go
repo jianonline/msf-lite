@@ -547,18 +547,18 @@ func TestNetworkExitHTTPClientUsesConfiguredProxy(t *testing.T) {
 
 func TestAppearanceCustomCSSRequiresAdmin(t *testing.T) {
 	app := newTestApp(t)
-	viewer := tokenForRole(t, app, "viewer")
 	admin := tokenForRole(t, app, "admin")
+	readToken := createAPITokenForTest(t, app, admin, map[string]any{"name": "appearance-read", "scope": "read"})
 
-	denied := requestJSON(t, app, http.MethodPut, "/api/v1/settings/appearance", viewer, map[string]any{
+	denied := requestJSON(t, app, http.MethodPut, "/api/v1/settings/appearance", readToken, map[string]any{
 		"custom_css": "body { display: none }",
 	})
 	if denied.Code != http.StatusForbidden {
-		t.Fatalf("viewer custom_css write = %d, want 403: %s", denied.Code, denied.Body.String())
+		t.Fatalf("read token custom_css write = %d, want 403: %s", denied.Code, denied.Body.String())
 	}
-	after := requestJSON(t, app, http.MethodGet, "/api/v1/settings/appearance", viewer, nil)
-	if strings.Contains(after.Body.String(), "display: none") {
-		t.Fatal("rejected viewer custom_css write leaked into global appearance")
+	after := requestJSON(t, app, http.MethodGet, "/api/v1/settings/appearance", readToken, nil)
+	if after.Code != http.StatusOK || strings.Contains(after.Body.String(), "display: none") {
+		t.Fatalf("rejected read token custom_css write leaked or GET failed: status=%d body=%s", after.Code, after.Body.String())
 	}
 
 	allowed := requestJSON(t, app, http.MethodPut, "/api/v1/settings/appearance", admin, map[string]any{
@@ -569,9 +569,9 @@ func TestAppearanceCustomCSSRequiresAdmin(t *testing.T) {
 	}
 
 	// 实例外观的任何字段均仅管理员可写。
-	themeOnly := requestJSON(t, app, http.MethodPut, "/api/v1/settings/appearance", viewer, map[string]any{"theme": "light"})
+	themeOnly := requestJSON(t, app, http.MethodPut, "/api/v1/settings/appearance", readToken, map[string]any{"theme": "light"})
 	if themeOnly.Code != http.StatusForbidden {
-		t.Fatalf("viewer theme write = %d, want 403: %s", themeOnly.Code, themeOnly.Body.String())
+		t.Fatalf("read token theme write = %d, want 403: %s", themeOnly.Code, themeOnly.Body.String())
 	}
 }
 

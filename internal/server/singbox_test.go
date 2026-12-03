@@ -1175,7 +1175,7 @@ func TestSingBoxOverviewAnyTLSLinkAndDelayModes(t *testing.T) {
 func TestSingBoxControllerSecretAndZashboardAutoBackend(t *testing.T) {
 	app := newTestApp(t)
 	adminToken := tokenForRole(t, app, "admin")
-	viewerToken := tokenForRole(t, app, "viewer")
+	readToken := createAPITokenForTest(t, app, adminToken, map[string]any{"name": "ro-monitor", "scope": "read"})
 
 	// Switch active proxy core to singbox.
 	cfg := SetupConfig{Username: "root", ProxyCore: "singbox"}
@@ -1184,7 +1184,7 @@ func TestSingBoxControllerSecretAndZashboardAutoBackend(t *testing.T) {
 		t.Fatalf("insertSetupSnapshot: %v", err)
 	}
 
-	// 1. Admin GET /api/v1/singbox/status includes controller_secret & zashboard_url; viewer does NOT receive controller_secret.
+	// 1. Admin GET /api/v1/singbox/status includes controller_secret & zashboard_url; read-scoped token does NOT receive controller_secret.
 	recAdmin := requestJSON(t, app, http.MethodGet, "/api/v1/singbox/status", adminToken, nil)
 	if recAdmin.Code != http.StatusOK {
 		t.Fatalf("admin singbox status code=%d body=%s", recAdmin.Code, recAdmin.Body.String())
@@ -1207,28 +1207,28 @@ func TestSingBoxControllerSecretAndZashboardAutoBackend(t *testing.T) {
 		t.Fatalf("expected non-empty initial controller_secret for admin, got %v", adminStatus.Data["controller_secret"])
 	}
 
-	recViewer := requestJSON(t, app, http.MethodGet, "/api/v1/singbox/status", viewerToken, nil)
-	if recViewer.Code != http.StatusOK {
-		t.Fatalf("viewer singbox status code=%d body=%s", recViewer.Code, recViewer.Body.String())
+	recRead := requestJSON(t, app, http.MethodGet, "/api/v1/singbox/status", readToken, nil)
+	if recRead.Code != http.StatusOK {
+		t.Fatalf("read token singbox status code=%d body=%s", recRead.Code, recRead.Body.String())
 	}
-	var viewerStatus struct {
+	var readStatus struct {
 		Success bool           `json:"success"`
 		Data    map[string]any `json:"data"`
 	}
-	if err := json.Unmarshal(recViewer.Body.Bytes(), &viewerStatus); err != nil || !viewerStatus.Success {
-		t.Fatalf("decode viewer status: %v body=%s", err, recViewer.Body.String())
+	if err := json.Unmarshal(recRead.Body.Bytes(), &readStatus); err != nil || !readStatus.Success {
+		t.Fatalf("decode read token status: %v body=%s", err, recRead.Body.String())
 	}
-	if _, leaked := viewerStatus.Data["controller_secret"]; leaked {
-		t.Fatalf("viewer must not receive controller_secret, got %v", viewerStatus.Data["controller_secret"])
+	if _, leaked := readStatus.Data["controller_secret"]; leaked {
+		t.Fatalf("read-scoped token must not receive controller_secret, got %v", readStatus.Data["controller_secret"])
 	}
 
-	// 2. Non-admin cannot update controller secret; invalid secret with newline is rejected.
-	recDenied := requestJSON(t, app, http.MethodPut, "/api/v1/singbox/controller-secret", viewerToken, map[string]any{
+	// 2. Read-scoped token cannot update controller secret; invalid secret with newline is rejected.
+	recDenied := requestJSON(t, app, http.MethodPut, "/api/v1/singbox/controller-secret", readToken, map[string]any{
 		"secret":  "nope",
 		"restart": false,
 	})
 	if recDenied.Code != http.StatusForbidden {
-		t.Fatalf("expected 403 for viewer PUT controller-secret, got %d body=%s", recDenied.Code, recDenied.Body.String())
+		t.Fatalf("expected 403 for read token PUT controller-secret, got %d body=%s", recDenied.Code, recDenied.Body.String())
 	}
 	recBad := requestJSON(t, app, http.MethodPut, "/api/v1/singbox/controller-secret", adminToken, map[string]any{
 		"secret":  "bad\nsecret",
@@ -1487,5 +1487,102 @@ func TestAuditFixesAndOptimizationsV0216(t *testing.T) {
 	})
 	if recLocked.Code != http.StatusTooManyRequests || recLocked.Header().Get("Retry-After") == "" {
 		t.Fatalf("expected 429 with Retry-After after brute force, got code=%d retry=%q body=%s", recLocked.Code, recLocked.Header().Get("Retry-After"), recLocked.Body.String())
+	}
+}
+
+func TestSingleAdminAndUnifiedProxyRoutesV0217(t *testing.T) {
+	app := newTestApp(t)
+	adminToken := tokenForRole(t, app, "admin")
+
+	// 1. Single-admin model validation.
+	if !validUserRole("admin") || validUserRole("operator") || validUserRole("viewer") || validUserRole("guest") {
+		t.Fatal("validUserRole must only accept admin")
+	}
+	recExtra := requestJSON(t, app, http.MethodPost, "/api/v1/users", adminToken, map[string]any{
+		"username": "second_admin",
+		"password": "password1234",
+		"role":     "admin",
+	})
+	if recExtra.Code != http.StatusBadRequest || !strings.Contains(recExtra.Body.String(), "single_admin_only") {
+		t.Fatalf("expected 400 single_admin_only when creating extra user, got %d body=%s", recExtra.Code, recExtra.Body.String())
+	}
+
+	// 2. activeManagedServiceNames and batch start/restart only target mosdns + active proxy core.
+	cfg := SetupConfig{Username: "root", ProxyCore: "singbox", LinuxProxyMode: "tun"}
+	cfg.defaults()
+	if _, err := app.insertSetupSnapshot(cfg, true); err != nil {
+		t.Fatalf("insertSetupSnapshot: %v", err)
+	}
+	activeNames := app.activeManagedServiceNames()
+	if len(activeNames) != 2 || activeNames[0] != "mosdns" || activeNames[1] != "singbox" {
+		t.Fatalf("activeManagedServiceNames under singbox = %v, want [mosdns singbox]", activeNames)
+	}
+
+	recStartAll := requestJSON(t, app, http.MethodPost, "/api/v1/services/start-all", adminToken, nil)
+	if recStartAll.Code != http.StatusOK && recStartAll.Code != http.StatusInternalServerError {
+		t.Fatalf("start-all unexpected status=%d body=%s", recStartAll.Code, recStartAll.Body.String())
+	}
+	var startAllBody struct {
+		Services []struct {
+			Name string `json:"name"`
+		} `json:"services"`
+	}
+	if err := json.Unmarshal(recStartAll.Body.Bytes(), &startAllBody); err != nil {
+		t.Fatalf("decode start-all body: %v (%s)", err, recStartAll.Body.String())
+	}
+	seenServices := map[string]bool{}
+	for _, svc := range startAllBody.Services {
+		seenServices[svc.Name] = true
+	}
+	if seenServices["mihomo"] {
+		t.Fatalf("start-all under singbox must not attempt to start mihomo: %v", seenServices)
+	}
+	if !seenServices["singbox"] || !seenServices["mosdns"] {
+		t.Fatalf("start-all under singbox should include mosdns and singbox: %v", seenServices)
+	}
+
+	// 3. Unified /api/v1/proxy/* routes dispatch dynamically to Sing-Box when active.
+	mock := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/version":
+			_, _ = w.Write([]byte(`{"version":"1.11.4"}`))
+		case "/traffic":
+			_, _ = w.Write([]byte("{\"up\":512,\"down\":2048}\n"))
+		case "/connections":
+			_, _ = w.Write([]byte(`{"connections":[{"id":"sb-conn-1"}],"downloadTotal":2048,"uploadTotal":512}`))
+		case "/proxies":
+			_, _ = w.Write([]byte(`{"proxies":{"PROXY":{"name":"PROXY","type":"Selector","now":"SB-JP","all":["SB-JP"]}}}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer mock.Close()
+
+	cfgPath := filepath.Join(app.DataDir, filepath.FromSlash(singboxActiveConfigRelPath))
+	if err := os.MkdirAll(filepath.Dir(cfgPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	mockHost := strings.TrimPrefix(mock.URL, "http://")
+	sbDoc := `{"inbounds":[{"type":"mixed","tag":"mixed-in","listen":"0.0.0.0","listen_port":7877}],"outbounds":[{"type":"direct","tag":"direct"}],"experimental":{"clash_api":{"external_controller":"` + mockHost + `","secret":"sb-test-secret"}}}`
+	if err := os.WriteFile(cfgPath, []byte(sbDoc), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	recOverview := requestJSON(t, app, http.MethodGet, "/api/v1/proxy/overview", adminToken, nil)
+	if recOverview.Code != http.StatusOK || !strings.Contains(recOverview.Body.String(), `"core":"singbox"`) {
+		t.Fatalf("GET /api/v1/proxy/overview under singbox failed: code=%d body=%s", recOverview.Code, recOverview.Body.String())
+	}
+	recConns := requestJSON(t, app, http.MethodGet, "/api/v1/proxy/connections", adminToken, nil)
+	if recConns.Code != http.StatusOK || !strings.Contains(recConns.Body.String(), "sb-conn-1") {
+		t.Fatalf("GET /api/v1/proxy/connections under singbox failed: code=%d body=%s", recConns.Code, recConns.Body.String())
+	}
+	recProxies := requestJSON(t, app, http.MethodGet, "/api/v1/proxy/proxies", adminToken, nil)
+	if recProxies.Code != http.StatusOK || !strings.Contains(recProxies.Body.String(), "SB-JP") {
+		t.Fatalf("GET /api/v1/proxy/proxies under singbox failed: code=%d body=%s", recProxies.Code, recProxies.Body.String())
+	}
+	recTraffic := requestJSON(t, app, http.MethodGet, "/api/v1/proxy/traffic", adminToken, nil)
+	if recTraffic.Code != http.StatusOK || !strings.Contains(recTraffic.Body.String(), "2048") {
+		t.Fatalf("GET /api/v1/proxy/traffic under singbox failed: code=%d body=%s", recTraffic.Code, recTraffic.Body.String())
 	}
 }

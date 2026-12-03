@@ -421,6 +421,8 @@ func (a *App) handleSingBoxConfigPut(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
 		return
 	}
+	a.configApplyMu.Lock()
+	defer a.configApplyMu.Unlock()
 	if err := a.validateSingBoxConfigContent(r.Context(), req.Content); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]any{
 			"success": false,
@@ -764,6 +766,8 @@ func (a *App) handleSingBoxNodesPut(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
 		return
 	}
+	a.configApplyMu.Lock()
+	defer a.configApplyMu.Unlock()
 	existing := a.readSingBoxNodeStore()
 	byURL := map[string]SingBoxSubscription{}
 	for _, s := range existing.Subscriptions {
@@ -836,21 +840,37 @@ func (a *App) handleSingBoxNodesPut(w http.ResponseWriter, r *http.Request) {
 
 func (a *App) handleSingBoxSubscriptionRefresh(w http.ResponseWriter, r *http.Request) {
 	targetID := strings.TrimSpace(r.PathValue("id"))
+	snapshot := a.readSingBoxNodeStore()
+	type refreshOutcome struct {
+		nodes []map[string]any
+		err   error
+	}
+	outcomes := map[string]refreshOutcome{}
+	for _, sub := range snapshot.Subscriptions {
+		if targetID != "all" && sub.ID != targetID {
+			continue
+		}
+		nodes, err := a.fetchSingBoxSubscription(r.Context(), sub.URL)
+		outcomes[sub.ID] = refreshOutcome{nodes: nodes, err: err}
+	}
+
+	a.configApplyMu.Lock()
+	defer a.configApplyMu.Unlock()
 	store := a.readSingBoxNodeStore()
 	updated := 0
 	var errs []string
 	for i := range store.Subscriptions {
-		if targetID != "all" && store.Subscriptions[i].ID != targetID {
+		outcome, matched := outcomes[store.Subscriptions[i].ID]
+		if !matched {
 			continue
 		}
-		nodes, err := a.fetchSingBoxSubscription(r.Context(), store.Subscriptions[i].URL)
-		if err != nil {
-			store.Subscriptions[i].LastError = err.Error()
-			errs = append(errs, fmt.Sprintf("%s: %v", store.Subscriptions[i].Name, err))
+		if outcome.err != nil {
+			store.Subscriptions[i].LastError = outcome.err.Error()
+			errs = append(errs, fmt.Sprintf("%s: %v", store.Subscriptions[i].Name, outcome.err))
 			continue
 		}
-		store.Subscriptions[i].Nodes = nodes
-		store.Subscriptions[i].NodeCount = len(nodes)
+		store.Subscriptions[i].Nodes = outcome.nodes
+		store.Subscriptions[i].NodeCount = len(outcome.nodes)
 		store.Subscriptions[i].LastError = ""
 		store.Subscriptions[i].UpdatedAt = nowString()
 		updated++
@@ -901,6 +921,8 @@ func (a *App) handleSingBoxRulesPut(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
 		return
 	}
+	a.configApplyMu.Lock()
+	defer a.configApplyMu.Unlock()
 	existing := a.readSingBoxRuleStore()
 	next := SingBoxRuleStore{
 		ProxyGroups: req.ProxyGroups,
@@ -970,6 +992,8 @@ func (a *App) handleSingBoxSyncFromMihomo(w http.ResponseWriter, r *http.Request
 		Restart            bool `json:"restart"`
 	}
 	_ = decodeJSON(r, &req)
+	a.configApplyMu.Lock()
+	defer a.configApplyMu.Unlock()
 	report, err := a.syncSingBoxFromMihomo(r.Context(), req.FetchSubscriptions)
 	if err != nil {
 		writeJSON(w, http.StatusOK, map[string]any{

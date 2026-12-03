@@ -25,9 +25,9 @@ func completeProxyPageSettings() map[string]any {
 func TestProxyPageSettingsInstancePersistenceAndPermissions(t *testing.T) {
 	app := newTestApp(t)
 	admin := tokenForRole(t, app, "admin")
-	viewer := tokenForRole(t, app, "viewer")
+	readToken := createAPITokenForTest(t, app, admin, map[string]any{"name": "proxy-page-read", "scope": "read"})
 	path := "/api/v1/settings/proxy-page"
-	read := requestJSON(t, app, http.MethodGet, path, viewer, nil)
+	read := requestJSON(t, app, http.MethodGet, path, readToken, nil)
 	if read.Code != http.StatusOK || read.Body.String() != "{\"data\":null,\"success\":true}\n" {
 		t.Fatalf("initial GET = %d %s", read.Code, read.Body.String())
 	}
@@ -35,9 +35,9 @@ func TestProxyPageSettingsInstancePersistenceAndPermissions(t *testing.T) {
 	settings["sortBy"] = "delay-desc"
 	settings["groupOrder"] = []string{"B", "A"}
 	for _, method := range []string{http.MethodPut, http.MethodPost} {
-		denied := requestJSON(t, app, method, path, viewer, settings)
+		denied := requestJSON(t, app, method, path, readToken, settings)
 		if denied.Code != http.StatusForbidden {
-			t.Fatalf("viewer %s = %d", method, denied.Code)
+			t.Fatalf("read token %s = %d", method, denied.Code)
 		}
 	}
 	imported := requestJSON(t, app, http.MethodPost, path, admin, settings)
@@ -49,7 +49,7 @@ func TestProxyPageSettingsInstancePersistenceAndPermissions(t *testing.T) {
 	if res := requestJSON(t, app, http.MethodPost, path, admin, other); res.Code != http.StatusOK {
 		t.Fatalf("repeat import = %d", res.Code)
 	}
-	read = requestJSON(t, app, http.MethodGet, path, viewer, nil)
+	read = requestJSON(t, app, http.MethodGet, path, readToken, nil)
 	var body struct {
 		Data map[string]any `json:"data"`
 	}
@@ -68,7 +68,7 @@ func TestProxyPageSettingsInstancePersistenceAndPermissions(t *testing.T) {
 	if updated.Code != http.StatusOK {
 		t.Fatalf("admin PUT = %d %s", updated.Code, updated.Body.String())
 	}
-	read = requestJSON(t, app, http.MethodGet, path, viewer, nil)
+	read = requestJSON(t, app, http.MethodGet, path, readToken, nil)
 	if err := json.Unmarshal(read.Body.Bytes(), &body); err != nil {
 		t.Fatal(err)
 	}

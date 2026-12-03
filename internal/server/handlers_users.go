@@ -62,6 +62,10 @@ func (a *App) handleCreateUser(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusForbidden, "forbidden", "admin required")
 		return
 	}
+	if a.activeAdminCount() >= 1 {
+		writeError(w, http.StatusBadRequest, "single_admin_only", "当前为单管理员模式，系统仅保留一个管理员账号")
+		return
+	}
 	var req struct {
 		Username    string `json:"username"`
 		Password    string `json:"password"`
@@ -82,13 +86,14 @@ func (a *App) handleCreateUser(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "bad_request", "password must be at least 8 characters")
 		return
 	}
-	if req.Role == "" {
-		req.Role = "operator"
+	if strings.TrimSpace(req.Role) == "" {
+		req.Role = "admin"
 	}
 	if !validUserRole(req.Role) {
-		writeError(w, http.StatusBadRequest, "bad_request", "invalid role")
+		writeError(w, http.StatusBadRequest, "bad_request", "仅支持 admin 管理员角色")
 		return
 	}
+	req.Role = "admin"
 	hash, _ := bcrypt.GenerateFromPassword([]byte(normalizePasswordForStorage(req.Password)), bcrypt.DefaultCost)
 	now := time.Now()
 	res, err := a.DB.Exec(`insert into users(username,password,email,display_name,role,is_active,created_at,updated_at) values(?,?,?,?,?,true,?,?)`, req.Username, string(hash), req.Email, req.DisplayName, req.Role, now, now)
@@ -304,12 +309,7 @@ func (a *App) handleAuditLogs(w http.ResponseWriter, r *http.Request) {
 }
 
 func validUserRole(role string) bool {
-	switch strings.ToLower(strings.TrimSpace(role)) {
-	case "admin", "operator", "viewer", "guest":
-		return true
-	default:
-		return false
-	}
+	return strings.EqualFold(strings.TrimSpace(role), "admin")
 }
 
 func (a *App) adminCount() int {
@@ -324,21 +324,15 @@ func (a *App) userStats() map[string]any {
 	total := userRowCount(a.DB, "")
 	active := userRowCount(a.DB, "is_active=true")
 	inactive := userRowCount(a.DB, "is_active=false")
-	stats := map[string]any{"total": total, "active": active, "inactive": inactive, "disabled": inactive, "roles": map[string]int{}}
-	roles := map[string]int{"admin": 0, "operator": 0, "viewer": 0, "guest": 0}
-	rows, err := a.DB.Query(`select role,count(*) from users where deleted_at is null group by role`)
-	if err == nil {
-		defer rows.Close()
-		for rows.Next() {
-			var role string
-			var count int
-			_ = rows.Scan(&role, &count)
-			roles[role] = count
-			stats[role] = count
-		}
+	adminCount := a.adminCount()
+	return map[string]any{
+		"total":    total,
+		"active":   active,
+		"inactive": inactive,
+		"disabled": inactive,
+		"admin":    adminCount,
+		"roles":    map[string]int{"admin": adminCount},
 	}
-	stats["roles"] = roles
-	return stats
 }
 
 func nullableInt64(v sql.NullInt64) any {

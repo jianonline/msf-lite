@@ -7,10 +7,10 @@ const header = readFileSync(new URL("../../components/AppHeader.tsx", import.met
 const dialog = readFileSync(new URL("../../components/system/DiagnosticsDialog.tsx", import.meta.url), "utf8");
 
 describe("settings and local-loop diagnostics information architecture", () => {
-  it("uses /settings/users as the only registered user-management route", () => {
-    expect(app).toContain('path="/settings/users"');
+  it("uses single-admin mode and redirects legacy /settings/users to profile", () => {
+    expect(app).toContain('path="/settings/users" element={<Navigate to="/settings?tab=profile" replace />}');
     expect(app).not.toContain('path="/users"');
-    expect(header).toContain('router.push("/settings/users")');
+    expect(header).not.toContain('router.push("/settings/users")');
   });
 
   it("removes users and diagnostics from the top-level sidebar", () => {

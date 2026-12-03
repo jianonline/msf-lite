@@ -16,7 +16,6 @@ import {
   Stethoscope,
   Sun,
   User,
-  Users,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/lib/auth";
@@ -262,15 +261,14 @@ export function AppHeader({ onToggleSidebar, onOpenDiagnostics, sidebarHidden = 
                   </div>
                   <div className="min-w-0">
                     <div className="truncate text-sm font-semibold text-foreground">{username}</div>
-                    <div className="text-xs text-muted-foreground">{role}</div>
+                    <div className="text-xs text-muted-foreground">{role === "admin" ? "管理员" : role}</div>
                   </div>
                 </div>
 
                 {[
                   { label: "个人信息", Icon: User, onClick: () => router.push("/settings?tab=profile") },
                   { label: "系统设定", Icon: Settings, onClick: () => router.push("/settings") },
-                  ...(user?.role !== "guest" ? [{ label: "系统诊断", Icon: Stethoscope, onClick: () => { setUserOpen(false); onOpenDiagnostics?.(); } }] : []),
-                  ...(user?.role === "admin" ? [{ label: "用户管理", Icon: Users, onClick: () => router.push("/settings/users") }] : []),
+                  { label: "系统诊断", Icon: Stethoscope, onClick: () => { setUserOpen(false); onOpenDiagnostics?.(); } },
                   { label: "帮助文档", Icon: CircleHelp, onClick: () => window.location.assign(README_URL) },
                 ].map(({ label, Icon, onClick }) => (
                   <button

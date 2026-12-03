@@ -110,15 +110,25 @@ func (a *App) registerMihomoRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/proxy", a.handleProxyOverview)
 	mux.HandleFunc("GET /api/v1/proxy/status", a.handleProxyOverview)
 	mux.HandleFunc("GET /api/v1/proxy/overview", a.handleProxyOverview)
-	mux.HandleFunc("GET /api/v1/proxy/stats", a.handleMihomoStats)
-	mux.HandleFunc("GET /api/v1/proxy/traffic", a.handleMihomoTraffic)
-	mux.HandleFunc("GET /api/v1/proxy/connections", a.handleMihomoConnections)
-	mux.HandleFunc("DELETE /api/v1/proxy/connections", a.handleMihomoConnectionsClose)
-	mux.HandleFunc("GET /api/v1/proxy/proxies", a.handleMihomoProxies)
-	mux.HandleFunc("GET /api/v1/proxy/rules", a.handleMihomoRules)
+	mux.HandleFunc("GET /api/v1/proxy/stats", a.dispatchActiveProxy(a.handleMihomoStats, a.handleSingBoxOverview))
+	mux.HandleFunc("GET /api/v1/proxy/traffic", a.dispatchActiveProxy(a.handleMihomoTraffic, a.handleSingBoxTraffic))
+	mux.HandleFunc("GET /api/v1/proxy/connections", a.dispatchActiveProxy(a.handleMihomoConnections, a.handleSingBoxConnections))
+	mux.HandleFunc("DELETE /api/v1/proxy/connections", a.dispatchActiveProxy(a.handleMihomoConnectionsClose, a.handleSingBoxConnectionsClose))
+	mux.HandleFunc("GET /api/v1/proxy/proxies", a.dispatchActiveProxy(a.handleMihomoProxies, a.handleSingBoxProxies))
+	mux.HandleFunc("GET /api/v1/proxy/rules", a.dispatchActiveProxy(a.handleMihomoRules, a.handleSingBoxRulesGet))
 	mux.HandleFunc("GET /api/v1/proxy/providers", a.handleMihomoProviders)
-	mux.HandleFunc("GET /api/v1/proxy/logs", a.handleMihomoLogs)
-	mux.HandleFunc("GET /api/v1/proxy/config", a.handleMihomoConfig)
+	mux.HandleFunc("GET /api/v1/proxy/logs", a.dispatchActiveProxy(a.handleMihomoLogs, a.handleSingBoxLogs))
+	mux.HandleFunc("GET /api/v1/proxy/config", a.dispatchActiveProxy(a.handleMihomoConfig, a.handleSingBoxConfig))
+}
+
+func (a *App) dispatchActiveProxy(mihomoFn, singboxFn http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if a.activeProxyCore() == "singbox" && singboxFn != nil {
+			singboxFn(w, r)
+			return
+		}
+		mihomoFn(w, r)
+	}
 }
 
 func (a *App) handleMihomoStatus(w http.ResponseWriter, r *http.Request) {

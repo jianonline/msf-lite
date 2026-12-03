@@ -118,9 +118,13 @@ func (a *App) handleServicesRestartAll(w http.ResponseWriter, r *http.Request) {
 
 func (a *App) handleServicesBatch(w http.ResponseWriter, r *http.Request, action string) {
 	wait, timeout := requestWait(r)
-	results := make([]map[string]any, 0, len(managedServiceNames()))
+	targets := a.activeManagedServiceNames()
+	if action == "stop" {
+		targets = managedServiceNames()
+	}
+	results := make([]map[string]any, 0, len(targets))
 	success := true
-	for _, name := range managedServiceNames() {
+	for _, name := range targets {
 		var err error
 		switch action {
 		case "start":

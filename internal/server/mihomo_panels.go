@@ -21,8 +21,23 @@ func (a *App) handleProxyOverview(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) proxySnapshot() map[string]any {
-	mihomo := a.mihomoSnapshot()
 	mosdns := a.Services.Status("mosdns")
+	if a.activeProxyCore() == "singbox" {
+		sbService := a.Services.Status("singbox")
+		_, controllerOK := a.singboxControllerMap("/proxies")
+		sbData := a.enhancedServiceStatus("singbox")
+		return map[string]any{
+			"core":                 "singbox",
+			"singbox":              sbData,
+			"mosdns":               mosdns,
+			"services":             map[string]any{"singbox": sbService, "mosdns": mosdns},
+			"ports":                sbData["health_ports"],
+			"healthy":              controllerOK || sbService.Running,
+			"controller_available": controllerOK,
+			"mode":                 "rule",
+		}
+	}
+	mihomo := a.mihomoSnapshot()
 	return map[string]any{
 		"core":     "mihomo",
 		"mihomo":   mihomo,

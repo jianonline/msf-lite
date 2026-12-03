@@ -123,16 +123,17 @@ func TestNetworkRuntimeRequiresInitializationAndAuthorization(t *testing.T) {
 		t.Fatalf("uninitialized enable error = %v", err)
 	}
 
-	viewer := tokenForRole(t, app, "viewer")
-	if res := requestJSON(t, app, http.MethodGet, "/api/v1/network/runtime", viewer, nil); res.Code != http.StatusOK {
-		t.Fatalf("viewer should read runtime state: status=%d body=%s", res.Code, res.Body.String())
+	admin := tokenForRole(t, app, "admin")
+	readToken := createAPITokenForTest(t, app, admin, map[string]any{"name": "net-read", "scope": "read"})
+	if res := requestJSON(t, app, http.MethodGet, "/api/v1/network/runtime", readToken, nil); res.Code != http.StatusOK {
+		t.Fatalf("read token should read runtime state: status=%d body=%s", res.Code, res.Body.String())
 	}
-	if res := requestJSON(t, app, http.MethodPost, "/api/v1/network/runtime/enable", viewer, nil); res.Code != http.StatusForbidden {
-		t.Fatalf("viewer should not mutate runtime state: status=%d body=%s", res.Code, res.Body.String())
+	if res := requestJSON(t, app, http.MethodPost, "/api/v1/network/runtime/enable", readToken, nil); res.Code != http.StatusForbidden {
+		t.Fatalf("read token should not mutate runtime state: status=%d body=%s", res.Code, res.Body.String())
 	}
-	operator := tokenForRole(t, app, "operator")
-	if res := requestJSON(t, app, http.MethodPost, "/api/v1/network/runtime/enable", operator, nil); res.Code != http.StatusConflict {
-		t.Fatalf("operator should reach runtime action handler: status=%d body=%s", res.Code, res.Body.String())
+	operateToken := createAPITokenForTest(t, app, admin, map[string]any{"name": "net-operate", "scope": "operate"})
+	if res := requestJSON(t, app, http.MethodPost, "/api/v1/network/runtime/enable", operateToken, nil); res.Code != http.StatusConflict {
+		t.Fatalf("operate token should reach runtime action handler: status=%d body=%s", res.Code, res.Body.String())
 	}
 }
 

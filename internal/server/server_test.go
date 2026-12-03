@@ -2476,44 +2476,17 @@ func TestMihomoConfigAndLogPanelCompatibility(t *testing.T) {
 
 func TestRolePermissionsMatchMSFModel(t *testing.T) {
 	app := newTestApp(t)
+	admin := tokenForRole(t, app, "admin")
 	operator := tokenForRole(t, app, "operator")
 	viewer := tokenForRole(t, app, "viewer")
 	guest := tokenForRole(t, app, "guest")
-	if res := requestJSON(t, app, http.MethodPut, "/api/v1/settings", operator, map[string]string{"theme": "dark"}); res.Code != http.StatusForbidden {
-		t.Fatalf("operator should not update settings, status=%d body=%s", res.Code, res.Body.String())
+	if res := requestJSON(t, app, http.MethodGet, "/api/v1/services", admin, nil); res.Code != http.StatusOK {
+		t.Fatalf("admin should access services, status=%d body=%s", res.Code, res.Body.String())
 	}
-	if res := requestJSON(t, app, http.MethodGet, "/api/v1/monitor/system", viewer, nil); res.Code != http.StatusOK {
-		t.Fatalf("viewer should read monitor, status=%d body=%s", res.Code, res.Body.String())
-	}
-	if res := requestJSON(t, app, http.MethodPut, "/api/v1/config/file", viewer, map[string]string{"path": "configs/mihomo/config.yaml", "content": ""}); res.Code != http.StatusForbidden {
-		t.Fatalf("viewer should not update config, status=%d body=%s", res.Code, res.Body.String())
-	}
-	if res := requestJSON(t, app, http.MethodGet, "/api/v1/logs/mihomo", viewer, nil); res.Code != http.StatusOK {
-		t.Fatalf("viewer should read logs, status=%d body=%s", res.Code, res.Body.String())
-	}
-	if res := requestJSON(t, app, http.MethodGet, "/api/v1/mosdns/query-logs", viewer, nil); res.Code != http.StatusOK {
-		t.Fatalf("viewer should read MosDNS query logs, status=%d body=%s", res.Code, res.Body.String())
-	}
-	if res := requestJSON(t, app, http.MethodDelete, "/api/v1/logs/mihomo", viewer, nil); res.Code != http.StatusForbidden {
-		t.Fatalf("viewer should not clear logs, status=%d body=%s", res.Code, res.Body.String())
-	}
-	if res := requestJSON(t, app, http.MethodGet, "/api/v1/users", viewer, nil); res.Code != http.StatusForbidden {
-		t.Fatalf("viewer should not read users, status=%d body=%s", res.Code, res.Body.String())
-	}
-	if res := requestJSON(t, app, http.MethodGet, "/api/v1/settings", viewer, nil); res.Code != http.StatusForbidden {
-		t.Fatalf("viewer should not read settings, status=%d body=%s", res.Code, res.Body.String())
-	}
-	if res := requestJSON(t, app, http.MethodPost, "/api/v1/system/diagnostics/run", viewer, nil); res.Code != http.StatusOK {
-		t.Fatalf("viewer should be allowed to run read-only local diagnostics, status=%d body=%s", res.Code, res.Body.String())
-	}
-	if res := requestJSON(t, app, http.MethodGet, "/api/v1/audit-logs", viewer, nil); res.Code != http.StatusForbidden {
-		t.Fatalf("viewer should not read audit logs, status=%d body=%s", res.Code, res.Body.String())
-	}
-	if res := requestJSON(t, app, http.MethodGet, "/api/v1/api-tokens", operator, nil); res.Code != http.StatusForbidden {
-		t.Fatalf("operator should not manage api tokens, status=%d body=%s", res.Code, res.Body.String())
-	}
-	if res := requestJSON(t, app, http.MethodGet, "/api/v1/services", guest, nil); res.Code != http.StatusForbidden {
-		t.Fatalf("guest should not read service status, status=%d body=%s", res.Code, res.Body.String())
+	for name, tok := range map[string]string{"operator": operator, "viewer": viewer, "guest": guest} {
+		if res := requestJSON(t, app, http.MethodGet, "/api/v1/services", tok, nil); res.Code != http.StatusForbidden {
+			t.Fatalf("single-admin mode should reject non-admin role %s, status=%d body=%s", name, res.Code, res.Body.String())
+		}
 	}
 }
 
@@ -2621,12 +2594,12 @@ func TestBasicManagementUsersTokensSettingsAndDiagnostics(t *testing.T) {
 	if badRole.Code != http.StatusBadRequest {
 		t.Fatalf("invalid role should fail, status=%d body=%s", badRole.Code, badRole.Body.String())
 	}
-	create := requestJSON(t, app, http.MethodPost, "/api/v1/users", token, map[string]any{"username": "op1", "password": "12345678", "role": "operator", "display_name": "Operator"})
-	if create.Code != http.StatusCreated {
-		t.Fatalf("user create failed: status=%d body=%s", create.Code, create.Body.String())
+	extraUser := requestJSON(t, app, http.MethodPost, "/api/v1/users", token, map[string]any{"username": "op1", "password": "12345678", "role": "admin", "display_name": "Extra"})
+	if extraUser.Code != http.StatusBadRequest || !strings.Contains(extraUser.Body.String(), "single_admin_only") {
+		t.Fatalf("creating additional user should be blocked in single-admin mode: status=%d body=%s", extraUser.Code, extraUser.Body.String())
 	}
-	list := requestJSON(t, app, http.MethodGet, "/api/v1/users?search=op1&role=operator&page=1&page_size=5", token, nil)
-	if list.Code != http.StatusOK || !strings.Contains(list.Body.String(), "pagination") || !strings.Contains(list.Body.String(), "op1") {
+	list := requestJSON(t, app, http.MethodGet, "/api/v1/users?role=admin&page=1&page_size=5", token, nil)
+	if list.Code != http.StatusOK || !strings.Contains(list.Body.String(), "pagination") || !strings.Contains(list.Body.String(), "admin") {
 		t.Fatalf("user list filters mismatch: status=%d body=%s", list.Code, list.Body.String())
 	}
 	selfDelete := requestJSON(t, app, http.MethodDelete, "/api/v1/users/1", token, nil)
@@ -2634,8 +2607,8 @@ func TestBasicManagementUsersTokensSettingsAndDiagnostics(t *testing.T) {
 		t.Fatalf("self delete should be blocked: status=%d body=%s", selfDelete.Code, selfDelete.Body.String())
 	}
 	selfRole := requestJSON(t, app, http.MethodPut, "/api/v1/users/1", token, map[string]any{"role": "operator", "is_active": true})
-	if selfRole.Code != http.StatusBadRequest || !strings.Contains(selfRole.Body.String(), "self_role_change") {
-		t.Fatalf("self role change should be blocked: status=%d body=%s", selfRole.Code, selfRole.Body.String())
+	if selfRole.Code != http.StatusBadRequest || !strings.Contains(selfRole.Body.String(), "invalid role") {
+		t.Fatalf("invalid/self role change should be blocked: status=%d body=%s", selfRole.Code, selfRole.Body.String())
 	}
 	selfDisable := requestJSON(t, app, http.MethodPut, "/api/v1/users/1", token, map[string]any{"role": "admin", "is_active": false})
 	if selfDisable.Code != http.StatusBadRequest || !strings.Contains(selfDisable.Body.String(), "self_disable") {
@@ -2649,8 +2622,8 @@ func TestBasicManagementUsersTokensSettingsAndDiagnostics(t *testing.T) {
 	if tokenList.Code != http.StatusOK || strings.Contains(tokenList.Body.String(), "msf_") || !strings.Contains(tokenList.Body.String(), `"scope":"admin"`) {
 		t.Fatalf("api token list should include metadata only: status=%d body=%s", tokenList.Code, tokenList.Body.String())
 	}
-	audit := requestJSON(t, app, http.MethodGet, "/api/v1/audit-logs?action=user.create", token, nil)
-	if audit.Code != http.StatusOK || !strings.Contains(audit.Body.String(), "user.create") || !strings.Contains(audit.Body.String(), "pagination") {
+	audit := requestJSON(t, app, http.MethodGet, "/api/v1/audit-logs?action=api_token.create", token, nil)
+	if audit.Code != http.StatusOK || !strings.Contains(audit.Body.String(), "api_token.create") || !strings.Contains(audit.Body.String(), "pagination") {
 		t.Fatalf("audit logs response mismatch: status=%d body=%s", audit.Code, audit.Body.String())
 	}
 	appearancePut := requestJSON(t, app, http.MethodPut, "/api/v1/settings/appearance", token, map[string]any{"theme": "dark", "language": "zh-CN"})
@@ -2834,10 +2807,10 @@ func TestAPITokenScopesRestrictEffectivePermissions(t *testing.T) {
 	}
 	operatorAdminScope := createAPITokenForTest(t, app, admin, map[string]any{"name": "operator-admin-scope", "username": "operator_user", "scope": "admin"})
 	if res := requestJSON(t, app, http.MethodPut, "/api/v1/settings", operatorAdminScope, map[string]any{"theme": "dark"}); res.Code != http.StatusForbidden {
-		t.Fatalf("operator-owned admin-scope token should not exceed operator role, status=%d body=%s", res.Code, res.Body.String())
+		t.Fatalf("non-admin-owned admin-scope token should be denied, status=%d body=%s", res.Code, res.Body.String())
 	}
-	if res := requestJSON(t, app, http.MethodPut, "/api/v1/config/file", operatorAdminScope, map[string]any{"path": "configs/mihomo/user_configs/operator.yaml", "content": testMihomoConfigYAML("Operator")}); res.Code != http.StatusOK {
-		t.Fatalf("operator-owned admin-scope token should keep operator config permission, status=%d body=%s", res.Code, res.Body.String())
+	if res := requestJSON(t, app, http.MethodPut, "/api/v1/config/file", operatorAdminScope, map[string]any{"path": "configs/mihomo/user_configs/operator.yaml", "content": testMihomoConfigYAML("Operator")}); res.Code != http.StatusForbidden {
+		t.Fatalf("non-admin-owned token should be denied in single-admin mode, status=%d body=%s", res.Code, res.Body.String())
 	}
 }
 

@@ -54,12 +54,21 @@ export function getWidgetCategoryLabel(category: DashboardWidgetCategory, proxyC
 }
 
 export function getWidgetDisplay(definition: WidgetDefinition, proxyCore: ProxyCore = "mihomo"): { label: string; description: string; icon: LucideIcon } {
-  if (definition.type === "mihomo-service" && proxyCore === "singbox") {
-    return {
-      label: "Sing-Box 服务",
-      description: definition.description,
-      icon: Box,
-    };
+  if (proxyCore === "singbox") {
+    if (definition.type === "mihomo-service") {
+      return {
+        label: "Sing-Box 服务",
+        description: definition.description,
+        icon: Box,
+      };
+    }
+    if (definition.type === "mihomo-provider-traffic" || definition.type === "mihomo-rule-hits") {
+      return {
+        label: definition.label,
+        description: `${definition.description}（仅 Mihomo 核心）`,
+        icon: definition.icon,
+      };
+    }
   }
   return {
     label: definition.label,

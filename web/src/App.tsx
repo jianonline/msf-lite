@@ -135,7 +135,7 @@ function SetupRoute() {
 function SettingsRoute() {
   const [params] = useSearchParams();
   const tab = params.get("tab");
-  const valid = new Set(["profile", "system", "users", "appearance", "update", "reset"]);
+  const valid = new Set(["profile", "system", "appearance", "update", "reset"]);
   return <SettingsClient initialTab={valid.has(tab || "") ? (tab as any) : "profile"} />;
 }
 
@@ -234,7 +234,7 @@ export function App() {
       <Route path="/logs" element={protectedRoute(<LogsPage />)} />
       <Route path="/logs/:service" element={protectedRoute(<LogsPage />)} />
       <Route path="/settings" element={protectedRoute(<SettingsRoute />)} />
-      <Route path="/settings/users" element={protectedRoute(<SettingsClient initialTab="users" />)} />
+      <Route path="/settings/users" element={<Navigate to="/settings?tab=profile" replace />} />
       <Route path="/system" element={<Navigate to="/?dialog=diagnostics" replace />} />
 
       {import.meta.env.DEV ? (
