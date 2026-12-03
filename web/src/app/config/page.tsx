@@ -43,6 +43,8 @@ export default function ConfigPage() {
   const [validation, setValidation] = useState("");
   const [mobilePane, setMobilePane] = useState<"tree" | "editor">("tree");
   const treeInitialized = useRef(false);
+  const loadFileSeqRef = useRef(0);
+  const loadFileAbortRef = useRef<AbortController | null>(null);
 
   const directoryPaths = useMemo(() => collectConfigDirectoryPaths(tree), [tree]);
   const fileCount = useMemo(() => countConfigFiles(tree), [tree]);
@@ -65,22 +67,33 @@ export default function ConfigPage() {
   };
 
   const loadFile = async (path = selected) => {
+    loadFileAbortRef.current?.abort();
+    const controller = new AbortController();
+    loadFileAbortRef.current = controller;
+    const seq = ++loadFileSeqRef.current;
     setLoading(true);
     setValidation("");
     try {
-      const payload = await api<any>(`/api/v1/config/file?path=${encodeURIComponent(path)}`);
+      const payload = await api<any>(`/api/v1/config/file?path=${encodeURIComponent(path)}`, {
+        signal: controller.signal,
+      });
+      if (seq !== loadFileSeqRef.current) return;
       setSelected(payload.path || path);
       setContent(payload.content || "");
     } catch (err) {
+      if (seq !== loadFileSeqRef.current || (err as { name?: unknown })?.name === "AbortError") return;
       showToast(err instanceof Error ? err.message : String(err));
     } finally {
-      setLoading(false);
+      if (seq === loadFileSeqRef.current) setLoading(false);
     }
   };
 
   useEffect(() => {
     void loadTree();
     void loadFile(selected);
+    return () => {
+      loadFileAbortRef.current?.abort();
+    };
   }, []);
 
   const save = async () => {

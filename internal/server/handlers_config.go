@@ -84,6 +84,11 @@ func (a *App) handleConfigFileCreate(w http.ResponseWriter, r *http.Request) {
 
 func (a *App) handleConfigFileDelete(w http.ResponseWriter, r *http.Request) {
 	rel := normalizeConfigRel(r.URL.Query().Get("path"))
+	cleanRel := filepath.ToSlash(filepath.Clean(rel))
+	if rel == "" || cleanRel == "." || cleanRel == "/" || cleanRel == "configs" || cleanRel == "logs" || cleanRel == "backups" {
+		writeError(w, http.StatusBadRequest, "path_error", "cannot delete root or top-level directory")
+		return
+	}
 	if rejectMihomoRuntimeConfigMutation(w, rel) {
 		return
 	}
@@ -93,6 +98,10 @@ func (a *App) handleConfigFileDelete(w http.ResponseWriter, r *http.Request) {
 	path, err := a.safePath(rel)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "path_error", err.Error())
+		return
+	}
+	if filepath.Clean(path) == filepath.Clean(a.DataDir) {
+		writeError(w, http.StatusBadRequest, "path_error", "cannot delete data directory")
 		return
 	}
 	historyID := int64(0)
@@ -308,6 +317,11 @@ func (a *App) handleConfigUpload(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusBadRequest, "bad_upload", err.Error())
 			return
 		}
+		defer func() {
+			if r.MultipartForm != nil {
+				_ = r.MultipartForm.RemoveAll()
+			}
+		}()
 		if rel == "" {
 			rel = normalizeConfigRel(r.FormValue("path"))
 		}

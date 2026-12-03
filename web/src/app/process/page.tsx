@@ -23,7 +23,7 @@ interface ServiceItem {
   supported?: boolean;
 }
 
-const SUPPORTED_SERVICES = new Set(["msf", "mosdns", "mihomo"]);
+const SUPPORTED_SERVICES = new Set(["msf", "mosdns", "mihomo", "singbox"]);
 
 function formatUptime(value?: number | string) {
   if (typeof value === "string" && value.trim()) return value;
@@ -39,6 +39,7 @@ function formatUptime(value?: number | string) {
 
 function logHref(name: string) {
   if (name === "mihomo") return "/mihomo/logs";
+  if (name === "singbox") return "/singbox/logs";
   if (name === "mosdns") return "/mosdns/logs";
   return `/logs/${name}`;
 }

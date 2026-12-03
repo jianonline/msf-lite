@@ -202,19 +202,54 @@ func probeDomesticExit(ctx context.Context) map[string]any {
 }
 
 func (a *App) probeInternationalExit(ctx context.Context) map[string]any {
-	proxyURL, err := a.mihomoExitProxyURL()
+	proxyURL, via, err := a.activeExitProxyURL()
 	if err != nil {
-		return exitProbeError("api.ip.sb", "mihomo", err)
+		return exitProbeError("api.ip.sb", via, err)
 	}
 	client := networkExitHTTPClient(networkExitProbeTimeout, proxyURL)
 	info, err := fetchInternationalExit(ctx, client)
 	if err != nil {
-		return exitProbeError("api.ip.sb", "mihomo", err)
+		return exitProbeError("api.ip.sb", via, err)
 	}
-	info["via"] = "mihomo"
+	info["via"] = via
 	info["proxy"] = proxyURL.String()
 	info["success"] = true
 	return info
+}
+
+func (a *App) activeExitProxyURL() (*url.URL, string, error) {
+	if a != nil && a.activeProxyCore() == "singbox" {
+		u, err := a.singboxExitProxyURL()
+		return u, "singbox", err
+	}
+	u, err := a.mihomoExitProxyURL()
+	return u, "mihomo", err
+}
+
+func (a *App) singboxExitProxyURL() (*url.URL, error) {
+	cfg := a.singboxConfigMap()
+	port := 0
+	if inbounds, ok := cfg["inbounds"].([]any); ok {
+		for _, item := range inbounds {
+			m, ok := item.(map[string]any)
+			if !ok {
+				continue
+			}
+			t := strings.ToLower(strings.TrimSpace(fmtAny(m["type"])))
+			if t == "mixed" || t == "http" {
+				if p := intMapValue(m, "listen_port", 0); p > 0 && p <= 65535 {
+					port = p
+					if t == "mixed" {
+						break
+					}
+				}
+			}
+		}
+	}
+	if port <= 0 {
+		port = 7892
+	}
+	return url.Parse(fmt.Sprintf("http://127.0.0.1:%d", port))
 }
 
 func (a *App) mihomoExitProxyURL() (*url.URL, error) {
@@ -749,7 +784,7 @@ func (a *App) handleSettingsGet(w http.ResponseWriter, r *http.Request) {
 	for rows.Next() {
 		var k, v string
 		_ = rows.Scan(&k, &v)
-		if k == settingGitHubToken || k == settingGitHubTokenCiphertext || k == settingGitHubTokenNonce {
+		if k == settingGitHubToken || k == settingGitHubTokenCiphertext || k == settingGitHubTokenNonce || k == "jwt_secret" || k == "macos.menubar.token_hash" {
 			continue
 		}
 		settings[k] = settingsResponseValue(k, v)
@@ -769,6 +804,14 @@ func (a *App) handleSettingsPut(w http.ResponseWriter, r *http.Request) {
 	}
 	if _, exists := raw[settingGitHubTokenNonce]; exists {
 		writeError(w, http.StatusBadRequest, "bad_request", "encrypted GitHub token fields are managed internally")
+		return
+	}
+	if _, exists := raw["jwt_secret"]; exists {
+		writeError(w, http.StatusBadRequest, "bad_request", "internal auth secrets are managed internally")
+		return
+	}
+	if _, exists := raw["macos.menubar.token_hash"]; exists {
+		writeError(w, http.StatusBadRequest, "bad_request", "internal auth secrets are managed internally")
 		return
 	}
 	if value, exists := raw[settingGitHubToken]; exists {

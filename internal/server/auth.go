@@ -514,7 +514,7 @@ func (a *App) handleUISession(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnauthorized, "unauthorized", "请提供认证令牌")
 		return
 	}
-	if !strings.EqualFold(strings.TrimSpace(id.User.Role), "admin") || (id.AuthType == "api_token" && normalizeTokenScope(id.TokenScope) == "read") {
+	if !strings.EqualFold(strings.TrimSpace(id.User.Role), "admin") || (id.AuthType == "api_token" && normalizeTokenScope(id.TokenScope) != "admin") {
 		writeError(w, http.StatusForbidden, "forbidden", "当前凭据无权获取控制面板密码")
 		return
 	}
@@ -743,6 +743,7 @@ func operatorAllows(method, path string) bool {
 		"/api/v1/api-tokens",
 		"/api/v1/settings",
 		"/api/v1/setup/reset",
+		"/api/v1/ui/session",
 		"/api/v1/license-activation/activate",
 		"/api/v1/license-activation/deactivate",
 		"/api/v1/license-activation/refresh",

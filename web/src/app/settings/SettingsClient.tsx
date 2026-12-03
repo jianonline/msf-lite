@@ -1466,6 +1466,8 @@ function SystemTab({ showToast, isAdmin }: { showToast: (message: string) => voi
 
   const quickSwitchProxyCore = async (target: "Mihomo" | "Sing-Box") => {
     if (saving || initConfig.proxyCore === target) return;
+    const prevConfig = initConfig;
+    const prevCore = prevConfig.proxyCore === "Sing-Box" ? "singbox" : "mihomo";
     setSaving(true);
     try {
       const nextConfig: InitConfigState = dockerRuntime || macOSRuntime
@@ -1485,11 +1487,17 @@ function SystemTab({ showToast, isAdmin }: { showToast: (message: string) => voi
         error: errorMessage(err),
       }));
       if (startRes?.success === false) {
-        showToast(`配置已切换为 ${target}，但启动失败（将自动回滚原内核）：${startRes.error || "请查看日志"}`);
+        setInitConfig(prevConfig);
+        setDraftConfig(prevConfig);
+        setProxyCore(prevCore);
+        showToast(`配置已切换为 ${target}，但启动失败（已回滚原内核）：${startRes.error || "请查看日志"}`);
       } else {
         showToast(`已切换代理内核为 ${target} 并启动服务`);
       }
     } catch (error) {
+      setInitConfig(prevConfig);
+      setDraftConfig(prevConfig);
+      setProxyCore(prevCore);
       showToast(errorMessage(error));
     } finally {
       setSaving(false);

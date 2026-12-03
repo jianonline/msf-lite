@@ -36,6 +36,9 @@ export function useMihomoTrafficStream() {
       if (socket) {
         const current = socket;
         socket = null;
+        current.onopen = null;
+        current.onmessage = null;
+        current.onerror = null;
         current.onclose = null;
         current.close();
       }

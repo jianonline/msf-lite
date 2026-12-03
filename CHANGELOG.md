@@ -1,5 +1,39 @@
 # 更新日志
 
+## v0.2.27 - 2026-12-03
+
+### 中文
+
+- **安全与数据保护加固**：
+  - 修复 `operate` 权限 API Token 可调用 `POST /api/v1/ui/session` 获取 24 小时管理员 JWT Cookie 的提权漏洞：`handleUISession` 限制 `api_token` 仅 `admin` 作用域可调用，并将 `/api/v1/ui/session` 加入 `operatorAllows` 禁用前缀列表。
+  - 修复 `GET /api/v1/settings` 明文回显 `jwt_secret` 及 `PUT /api/v1/settings` 允许覆写 `jwt_secret` / `macos.menubar.token_hash` 的安全漏洞。
+  - 修复 `DELETE /api/v1/config/file` 传入空路径、`.`、`/` 或顶层目录（`configs`/`logs`/`backups`）时触发 `os.RemoveAll` 误删整个数据目录的风险。
+  - 加固所有 Multipart 文件上传接口（组件上传、配置上传、MosDNS 配置与规则导入、Mihomo 配置导入与压缩包上传）：统一补充 `http.MaxBytesReader`、8 MiB 内存缓冲阈值与 `defer r.MultipartForm.RemoveAll()` 临时文件清理。
+- **Sing-Box 对齐、切核稳定性与卸载修复**：
+  - 修复通过 `/api/v1/setup/config` 与 `/api/v1/settings/structured` 切换 `proxy_core` 时旧核心未停、新核心未启的脑裂问题：若原代理核心正在运行，自动调用 `Services.Start` 拉起新核心（同步停对端核心并触发 5 秒回滚保护）。
+  - 修复下载代理自动路由（`runningMihomoDownloadProxyURL`）与网络页国际出口探测（`probeInternationalExit`）硬编码 Mihomo 的问题，新增 `activeExitProxyURL()` 按当前生效代理核心（Mihomo / Sing-Box）动态读取混合端口并标注实际 `via`。
+  - 修复 `packaging/uninstall.sh` 兜底卸载路径遗漏停止 Sing-Box 进程与 `singbox.pid` 的问题。
+- **前端状态一致性与竞态修复**：
+  - 修复 `SettingsClient.quickSwitchProxyCore` 在新核心启动失败回滚后未还原前端 `initConfig`、`draftConfig` 与 `AuthContext.proxyCore` 的问题。
+  - 修复 Sing-Box 模式下 `/mihomo/connections` 误跳至 `/singbox/overview`（改为 `/singbox/connections`），并在 `/process` 进程管理页补齐 `singbox` 服务展示与 `/singbox/logs` 日志跳转。
+  - 为 `/config` 配置编辑器 `loadFile` 补充 `AbortController` 与请求序号校验防止快速切文件竞态覆盖，并在 `trafficStream.ts` 的 `disconnect()` 中完整解绑 WebSocket 事件回调。
+
+### English
+
+- **Security & Data-Protection Hardening**:
+  - Fix privilege escalation where an `operate`-scoped API token could call `POST /api/v1/ui/session` to mint a 24h admin JWT cookie: require `admin` scope for `api_token` in `handleUISession` and add `/api/v1/ui/session` to `operatorAllows` denied prefixes.
+  - Exclude `jwt_secret` and `macos.menubar.token_hash` from `GET /api/v1/settings` and reject writes to them in `PUT /api/v1/settings`.
+  - Reject empty/root/top-level directory paths (`""`, `.`, `/`, `configs`, `logs`, `backups`, or `DataDir`) in `DELETE /api/v1/config/file` before `os.RemoveAll`.
+  - Add `http.MaxBytesReader`, 8 MiB memory limits, and `defer r.MultipartForm.RemoveAll()` cleanup across multipart upload handlers (`component_upload.go`, `handlers_config.go`, `handlers_mosdns.go`, `mihomo_custom.go`, `mihomo_panels.go`).
+- **Sing-Box Parity, Core-Switch & Uninstall Fixes**:
+  - Fix split-brain state when switching `proxy_core` via `/api/v1/setup/config` or `/api/v1/settings/structured`: when the previous proxy core was running, start the target core via `Services.Start` (stopping the peer core with rollback protection).
+  - Route auto-proxy downloads (`runningMihomoDownloadProxyURL`) and international exit probes (`probeInternationalExit`) through `activeExitProxyURL()` so Sing-Box deployments use Sing-Box's mixed/HTTP inbound and report `via: "singbox"`.
+  - Stop Sing-Box processes and `singbox.pid` in `packaging/uninstall.sh`'s shell fallback path.
+- **Frontend State & Race-Condition Fixes**:
+  - Revert `initConfig`, `draftConfig`, and `AuthContext.proxyCore` in `SettingsClient.quickSwitchProxyCore` when starting the target proxy core fails and rolls back.
+  - Redirect `/mihomo/connections` to `/singbox/connections` under Sing-Box, and include `singbox` (with `/singbox/logs` link) on the `/process` page.
+  - Guard `/config` `loadFile` with `AbortController` + sequence tracking to prevent stale responses from overwriting newer files, and clear all WebSocket handlers in `trafficStream.ts` `disconnect()`.
+
 ## v0.2.26 - 2026-12-03
 
 ### 中文

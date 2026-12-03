@@ -667,10 +667,14 @@ func (a *App) downloadHTTPClientForWithTimeout(route githubRoute, timeout time.D
 // This is safe for core replacement because the candidate is fully downloaded
 // and verified before the running core is stopped or replaced.
 func (a *App) runningMihomoDownloadProxyURL() *url.URL {
-	if a == nil || a.Services == nil || !a.Services.Status("mihomo").Running {
+	if a == nil || a.Services == nil {
 		return nil
 	}
-	proxy, err := a.mihomoExitProxyURL()
+	core := a.activeProxyCore()
+	if !a.Services.Status(core).Running {
+		return nil
+	}
+	proxy, _, err := a.activeExitProxyURL()
 	if err != nil {
 		return nil
 	}

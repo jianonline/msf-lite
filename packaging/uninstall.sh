@@ -139,7 +139,7 @@ stop_owned_component_processes() {
     [ -e "$p/exe" ] || continue
     exe="$(readlink "$p/exe" 2>/dev/null || true)"
     case "$exe" in
-      "$DATA_DIR/data/binaries/mihomo/"*|"$DATA_DIR/data/binaries/mosdns/"*)
+      "$DATA_DIR/data/binaries/mihomo/"*|"$DATA_DIR/data/binaries/mosdns/"*|"$DATA_DIR/data/binaries/singbox/"*)
         pid="${p##*/}"
         kill "-$pid" 2>/dev/null || true
         kill "$pid" 2>/dev/null || true
@@ -167,6 +167,7 @@ stop_owned_component_processes() {
 }
 
 stop_pid_file "$DATA_DIR/data/mihomo.pid"
+stop_pid_file "$DATA_DIR/data/singbox.pid"
 stop_pid_file "$DATA_DIR/data/mosdns.pid"
 stop_owned_component_processes
 stop_pid_file "$DATA_DIR/msf.pid"
@@ -179,6 +180,7 @@ if command -v systemctl >/dev/null 2>&1 && [ -f "$SERVICE_PATH" ]; then
   systemctl reset-failed "$SERVICE_NAME" >/dev/null 2>&1 || true
 fi
 stop_pid_file "$DATA_DIR/data/mihomo.pid"
+stop_pid_file "$DATA_DIR/data/singbox.pid"
 stop_pid_file "$DATA_DIR/data/mosdns.pid"
 stop_owned_component_processes
 

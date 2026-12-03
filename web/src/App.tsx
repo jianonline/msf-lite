@@ -245,7 +245,7 @@ export function App() {
       <Route path="/mihomo/overview" element={proxyCore === "singbox" ? <Navigate to="/singbox/overview" replace /> : protectedRoute(<MihomoOverviewPage />)} />
       <Route path="/mihomo/proxies" element={proxyCore === "singbox" ? <Navigate to="/singbox/nodes" replace /> : protectedRoute(<MihomoProxiesPage />)} />
       <Route path="/mihomo/rules" element={proxyCore === "singbox" ? <Navigate to="/singbox/rules" replace /> : protectedRoute(<MihomoRulesPage />)} />
-      <Route path="/mihomo/connections" element={proxyCore === "singbox" ? <Navigate to="/singbox/overview" replace /> : protectedRoute(<MihomoConnectionsPage />)} />
+      <Route path="/mihomo/connections" element={proxyCore === "singbox" ? <Navigate to="/singbox/connections" replace /> : protectedRoute(<MihomoConnectionsPage />)} />
       <Route path="/mihomo/config" element={proxyCore === "singbox" ? <Navigate to="/singbox/config" replace /> : protectedRoute(<MihomoConfigPage />)} />
       <Route path="/mihomo/logs" element={proxyCore === "singbox" ? <Navigate to="/singbox/logs" replace /> : protectedRoute(<MihomoLogsPage />)} />
 

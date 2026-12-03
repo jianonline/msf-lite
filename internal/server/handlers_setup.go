@@ -299,7 +299,9 @@ func (a *App) handleSetupPutConfig(w http.ResponseWriter, r *http.Request) {
 	}
 	restarted := []string{}
 	targetProxyCore := normalizeProxyCore(cfg.ProxyCore)
-	proxyCoreSwitched := hasExisting && normalizeProxyCore(existing.ProxyCore) != targetProxyCore
+	previousProxyCore := normalizeProxyCore(existing.ProxyCore)
+	proxyCoreSwitched := hasExisting && previousProxyCore != targetProxyCore
+	previousProxyRunning := proxyCoreSwitched && a.Services.Status(previousProxyCore).Running
 	for _, name := range managedServiceNames() {
 		if proxyCoreSwitched && (name == "mihomo" || name == "singbox") && name != targetProxyCore {
 			continue
@@ -313,6 +315,14 @@ func (a *App) handleSetupPutConfig(w http.ResponseWriter, r *http.Request) {
 			}
 			restarted = append(restarted, name)
 		}
+	}
+	if previousProxyRunning && !a.Services.Status(targetProxyCore).Running {
+		if _, err := a.Services.Start(r.Context(), targetProxyCore); err != nil {
+			rollbackSetup()
+			writeError(w, http.StatusInternalServerError, "service_restart_failed", err.Error())
+			return
+		}
+		restarted = append(restarted, targetProxyCore)
 	}
 	if err := cacheTx.commit(); err != nil {
 		rollbackSetup()

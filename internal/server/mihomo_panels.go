@@ -1890,10 +1890,16 @@ func (a *App) uploadConfigZip(w http.ResponseWriter, r *http.Request, destRel st
 		writeError(w, http.StatusBadRequest, "bad_upload", "multipart file required")
 		return
 	}
-	if err := r.ParseMultipartForm(128 << 20); err != nil {
+	r.Body = http.MaxBytesReader(w, r.Body, (128<<20)+(1<<20))
+	if err := r.ParseMultipartForm(8 << 20); err != nil {
 		writeError(w, http.StatusBadRequest, "bad_upload", err.Error())
 		return
 	}
+	defer func() {
+		if r.MultipartForm != nil {
+			_ = r.MultipartForm.RemoveAll()
+		}
+	}()
 	file, _, err := r.FormFile("file")
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "bad_upload", err.Error())
