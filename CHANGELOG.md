@@ -21,7 +21,6 @@
 - **Frontend Background Efficiency & HTTP/SSE Hardening**:
   - Pause `MosdnsDashboardProvider` (1s query / 5s overview) and MosDNS clients page (10s) polling while the tab is hidden and refresh immediately when visible again.
   - Format backup download `Content-Disposition` headers via `mime.FormatMediaType` and check all write errors in `sseLoopNamed` for prompt disconnect cleanup.
-
 ## v0.2.21 - 2026-12-03
 
 ### 中文
