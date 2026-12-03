@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"mime"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -597,7 +598,11 @@ func (a *App) handleConfigBackupDownload(w http.ResponseWriter, r *http.Request)
 		writeError(w, http.StatusBadRequest, "path_error", err.Error())
 		return
 	}
-	w.Header().Set("Content-Disposition", "attachment; filename="+name)
+	if cd := mime.FormatMediaType("attachment", map[string]string{"filename": name}); cd != "" {
+		w.Header().Set("Content-Disposition", cd)
+	} else {
+		w.Header().Set("Content-Disposition", "attachment")
+	}
 	serveLocalFile(w, r, path)
 }
 

@@ -804,9 +804,12 @@ func (a *App) handleComponentUpdateRun(w http.ResponseWriter, r *http.Request) {
 	}
 	restarted := false
 	if wasRunning {
-		if _, err := a.Services.Restart(r.Context(), component); err != nil {
-			_, _ = a.DB.Exec(`update component_update_info set status='failed', progress=100, error_message=?, updated_at=? where component=?`, "installed but restart failed: "+err.Error(), nowString(), component)
-			writeJSON(w, http.StatusOK, map[string]any{"success": false, "error": "installed but restart failed: " + err.Error(), "data": a.componentUpdateState(component)})
+		restartCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		_, restartErr := a.Services.Restart(restartCtx, component)
+		cancel()
+		if restartErr != nil {
+			_, _ = a.DB.Exec(`update component_update_info set status='failed', progress=100, error_message=?, updated_at=? where component=?`, "installed but restart failed: "+restartErr.Error(), nowString(), component)
+			writeJSON(w, http.StatusOK, map[string]any{"success": false, "error": "installed but restart failed: " + restartErr.Error(), "data": a.componentUpdateState(component)})
 			return
 		}
 		restarted = true
@@ -1411,17 +1414,19 @@ func (a *App) componentCurrentVersion(component string) string {
 }
 
 func componentBinaryVersion(component, target string) string {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
 	switch component {
 	case "mosdns":
-		if out, err := exec.Command(target, "version").CombinedOutput(); err == nil {
+		if out, err := exec.CommandContext(ctx, target, "version").CombinedOutput(); err == nil {
 			return compactVersionOutput(string(out))
 		}
 	case "mihomo":
-		if out, err := exec.Command(target, "-v").CombinedOutput(); err == nil {
+		if out, err := exec.CommandContext(ctx, target, "-v").CombinedOutput(); err == nil {
 			return compactVersionOutput(string(out))
 		}
 	case "singbox":
-		if out, err := exec.Command(target, "version").CombinedOutput(); err == nil {
+		if out, err := exec.CommandContext(ctx, target, "version").CombinedOutput(); err == nil {
 			return compactVersionOutput(string(out))
 		}
 	}

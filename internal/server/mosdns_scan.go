@@ -145,7 +145,9 @@ func (a *App) upsertMosDNSScannedClient(item map[string]string, allowIPs map[str
 func scanNeighborTables(iface string) []map[string]string {
 	var items []map[string]string
 	for _, args := range [][]string{{"ip", "neigh"}, {"arp", "-an"}} {
-		out, err := exec.Command(args[0], args[1:]...).CombinedOutput()
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		out, err := exec.CommandContext(ctx, args[0], args[1:]...).CombinedOutput()
+		cancel()
 		if err != nil {
 			continue
 		}
@@ -249,7 +251,9 @@ func refreshNeighborCache(iface string) {
 }
 
 func interfaceBroadcasts(iface string) []string {
-	out, err := exec.Command("ip", "-o", "-4", "addr", "show", "scope", "global").CombinedOutput()
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, "ip", "-o", "-4", "addr", "show", "scope", "global").CombinedOutput()
 	if err != nil {
 		return nil
 	}

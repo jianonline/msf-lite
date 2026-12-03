@@ -151,8 +151,22 @@ export function MosdnsDashboardProvider({ children }: { children: ReactNode }) {
     } catch (reason) { if (mounted.current) fail(reason, "MosDNS 控制数据加载失败"); } finally { request.current.control = false; if (mounted.current) setLoading(false); }
   }, []);
 
-  useEffect(() => { if (!counts.overview) return; void refreshOverview(); const timer = window.setInterval(() => void refreshOverview(), 5000); return () => window.clearInterval(timer); }, [counts.overview, refreshOverview]);
-  useEffect(() => { if (!counts.query) return; void refreshQuery(); const timer = window.setInterval(() => void refreshQuery(), 1000); return () => window.clearInterval(timer); }, [counts.query, refreshQuery]);
+  useEffect(() => {
+    if (!counts.overview) return;
+    const tick = () => { if (document.visibilityState === "visible") void refreshOverview(); };
+    tick();
+    const timer = window.setInterval(tick, 5000);
+    document.addEventListener("visibilitychange", tick);
+    return () => { window.clearInterval(timer); document.removeEventListener("visibilitychange", tick); };
+  }, [counts.overview, refreshOverview]);
+  useEffect(() => {
+    if (!counts.query) return;
+    const tick = () => { if (document.visibilityState === "visible") void refreshQuery(); };
+    tick();
+    const timer = window.setInterval(tick, 1000);
+    document.addEventListener("visibilitychange", tick);
+    return () => { window.clearInterval(timer); document.removeEventListener("visibilitychange", tick); };
+  }, [counts.query, refreshQuery]);
   useEffect(() => { if (!counts.control) return; void refreshControl(); }, [counts.control, refreshControl]);
   const registerScope = useCallback((scope: MosdnsDataScope, delta: 1 | -1) => setCounts((current) => ({ ...current, [scope]: Math.max(0, current[scope] + delta) })), []);
   const postSwitch = (key: string, value: boolean) => api("/api/v1/mosdns/system/switches", { method: "POST", body: JSON.stringify({ key, value, enable: value }) });

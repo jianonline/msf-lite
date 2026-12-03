@@ -821,7 +821,9 @@ func (a *App) mihomoVersion() string {
 	if !st.Installed {
 		return "not-installed"
 	}
-	out, err := exec.Command(st.BinaryPath, "-v").CombinedOutput()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, st.BinaryPath, "-v").CombinedOutput()
 	if err == nil {
 		v := strings.TrimSpace(string(out))
 		if v != "" {

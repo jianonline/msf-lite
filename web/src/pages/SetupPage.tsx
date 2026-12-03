@@ -1006,6 +1006,7 @@ export function SetupPage() {
   }, [downloadStatus, form, initialized, loading, setupDownloadComponents, setupNeedsRecovery]);
 
   useEffect(() => {
+    if (loading || initialized) return;
     Promise.allSettled([
       api<any>("/api/v1/setup/privilege", { skipAuth: true }),
       api<any>("/api/v1/setup/system-info", { skipAuth: true }),
@@ -1049,7 +1050,7 @@ export function SetupPage() {
       const firstError = [privilegeResult, systemResult, networkResult].find((result) => result.status === "rejected");
       if (firstError?.status === "rejected") setMessage(errorMessage(firstError.reason));
     });
-  }, []);
+  }, [initialized, loading]);
 
   const selectedInterface = useMemo(
     () => ifaces.find((item) => item.name === form.selected_interface),

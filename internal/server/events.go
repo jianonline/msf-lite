@@ -178,13 +178,19 @@ func (a *App) sseLoopNamed(w http.ResponseWriter, r *http.Request, interval time
 	enc := json.NewEncoder(w)
 	send := func(v any) bool {
 		if event != "" {
-			fmt.Fprintf(w, "event: %s\n", event)
+			if _, err := fmt.Fprintf(w, "event: %s\n", event); err != nil {
+				return false
+			}
 		}
-		fmt.Fprint(w, "data: ")
+		if _, err := fmt.Fprint(w, "data: "); err != nil {
+			return false
+		}
 		if err := enc.Encode(v); err != nil {
 			return false
 		}
-		fmt.Fprint(w, "\n")
+		if _, err := fmt.Fprint(w, "\n"); err != nil {
+			return false
+		}
 		if flusher != nil {
 			flusher.Flush()
 		}

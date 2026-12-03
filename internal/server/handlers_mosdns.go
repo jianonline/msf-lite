@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"fmt"
@@ -163,7 +164,10 @@ func (a *App) handleMosDNSMetrics(w http.ResponseWriter, r *http.Request) {
 func (a *App) handleMosDNSVersion(w http.ResponseWriter, r *http.Request) {
 	version := "unknown"
 	if st := a.Services.Status("mosdns"); st.Installed {
-		if out, err := exec.Command(st.BinaryPath, "version").CombinedOutput(); err == nil {
+		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+		out, err := exec.CommandContext(ctx, st.BinaryPath, "version").CombinedOutput()
+		cancel()
+		if err == nil {
 			version = strings.TrimSpace(string(out))
 		} else {
 			version = "installed"

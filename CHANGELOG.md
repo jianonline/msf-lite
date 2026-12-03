@@ -1,5 +1,27 @@
 # 更新日志
 
+## v0.2.22 - 2026-12-03
+
+### 中文
+
+- **初始化恢复与组件更新可靠性修复**：
+  - 修复已初始化系统进入组件恢复模式（`/setup`）时，前端仍向已鉴权锁定的 `/api/v1/setup/privilege`、`system-info`、`network-interfaces` 发起无 Token 请求导致 `401` 与误清会话的问题。
+  - 修复组件在线更新（`handleComponentUpdateRun`）在重启服务时绑定请求 `r.Context()` 导致浏览器断连可能中断重启的问题，改为独立的 30 秒超时上下文。
+  - 为版本探测（`componentBinaryVersion`、`mihomoVersion`、`handleMosDNSVersion`）与客户端扫描（`scanNeighborTables`、`interfaceBroadcasts`）中的外部命令执行统一补充 `context.WithTimeout` + `exec.CommandContext` 超时保护，防止异常二进制挂起阻塞请求。
+- **前端后台节能与 HTTP/SSE 细节加固**：
+  - 为 `MosdnsDashboardProvider`（1 秒查询日志 / 5 秒概览）与 MosDNS 客户端页（10 秒）补充 `document.visibilityState` 后台暂停与切回前台即时刷新。
+  - 规范化配置备份下载的 `Content-Disposition` 响应头（改用 `mime.FormatMediaType`），并为 `sseLoopNamed` 补全写入错误检查以在连接断开时及时退出。
+
+### English
+
+- **Setup Recovery, Component Update & Subprocess Reliability**:
+  - Skip pre-init probes (`/api/v1/setup/privilege`, `system-info`, `network-interfaces`) in `SetupPage` when the system is already initialized (e.g., component recovery mode), preventing spurious `401` responses and session clears.
+  - Detach post-update service restarts in `handleComponentUpdateRun` from the HTTP request context using an independent 30-second timeout so client disconnects cannot leave services stopped.
+  - Add `context.WithTimeout` + `exec.CommandContext` guards to binary version probes (`componentBinaryVersion`, `mihomoVersion`, `handleMosDNSVersion`) and neighbor/broadcast scans (`scanNeighborTables`, `interfaceBroadcasts`).
+- **Frontend Background Efficiency & HTTP/SSE Hardening**:
+  - Pause `MosdnsDashboardProvider` (1s query / 5s overview) and MosDNS clients page (10s) polling while the tab is hidden and refresh immediately when visible again.
+  - Format backup download `Content-Disposition` headers via `mime.FormatMediaType` and check all write errors in `sseLoopNamed` for prompt disconnect cleanup.
+
 ## v0.2.21 - 2026-12-03
 
 ### 中文
