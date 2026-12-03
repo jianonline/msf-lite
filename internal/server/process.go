@@ -216,11 +216,13 @@ func (sm *ServiceManager) Start(ctx context.Context, name string) (ServiceStatus
 		stderr.Close()
 		close(waitDone)
 		sm.mu.Lock()
-		if sm.procs[name] == cmd {
-			delete(sm.procs, name)
-		}
-		delete(sm.startedAt, name)
 		removePIDFileIfMatches(spec.PIDFile, cmd.Process.Pid)
+		if sm.procs[name] != cmd {
+			sm.mu.Unlock()
+			return
+		}
+		delete(sm.procs, name)
+		delete(sm.startedAt, name)
 		// A death while the service is still desired (service.<name>.enabled)
 		// and not part of a deliberate stop is an accident: pkill, OOM, kernel
 		// panic of the child — revive it with backoff.  Stop/Restart/StopAll mark

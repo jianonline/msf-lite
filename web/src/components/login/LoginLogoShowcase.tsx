@@ -18,7 +18,7 @@ export function LoginLogoShowcase({ compact = false, className }: LoginLogoShowc
       <div className="msf-orbit-mark__ring msf-orbit-mark__ring--polar" aria-hidden="true" />
       <div className="msf-orbit-mark__tile" aria-hidden="true">
         <img
-          src="/logo-motion/msf-mizar-orbit-weave.svg"
+          src="/logo-motion/msf-lite-orbit-weave.svg"
           alt=""
           draggable={false}
           className="msf-orbit-mark__logo"

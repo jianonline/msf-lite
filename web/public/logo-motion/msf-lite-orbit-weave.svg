@@ -1,0 +1,133 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" fill="none">
+  <title>MSF Lite — orbit-weave motion mark</title>
+  <desc>主版 Mizar Lite 标识的入场动效：两条镜像轨道丝带从中心编织汇聚，最终收拢为细线 M 与渐隐轨道弧；七颗导航节点依次落位。遵循 prefers-reduced-motion。</desc>
+  <style><![CDATA[
+    #motion-ribbons { opacity: 0; }
+    @media (prefers-reduced-motion: no-preference) {
+      :root {
+        --lite-duration: 2200ms;
+        --ease-orbit: cubic-bezier(0.37, 0, 0.16, 1);
+        --ease-weave: cubic-bezier(0.22, 0.74, 0.18, 1);
+        --ease-settle: cubic-bezier(0.16, 1, 0.3, 1);
+      }
+      #motion-ribbons, #orbit-blue-ribbon, #orbit-cyan-ribbon,
+      #weave-blue-ribbon, #weave-cyan-ribbon, #final-mark {
+        transform-box: view-box;
+        transform-origin: 512px 512px;
+        will-change: transform, opacity, clip-path;
+      }
+      #motion-ribbons { animation: lite-ribbon-stage var(--lite-duration) linear both; }
+      #orbit-blue-ribbon { animation: lite-blue-orbit var(--lite-duration) linear both; }
+      #orbit-cyan-ribbon { animation: lite-cyan-orbit var(--lite-duration) linear both; }
+      .orbit-track { animation: lite-orbit-dash var(--lite-duration) linear both; }
+      #weave-blue-ribbon { animation: lite-blue-weave var(--lite-duration) linear both; }
+      #weave-cyan-ribbon { animation: lite-cyan-weave var(--lite-duration) linear both; }
+      .weave-track { animation: lite-weave-dash var(--lite-duration) linear both; }
+      #final-mark { animation: lite-final-form var(--lite-duration) linear both; }
+
+      @keyframes lite-ribbon-stage {
+        0%, 3% { opacity: 0; animation-timing-function: var(--ease-settle); }
+        8%, 79% { opacity: 1; animation-timing-function: cubic-bezier(0.4, 0, 0.6, 1); }
+        88%, 100% { opacity: 0; }
+      }
+      @keyframes lite-blue-orbit {
+        0% { transform: rotate(-11deg) scale(0.9); animation-timing-function: var(--ease-orbit); }
+        18% { transform: rotate(-5deg) scale(0.96); animation-timing-function: var(--ease-orbit); }
+        45% { transform: rotate(4.5deg) scale(1.025); animation-timing-function: var(--ease-weave); }
+        61%, 100% { transform: rotate(8deg) scale(1.055); }
+      }
+      @keyframes lite-cyan-orbit {
+        0%, 3% { transform: rotate(11deg) scale(0.9); animation-timing-function: var(--ease-orbit); }
+        21% { transform: rotate(5deg) scale(0.96); animation-timing-function: var(--ease-orbit); }
+        48% { transform: rotate(-4.5deg) scale(1.025); animation-timing-function: var(--ease-weave); }
+        64%, 100% { transform: rotate(-8deg) scale(1.055); }
+      }
+      @keyframes lite-orbit-dash {
+        0%, 4% { opacity: 0; stroke-dasharray: 0.28 1.2; stroke-dashoffset: 1.15; animation-timing-function: var(--ease-orbit); }
+        10% { opacity: 1; stroke-dasharray: 0.28 1.2; stroke-dashoffset: 0.95; animation-timing-function: var(--ease-orbit); }
+        34% { opacity: 1; stroke-dasharray: 0.28 1.2; stroke-dashoffset: 0.12; animation-timing-function: var(--ease-weave); }
+        47% { opacity: 0.54; stroke-dasharray: 0.28 1.2; stroke-dashoffset: -0.28; animation-timing-function: cubic-bezier(0.4, 0, 0.6, 1); }
+        55%, 100% { opacity: 0; stroke-dasharray: 0.28 1.2; stroke-dashoffset: -0.48; }
+      }
+      @keyframes lite-blue-weave {
+        0%, 40% { transform: rotate(2.8deg) scale(0.955); animation-timing-function: var(--ease-weave); }
+        70% { transform: rotate(0deg) scale(1.008); animation-timing-function: var(--ease-settle); }
+        82%, 100% { transform: none; }
+      }
+      @keyframes lite-cyan-weave {
+        0%, 43% { transform: rotate(-2.8deg) scale(0.955); animation-timing-function: var(--ease-weave); }
+        73% { transform: rotate(0deg) scale(1.008); animation-timing-function: var(--ease-settle); }
+        84%, 100% { transform: none; }
+      }
+      @keyframes lite-weave-dash {
+        0%, 40% { opacity: 0; stroke-dasharray: 1 1.2; stroke-dashoffset: 1.12; animation-timing-function: var(--ease-weave); }
+        44% { opacity: 1; stroke-dasharray: 1 1.2; stroke-dashoffset: 1; animation-timing-function: var(--ease-weave); }
+        69% { opacity: 1; stroke-dasharray: 1 1.2; stroke-dashoffset: 0; animation-timing-function: cubic-bezier(0.4, 0, 0.6, 1); }
+        76% { opacity: 0.46; stroke-dasharray: 1 1.2; stroke-dashoffset: 0; animation-timing-function: cubic-bezier(0.4, 0, 0.6, 1); }
+        83%, 100% { opacity: 0; stroke-dasharray: 1 1.2; stroke-dashoffset: 0; }
+      }
+      @keyframes lite-final-form {
+        0%, 64% { opacity: 0; transform: scale(0.965); clip-path: circle(0% at 58% 56%); animation-timing-function: var(--ease-weave); }
+        70% { opacity: 0.34; transform: scale(0.985); clip-path: circle(32% at 58% 56%); animation-timing-function: var(--ease-weave); }
+        81% { opacity: 1; transform: scale(1.008); clip-path: circle(80% at 58% 56%); animation-timing-function: var(--ease-settle); }
+        90% { opacity: 1; transform: scale(1.0015); clip-path: none; animation-timing-function: var(--ease-settle); }
+        100% { opacity: 1; transform: none; clip-path: none; }
+      }
+    }
+  ]]></style>
+
+  <defs>
+    <linearGradient id="blue" x1="180" y1="250" x2="860" y2="790" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#0735B8"/><stop offset="0.26" stop-color="#1158DA"/>
+      <stop offset="0.52" stop-color="#0A8AE8"/><stop offset="0.76" stop-color="#05C6F2"/><stop offset="1" stop-color="#00F0F8"/>
+    </linearGradient>
+    <linearGradient id="cyan" x1="1010" y1="250" x2="560" y2="1000" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#00F0F8"/><stop offset="0.38" stop-color="#05C6F2"/>
+      <stop offset="0.72" stop-color="#0A8AE8"/><stop offset="1" stop-color="#0735B8"/>
+    </linearGradient>
+    <linearGradient id="orbit-grad" x1="180" y1="640" x2="960" y2="640" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#2A6FE4" stop-opacity="0"/><stop offset="0.22" stop-color="#2A7AEA" stop-opacity="0.30"/>
+      <stop offset="0.5" stop-color="#069FE9" stop-opacity="0.42"/><stop offset="0.78" stop-color="#03CBF2" stop-opacity="0.30"/>
+      <stop offset="1" stop-color="#00F0F8" stop-opacity="0"/>
+    </linearGradient>
+    <radialGradient id="node-glow">
+      <stop stop-color="#FFFFFF" stop-opacity="0.95"/><stop offset="0.32" stop-color="#A8F8FF" stop-opacity="0.7"/><stop offset="1" stop-color="#00D9FF" stop-opacity="0"/>
+    </radialGradient>
+    <filter id="glow" x="-200%" y="-200%" width="500%" height="500%" color-interpolation-filters="sRGB"><feGaussianBlur stdDeviation="9"/></filter>
+    <path id="spine" d="M218 720 C222 480 216 336 252 268 C277 220 322 208 360 230 C408 258 478 386 523 482 C548 538 569 578 594 578 C620 578 646 536 678 476 C729 380 800 268 840 248 C877 230 918 248 930 292 C942 340 936 502 926 640"/>
+    <filter id="shadow" x="-24%" y="-24%" width="148%" height="160%" color-interpolation-filters="sRGB"><feDropShadow dx="0" dy="10" stdDeviation="8" flood-color="#00246C" flood-opacity="0.24"/></filter>
+  </defs>
+
+  <g id="motion-ribbons" aria-hidden="true" pointer-events="none" opacity="0">
+    <g id="orbit-blue-ribbon">
+      <path class="orbit-track" pathLength="1" d="M208 614 C315 331 652 293 885 459 C1061 585 893 868 650 946 C429 1017 226 854 322 651 C408 470 670 421 941 576" fill="none" stroke="#05246A" stroke-opacity="0.16" stroke-width="56" stroke-linecap="round" filter="url(#shadow)"/>
+      <path class="orbit-track" pathLength="1" d="M208 614 C315 331 652 293 885 459 C1061 585 893 868 650 946 C429 1017 226 854 322 651 C408 470 670 421 941 576" fill="none" stroke="url(#blue)" stroke-width="42" stroke-linecap="round"/>
+    </g>
+    <g id="orbit-cyan-ribbon">
+      <path class="orbit-track" pathLength="1" d="M1046 614 C939 331 602 293 369 459 C193 585 361 868 604 946 C825 1017 1028 854 932 651 C846 470 584 421 313 576" fill="none" stroke="#00385C" stroke-opacity="0.16" stroke-width="56" stroke-linecap="round" filter="url(#shadow)"/>
+      <path class="orbit-track" pathLength="1" d="M1046 614 C939 331 602 293 369 459 C193 585 361 868 604 946 C825 1017 1028 854 932 651 C846 470 584 421 313 576" fill="none" stroke="url(#cyan)" stroke-width="42" stroke-linecap="round"/>
+    </g>
+    <g id="weave-blue-ribbon">
+      <path class="weave-track" pathLength="1" d="M641 513 C599 477 550 406 490 330 C428 251 375 207 326 221 C278 236 259 306 251 413 C239 575 258 704 327 801 C403 908 514 967 640 972" fill="none" stroke="#05246A" stroke-opacity="0.16" stroke-width="78" stroke-linecap="round" filter="url(#shadow)"/>
+      <path class="weave-track" pathLength="1" d="M641 513 C599 477 550 406 490 330 C428 251 375 207 326 221 C278 236 259 306 251 413 C239 575 258 704 327 801 C403 908 514 967 640 972" fill="none" stroke="url(#blue)" stroke-width="64" stroke-linecap="round"/>
+    </g>
+    <g id="weave-cyan-ribbon">
+      <path class="weave-track" pathLength="1" d="M641 513 C684 446 735 366 798 295 C852 234 902 208 947 223 C993 239 1011 309 1012 414 C1015 576 997 704 927 803 C850 912 756 968 640 972" fill="none" stroke="#00385C" stroke-opacity="0.16" stroke-width="78" stroke-linecap="round" filter="url(#shadow)"/>
+      <path class="weave-track" pathLength="1" d="M641 513 C684 446 735 366 798 295 C852 234 902 208 947 223 C993 239 1011 309 1012 414 C1015 576 997 704 927 803 C850 912 756 968 640 972" fill="none" stroke="url(#cyan)" stroke-width="64" stroke-linecap="round"/>
+    </g>
+  </g>
+
+  <g id="final-mark">
+    <path d="M190 622 C214 806 372 884 574 884 C776 884 934 806 958 622" stroke="url(#orbit-grad)" stroke-width="9" stroke-linecap="round" fill="none"/>
+    <use href="#spine" stroke="#05246A" stroke-opacity="0.13" stroke-width="108" stroke-linecap="round" fill="none" filter="url(#glow)"/>
+    <use href="#spine" stroke="url(#blue)" stroke-width="86" stroke-linecap="round" fill="none"/>
+    <use href="#spine" stroke="#DFFBFF" stroke-opacity="0.42" stroke-width="7" stroke-linecap="round" fill="none" transform="translate(-8 -14)"/>
+    <g fill="#E6FCFF">
+      <circle cx="252" cy="268" r="9"/><circle cx="360" cy="230" r="7"/>
+      <circle cx="523" cy="482" r="9"/><circle cx="678" cy="476" r="9"/>
+      <circle cx="840" cy="248" r="8"/><circle cx="930" cy="292" r="7"/>
+    </g>
+    <circle cx="594" cy="578" r="42" fill="url(#node-glow)" filter="url(#glow)"/>
+    <circle cx="594" cy="578" r="13" fill="#FFFFFF"/>
+  </g>
+</svg>

@@ -128,9 +128,48 @@ export function DashboardDataProvider({ children }: { children: ReactNode }) {
     let stopped = false;
     let controller: AbortController | null = null;
     let retryTimer: number | null = null;
+    let retryResolve: (() => void) | null = null;
+    let backoffMs = STREAM_RETRY_MS;
+    const MAX_RETRY_MS = 30_000;
+
+    const wakeRetry = () => {
+      if (retryTimer !== null) {
+        window.clearTimeout(retryTimer);
+        retryTimer = null;
+      }
+      if (retryResolve) {
+        const resolve = retryResolve;
+        retryResolve = null;
+        resolve();
+      }
+    };
+
+    const waitMs = (ms: number) =>
+      new Promise<void>((resolve) => {
+        retryResolve = resolve;
+        retryTimer = window.setTimeout(() => {
+          retryTimer = null;
+          retryResolve = null;
+          resolve();
+        }, ms);
+      });
+
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "hidden") {
+        controller?.abort();
+      } else {
+        backoffMs = STREAM_RETRY_MS;
+        wakeRetry();
+      }
+    };
+    document.addEventListener("visibilitychange", onVisibilityChange);
 
     const connect = async () => {
       while (!stopped) {
+        if (document.visibilityState === "hidden") {
+          await waitMs(MAX_RETRY_MS);
+          continue;
+        }
         controller = new AbortController();
         try {
           const token = getToken();
@@ -138,7 +177,12 @@ export function DashboardDataProvider({ children }: { children: ReactNode }) {
             headers: token ? { Authorization: `Bearer ${token}` } : undefined,
             signal: controller.signal,
           });
+          if (response.status === 401 || response.status === 403) {
+            stopped = true;
+            return;
+          }
           if (!response.ok || !response.body) throw new Error(`monitor stream ${response.status}`);
+          backoffMs = STREAM_RETRY_MS;
           streamConnectedRef.current = true;
           if (mountedRef.current) setSnapshot((previous) => ({ ...previous, streamConnected: true }));
           const reader = response.body.getReader();
@@ -175,19 +219,27 @@ export function DashboardDataProvider({ children }: { children: ReactNode }) {
             }
           }
         } catch (error) {
-          if (stopped || (error instanceof DOMException && error.name === "AbortError")) return;
+          if (stopped) return;
+          if (error instanceof DOMException && error.name === "AbortError" && document.visibilityState === "hidden") {
+            continue;
+          }
         } finally {
           streamConnectedRef.current = false;
           if (mountedRef.current) setSnapshot((previous) => ({ ...previous, streamConnected: false }));
         }
-        if (!stopped) await new Promise<void>((resolve) => { retryTimer = window.setTimeout(resolve, STREAM_RETRY_MS); });
+        if (!stopped && document.visibilityState !== "hidden") {
+          const delay = backoffMs;
+          backoffMs = Math.min(backoffMs * 2, MAX_RETRY_MS);
+          await waitMs(delay);
+        }
       }
     };
     void connect();
     return () => {
       stopped = true;
+      document.removeEventListener("visibilitychange", onVisibilityChange);
       controller?.abort();
-      if (retryTimer !== null) window.clearTimeout(retryTimer);
+      wakeRetry();
     };
   }, []);
 

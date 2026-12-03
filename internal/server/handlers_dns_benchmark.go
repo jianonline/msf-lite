@@ -192,7 +192,16 @@ func runDNSBenchmark(ctx context.Context, candidates []dnsBenchmarkCandidate) []
 		wg.Add(1)
 		go func(index int, c dnsBenchmarkCandidate) {
 			defer wg.Done()
-			sem <- struct{}{}
+			select {
+			case sem <- struct{}{}:
+			case <-ctx.Done():
+				results[index] = dnsBenchmarkResult{
+					dnsBenchmarkCandidate: c,
+					Rounds:                len(dnsProbeDomains),
+					Error:                 ctx.Err().Error(),
+				}
+				return
+			}
 			defer func() { <-sem }()
 			results[index] = probeCandidate(ctx, c)
 		}(i, candidate)
@@ -206,6 +215,12 @@ func probeCandidate(ctx context.Context, c dnsBenchmarkCandidate) dnsBenchmarkRe
 	var total time.Duration
 	successes := 0
 	for i, domain := range dnsProbeDomains {
+		if err := ctx.Err(); err != nil {
+			if result.Error == "" {
+				result.Error = err.Error()
+			}
+			break
+		}
 		id := uint16(0x5a00 + i)
 		query := buildDNSAQuery(id, domain)
 		var elapsed time.Duration
@@ -243,7 +258,11 @@ func probeUDPOnce(ctx context.Context, addr string, query []byte, id uint16, all
 		return 0, err
 	}
 	defer conn.Close()
-	_ = conn.SetDeadline(time.Now().Add(dnsBenchmarkUDPRoundTimeout))
+	deadline := time.Now().Add(dnsBenchmarkUDPRoundTimeout)
+	if ctxDeadline, ok := ctx.Deadline(); ok && ctxDeadline.Before(deadline) {
+		deadline = ctxDeadline
+	}
+	_ = conn.SetDeadline(deadline)
 	if _, err := conn.Write(query); err != nil {
 		return 0, err
 	}

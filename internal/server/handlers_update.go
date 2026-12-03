@@ -517,17 +517,36 @@ func (a *App) handleUpdateInstall(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"success": true, "message": "更新安装已开始，服务将自动重启。", "data": a.selfUpdateState()})
 }
 
+func findExtractedInstallScript(workDir string) string {
+	direct := filepath.Join(workDir, "install.sh")
+	if info, err := os.Stat(direct); err == nil && !info.IsDir() {
+		return direct
+	}
+	var found string
+	_ = filepath.WalkDir(workDir, func(path string, d os.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return nil
+		}
+		if d.Name() == "install.sh" {
+			found = path
+			return filepath.SkipAll
+		}
+		return nil
+	})
+	return found
+}
+
 func (a *App) startSelfUpdateInstaller(archivePath string) error {
 	workDir := filepath.Join(a.DataDir, "data", "updates", "install-"+time.Now().Format("20060102150405"))
 	if err := os.MkdirAll(workDir, 0755); err != nil {
 		return err
 	}
-	if err := untarGz(archivePath, workDir); err != nil {
+	if err := extractTarGzPreserve(archivePath, workDir); err != nil {
 		return err
 	}
 	a.setSelfUpdateState("installing", "installing", 93, "更新包已解压，正在准备安装脚本", "", "info", "更新包已解压")
-	installScript := filepath.Join(workDir, "install.sh")
-	if _, err := os.Stat(installScript); err != nil {
+	installScript := findExtractedInstallScript(workDir)
+	if installScript == "" {
 		return fmt.Errorf("update archive missing install.sh")
 	}
 	if err := os.Chmod(installScript, 0755); err != nil {
@@ -556,7 +575,7 @@ func (a *App) startSelfUpdateInstaller(archivePath string) error {
 	go func() {
 		cmdArgs := append([]string{installScript}, args...)
 		cmd := processGroupCommand("sh", cmdArgs...)
-		cmd.Dir = workDir
+		cmd.Dir = filepath.Dir(installScript)
 		var output bytes.Buffer
 		cmd.Stdout = &output
 		cmd.Stderr = &output
@@ -1529,7 +1548,7 @@ func (a *App) fetchGitHubJSONOnce(ctx context.Context, finalURL string, direct b
 	if token != "" {
 		req.Header.Set("Authorization", "Bearer "+token)
 	}
-	resp, err := a.downloadHTTPClientFor(githubRoute{URL: finalURL, Direct: direct}).Do(req)
+	resp, err := a.downloadHTTPClientForWithTimeout(githubRoute{URL: finalURL, Direct: direct}, 30*time.Second).Do(req)
 	if err != nil {
 		return err
 	}

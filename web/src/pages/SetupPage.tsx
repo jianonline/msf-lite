@@ -259,17 +259,24 @@ function createDownloadSteps(components: string[]): SetupDownloadStep[] {
   });
 }
 
-function streamSetupDownload(component: string, onEvent: (event: SetupDownloadEvent) => void) {
+function streamSetupDownload(component: string, onEvent: (event: SetupDownloadEvent) => void, signal?: AbortSignal) {
   return new Promise<void>((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(new DOMException("aborted", "AbortError"));
+      return;
+    }
     const source = new EventSource(`/api/v1/setup/download/${encodeURIComponent(component)}?skip_if_exists=1`);
     let settled = false;
+    const onAbort = () => finish(new DOMException("aborted", "AbortError"));
     const finish = (err?: Error) => {
       if (settled) return;
       settled = true;
+      signal?.removeEventListener("abort", onAbort);
       source.close();
       if (err) reject(err);
       else resolve();
     };
+    signal?.addEventListener("abort", onAbort, { once: true });
     source.onmessage = (event) => {
       try {
         const payload = JSON.parse(event.data) as SetupDownloadEvent;
@@ -960,6 +967,12 @@ export function SetupPage() {
   const [themeOpen, setThemeOpen] = useState(false);
   const [languageOpen, setLanguageOpen] = useState(false);
   const touchStart = useRef<{ x: number; y: number } | null>(null);
+  const downloadAbortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => () => {
+    downloadAbortRef.current?.abort();
+    downloadAbortRef.current = null;
+  }, []);
 
   const isDark = theme === "dark" || (theme === "system" && prefersDarkMode());
   const ThemeIcon = theme === "system" ? Monitor : isDark ? Moon : Sun;
@@ -1169,17 +1182,24 @@ export function SetupPage() {
       await activateAndGoLogin();
       return;
     }
+    downloadAbortRef.current?.abort();
+    const abortController = new AbortController();
+    downloadAbortRef.current = abortController;
     setDownloadIntroStage(0);
     setDownloadSteps(createDownloadSteps(components));
     setDownloadStatus("running");
     setDownloadError("");
     setFailedComponent("");
     await wait(340);
+    if (abortController.signal.aborted) return;
     setDownloadIntroStage(1);
     await wait(340);
+    if (abortController.signal.aborted) return;
     setDownloadIntroStage(2);
     await wait(120);
+    if (abortController.signal.aborted) return;
     for (const component of components) {
+      if (abortController.signal.aborted) return;
       setDownloadSteps((items) =>
         items.map((item) =>
           item.component === component
@@ -1206,13 +1226,15 @@ export function SetupPage() {
                 : item
             )
           );
-        });
+        }, abortController.signal);
+        if (abortController.signal.aborted) return;
         setDownloadSteps((items) =>
           items.map((item) =>
             item.component === component ? { ...item, status: item.status === "skipped" ? "skipped" : "completed", progress: 100 } : item
           )
         );
       } catch (err) {
+        if (abortController.signal.aborted) return;
         const msg = errorMessage(err);
         setFailedComponent(component);
         setDownloadError(msg);

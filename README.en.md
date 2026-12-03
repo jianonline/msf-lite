@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="logo_motion_mizar/exports/motion/msf-mizar-orbit-weave-transparent.webp" alt="MSF Lite Mizar Logo" width="180">
+  <img src="logo_motion_lite/exports/motion/msf-lite-mark-motion.webp" alt="MSF Lite Logo" width="180">
 </p>
 
 <h1 align="center">MSF Lite</h1>

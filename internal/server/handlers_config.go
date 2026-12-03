@@ -721,17 +721,24 @@ func zipDir(root string) ([]byte, error) {
 		if err != nil || d.IsDir() {
 			return err
 		}
-		rel, _ := filepath.Rel(root, path)
+		if d.Type()&os.ModeSymlink != 0 {
+			return nil
+		}
+		rel, err := filepath.Rel(root, path)
+		if err != nil {
+			return err
+		}
 		w, err := zw.Create(filepath.ToSlash(rel))
 		if err != nil {
 			return err
 		}
-		b, err := os.ReadFile(path)
+		f, err := os.Open(path)
 		if err != nil {
 			return err
 		}
-		_, err = w.Write(b)
-		return err
+		_, copyErr := io.Copy(w, f)
+		_ = f.Close()
+		return copyErr
 	})
 	if err != nil {
 		_ = zw.Close()

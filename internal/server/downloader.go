@@ -1,7 +1,6 @@
 package server
 
 import (
-	"archive/tar"
 	"compress/gzip"
 	"context"
 	"crypto/sha256"
@@ -645,7 +644,12 @@ func (a *App) downloadHTTPClient() *http.Client {
 // enabled an explicit proxy, githubDownloadRoute keeps the official URL and
 // selects the proxy path before this function is called.
 func (a *App) downloadHTTPClientFor(route githubRoute) *http.Client {
+	return a.downloadHTTPClientForWithTimeout(route, 30*time.Minute)
+}
+
+func (a *App) downloadHTTPClientForWithTimeout(route githubRoute, timeout time.Duration) *http.Client {
 	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.DisableKeepAlives = true
 	if !route.Direct && a != nil && a.DB != nil {
 		proxy := a.downloadProxyURL()
 		if proxy == nil {
@@ -655,7 +659,7 @@ func (a *App) downloadHTTPClientFor(route githubRoute) *http.Client {
 			transport.Proxy = http.ProxyURL(proxy)
 		}
 	}
-	return &http.Client{Timeout: 30 * time.Minute, Transport: transport}
+	return &http.Client{Timeout: timeout, Transport: transport}
 }
 
 // runningMihomoDownloadProxyURL lets component downloads use the already
@@ -745,51 +749,6 @@ func (a *App) rewriteDownloadURL(raw string) string {
 
 func (a *App) EffectiveDownloadURL(raw string) string {
 	return a.rewriteDownloadURL(raw)
-}
-
-func untarGz(src, dest string) error {
-	f, err := os.Open(src)
-	if err != nil {
-		return err
-	}
-	defer f.Close()
-	gz, err := gzip.NewReader(f)
-	if err != nil {
-		return err
-	}
-	defer gz.Close()
-	tr := tar.NewReader(gz)
-	for {
-		h, err := tr.Next()
-		if err == io.EOF {
-			break
-		}
-		if err != nil {
-			return err
-		}
-		name := filepath.Base(h.Name)
-		if name == "" || name == "." {
-			continue
-		}
-		path := filepath.Join(dest, name)
-		if h.FileInfo().IsDir() {
-			_ = os.MkdirAll(path, 0755)
-			continue
-		}
-		if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
-			return err
-		}
-		out, err := os.OpenFile(path, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, h.FileInfo().Mode())
-		if err != nil {
-			return err
-		}
-		if _, err := io.Copy(out, tr); err != nil {
-			out.Close()
-			return err
-		}
-		out.Close()
-	}
-	return nil
 }
 
 func patchZashboardIndex(uiDir string) error {

@@ -102,7 +102,7 @@ func (a *App) handleDiagnosticsDownload(w http.ResponseWriter, r *http.Request) 
 
 func (a *App) handleNetworkInfo(w http.ResponseWriter, r *http.Request) {
 	content, _ := a.readTextFile("configs/network/network.yaml")
-	data := a.networkInfoPayload(content)
+	data := a.networkInfoPayloadContext(r.Context(), content)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"success": true,
 		"data":    data,
@@ -112,6 +112,10 @@ func (a *App) handleNetworkInfo(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) networkInfoPayload(content string) map[string]any {
+	return a.networkInfoPayloadContext(context.Background(), content)
+}
+
+func (a *App) networkInfoPayloadContext(ctx context.Context, content string) map[string]any {
 	var cfg map[string]any
 	_ = yaml.Unmarshal([]byte(content), &cfg)
 	setup, _ := a.latestSetupConfig()
@@ -125,7 +129,7 @@ func (a *App) networkInfoPayload(content string) map[string]any {
 	}
 	nftPath := filepath.Join(a.DataDir, "configs/network/network.nft")
 	interfaces := networkInterfaceSummaries()
-	domesticExit, internationalExit := a.networkExitInfo()
+	domesticExit, internationalExit := a.networkExitInfoContext(ctx)
 	return map[string]any{
 		"config":             content,
 		"nft":                fileExists(nftPath),
@@ -151,27 +155,35 @@ const networkExitProbeTimeout = 3500 * time.Millisecond
 var ipipTextPattern = regexp.MustCompile(`(?i)(?:当前\s*)?IP[：:\s]+([0-9a-f:.]+)\s+来自于[：:\s]*(.+)`)
 
 func (a *App) networkExitInfo() (map[string]any, map[string]any) {
+	return a.networkExitInfoContext(context.Background())
+}
+
+func (a *App) networkExitInfoContext(ctx context.Context) (map[string]any, map[string]any) {
 	var wg sync.WaitGroup
 	var domestic map[string]any
 	var international map[string]any
 	wg.Add(2)
 	go func() {
 		defer wg.Done()
-		domestic = probeDomesticExit()
+		domestic = probeDomesticExit(ctx)
 	}()
 	go func() {
 		defer wg.Done()
-		international = a.probeInternationalExit()
+		international = a.probeInternationalExit(ctx)
 	}()
 	wg.Wait()
 	return domestic, international
 }
 
-func probeDomesticExit() map[string]any {
+func probeDomesticExit(ctx context.Context) map[string]any {
 	client := networkExitHTTPClient(networkExitProbeTimeout, nil)
 	var lastErr error
 	for _, endpoint := range []string{"https://myip.ipip.net", "http://myip.ipip.net"} {
-		body, err := fetchExitBody(client, endpoint)
+		if ctx.Err() != nil {
+			lastErr = ctx.Err()
+			break
+		}
+		body, err := fetchExitBody(ctx, client, endpoint)
 		if err != nil {
 			lastErr = err
 			continue
@@ -189,13 +201,13 @@ func probeDomesticExit() map[string]any {
 	return exitProbeError("myip.ipip.net", "direct", lastErr)
 }
 
-func (a *App) probeInternationalExit() map[string]any {
+func (a *App) probeInternationalExit(ctx context.Context) map[string]any {
 	proxyURL, err := a.mihomoExitProxyURL()
 	if err != nil {
 		return exitProbeError("api.ip.sb", "mihomo", err)
 	}
 	client := networkExitHTTPClient(networkExitProbeTimeout, proxyURL)
-	info, err := fetchInternationalExit(client)
+	info, err := fetchInternationalExit(ctx, client)
 	if err != nil {
 		return exitProbeError("api.ip.sb", "mihomo", err)
 	}
@@ -217,10 +229,14 @@ func (a *App) mihomoExitProxyURL() (*url.URL, error) {
 	return url.Parse(fmt.Sprintf("http://127.0.0.1:%d", port))
 }
 
-func fetchInternationalExit(client *http.Client) (map[string]any, error) {
+func fetchInternationalExit(ctx context.Context, client *http.Client) (map[string]any, error) {
 	var lastErr error
 	for _, endpoint := range []string{"https://api.ip.sb/geoip", "https://ipinfo.io/json", "https://ifconfig.co/json"} {
-		body, err := fetchExitBody(client, endpoint)
+		if ctx.Err() != nil {
+			lastErr = ctx.Err()
+			break
+		}
+		body, err := fetchExitBody(ctx, client, endpoint)
 		if err != nil {
 			lastErr = err
 			continue
@@ -244,14 +260,15 @@ func fetchInternationalExit(client *http.Client) (map[string]any, error) {
 func networkExitHTTPClient(timeout time.Duration, proxyURL *url.URL) *http.Client {
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.Proxy = nil
+	transport.DisableKeepAlives = true
 	if proxyURL != nil {
 		transport.Proxy = http.ProxyURL(proxyURL)
 	}
 	return &http.Client{Timeout: timeout, Transport: transport}
 }
 
-func fetchExitBody(client *http.Client, endpoint string) ([]byte, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), networkExitProbeTimeout)
+func fetchExitBody(parent context.Context, client *http.Client, endpoint string) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(parent, networkExitProbeTimeout)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
 	if err != nil {

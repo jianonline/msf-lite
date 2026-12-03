@@ -85,14 +85,9 @@ func (a *App) handleLogsDownload(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	b, err := zipFiles(files)
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "zip_failed", err.Error())
-		return
-	}
 	w.Header().Set("Content-Type", "application/zip")
 	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%s-logs.zip", service))
-	_, _ = w.Write(b)
+	_ = streamZipFiles(w, files)
 }
 
 func (a *App) handleLogsStats(w http.ResponseWriter, r *http.Request) {

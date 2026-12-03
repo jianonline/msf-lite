@@ -16,6 +16,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -569,6 +570,17 @@ func mosDNSCacheSummaryFromRows(rows map[string]any) map[string]any {
 	}
 }
 
+type mosDNSCacheDumpMemo struct {
+	modTime time.Time
+	size    int64
+	count   int
+}
+
+var (
+	mosDNSCacheDumpMemoMu sync.Mutex
+	mosDNSCacheDumpMemos  = map[string]mosDNSCacheDumpMemo{}
+)
+
 func (a *App) mosDNSCacheDumpEntryCount(tag string) int {
 	if tag == "" {
 		return 0
@@ -578,6 +590,16 @@ func (a *App) mosDNSCacheDumpEntryCount(tag string) int {
 	if err != nil {
 		return 0
 	}
+	info, err := os.Stat(abs)
+	if err != nil {
+		return 0
+	}
+	mosDNSCacheDumpMemoMu.Lock()
+	if memo, ok := mosDNSCacheDumpMemos[abs]; ok && memo.size == info.Size() && memo.modTime.Equal(info.ModTime()) {
+		mosDNSCacheDumpMemoMu.Unlock()
+		return memo.count
+	}
+	mosDNSCacheDumpMemoMu.Unlock()
 	f, err := os.Open(abs)
 	if err != nil {
 		return 0
@@ -593,26 +615,34 @@ func (a *App) mosDNSCacheDumpEntryCount(tag string) int {
 	}
 	var total int
 	var header [8]byte
+	var scratch []byte
 	for {
 		if _, err := io.ReadFull(gr, header[:]); err != nil {
 			if err == io.EOF || err == io.ErrUnexpectedEOF {
 				break
 			}
-			return total
+			break
 		}
 		length := binary.BigEndian.Uint64(header[:])
 		if length == 0 {
 			continue
 		}
 		if length > 1<<20 {
-			return total
+			break
 		}
-		block := make([]byte, int(length))
+		needed := int(length)
+		if cap(scratch) < needed {
+			scratch = make([]byte, needed)
+		}
+		block := scratch[:needed]
 		if _, err := io.ReadFull(gr, block); err != nil {
-			return total
+			break
 		}
 		total += countMosDNSCacheDumpBlockEntries(block)
 	}
+	mosDNSCacheDumpMemoMu.Lock()
+	mosDNSCacheDumpMemos[abs] = mosDNSCacheDumpMemo{modTime: info.ModTime(), size: info.Size(), count: total}
+	mosDNSCacheDumpMemoMu.Unlock()
 	return total
 }
 

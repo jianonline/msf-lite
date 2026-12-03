@@ -314,8 +314,21 @@ func RestartMosDNSIfRunning(ctx context.Context, dataDir string) (bool, error) {
 	}
 	if processAlive(pid) && err == nil {
 		_ = proc.Signal(syscall.SIGKILL)
+		killDeadline := time.Now().Add(2 * time.Second)
+		for time.Now().Before(killDeadline) {
+			if !processAlive(pid) {
+				break
+			}
+			select {
+			case <-ctx.Done():
+				return false, ctx.Err()
+			case <-time.After(100 * time.Millisecond):
+			}
+		}
 	}
-	_ = os.Remove(pidFile)
+	if readPID(pidFile) == pid {
+		_ = os.Remove(pidFile)
+	}
 	bin := firstExisting(
 		filepath.Join(dataDir, "data/binaries/mosdns/mosdns"),
 		filepath.Join(dataDir, "data/binaries/mosdns/latest/mosdns"),
@@ -346,14 +359,21 @@ func RestartMosDNSIfRunning(ctx context.Context, dataDir string) (bool, error) {
 		_ = stderr.Close()
 		return false, err
 	}
-	if err := os.WriteFile(pidFile, []byte(strconv.Itoa(cmd.Process.Pid)), 0o644); err != nil {
+	startedPID := cmd.Process.Pid
+	if err := os.WriteFile(pidFile, []byte(strconv.Itoa(startedPID)), 0o644); err != nil {
+		_ = cmd.Process.Kill()
+		_ = cmd.Wait()
+		_ = stdout.Close()
+		_ = stderr.Close()
 		return false, err
 	}
 	go func() {
 		_ = cmd.Wait()
 		_ = stdout.Close()
 		_ = stderr.Close()
-		_ = os.Remove(pidFile)
+		if readPID(pidFile) == startedPID {
+			_ = os.Remove(pidFile)
+		}
 	}()
 	return true, nil
 }

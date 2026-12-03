@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" fill="none">
+  <title>MSF Lite — minimal Mizar M (alternative)</title>
+  <desc>No orbital sweep. The Mizar M alone as a clean gradient ribbon with seven navigation nodes.</desc>
+  <defs>
+    <linearGradient id="mizar" x1="180" y1="250" x2="860" y2="790" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#0735B8"/>
+      <stop offset="0.26" stop-color="#1158DA"/>
+      <stop offset="0.52" stop-color="#0A8AE8"/>
+      <stop offset="0.76" stop-color="#05C6F2"/>
+      <stop offset="1" stop-color="#00F0F8"/>
+    </linearGradient>
+    <radialGradient id="node-glow">
+      <stop stop-color="#FFFFFF" stop-opacity="0.95"/>
+      <stop offset="0.32" stop-color="#A8F8FF" stop-opacity="0.7"/>
+      <stop offset="1" stop-color="#00D9FF" stop-opacity="0"/>
+    </radialGradient>
+    <filter id="glow" x="-200%" y="-200%" width="500%" height="500%" color-interpolation-filters="sRGB">
+      <feGaussianBlur stdDeviation="9"/>
+    </filter>
+    <path id="spine" d="M218 720 C222 480 216 336 252 268 C277 220 322 208 360 230 C408 258 478 386 523 482 C548 538 569 578 594 578 C620 578 646 536 678 476 C729 380 800 268 840 248 C877 230 918 248 930 292 C942 340 936 502 926 640"/>
+  </defs>
+
+  <use href="#spine" stroke="#05246A" stroke-opacity="0.13" stroke-width="108" stroke-linecap="round" fill="none" filter="url(#glow)"/>
+  <use href="#spine" stroke="url(#mizar)" stroke-width="86" stroke-linecap="round" fill="none"/>
+  <use href="#spine" stroke="#DFFBFF" stroke-opacity="0.42" stroke-width="7" stroke-linecap="round" fill="none" transform="translate(-8 -14)"/>
+
+  <g fill="#E6FCFF">
+    <circle cx="252" cy="268" r="9"/>
+    <circle cx="360" cy="230" r="7"/>
+    <circle cx="523" cy="482" r="9"/>
+    <circle cx="678" cy="476" r="9"/>
+    <circle cx="840" cy="248" r="8"/>
+    <circle cx="930" cy="292" r="7"/>
+  </g>
+  <circle cx="594" cy="578" r="42" fill="url(#node-glow)" filter="url(#glow)"/>
+  <circle cx="594" cy="578" r="13" fill="#FFFFFF"/>
+</svg>

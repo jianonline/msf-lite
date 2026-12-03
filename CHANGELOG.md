@@ -1,5 +1,37 @@
 # 更新日志
 
+## v0.2.24 - 2026-12-03
+
+### 中文
+
+- **品牌视觉更新**：
+  - 全面替换为全新 MSF Lite Logo（更新根 `logo.png`、Unraid 插件图标、WebUI Favicon/PWA 图标、登录页动效 `msf-lite-orbit-weave.svg` 及中英文 README）。
+- **后端并发、安全与资源可靠性修复**：
+  - 修复 `ServiceManager.Start` 中旧进程退出监听协程在快速重启/停启场景下未校验 `sm.procs[name] == cmd` 而覆盖新实例 `startedAt`/`deliberateStop` 状态或误触自动重启的竞态 Bug。
+  - 自更新安装器（`startSelfUpdateInstaller`）移除不安全的 `untarGz`，统一改用已加固的 `extractTarGzPreserve` 并兼容嵌套目录中的 `install.sh`。
+  - 修复一次性克隆 `*http.Transport`（`downloadHTTPClientFor`、`networkExitHTTPClient`、`probeManualAccelerator`）的空闲连接泄漏（设置 `DisableKeepAlives`），将 GitHub 元数据接口独立限流超时为 30 秒，并将请求 `Context` 透传至出口探测。
+  - 修复 `cloudflare-redirect` 中 `RestartMosDNSIfRunning` 的 `SIGKILL` 端口竞态、写 PID 失败句柄泄漏与退出协程误删新进程 PID 文件的问题。
+  - 优化日志下载（`handleLogsDownload`）为直接流式写入 ZIP 响应，并改用流式 `io.Copy` 优化 `zipDir` 以降低小内存主机 OOM 风险。
+  - 为 `mosDNSCacheDumpEntryCount` 按文件 `(ModTime, Size)` 增加缓存并复用解压缓冲区，消除 2 秒 SSE 推送的重复磁盘解压开销；为 `runDNSBenchmark` 补全 `Context` 取消与 UDP deadline 感知。
+- **前端实时流与资源清理优化**：
+  - 为 `DashboardDataProvider` 的 `/api/v1/events/monitor` SSE 流补充 `401/403` 中止、指数退避（1s → 30s）与后台标签页暂停/回前台重连。
+  - 为 `SetupPage` 的组件下载 `EventSource` 补充 `AbortController` 卸载清理，避免切页后连接残留。
+
+### English
+
+- **Brand Logo Refresh**:
+  - Replace project logos with the new MSF Lite identity across `logo.png`, Unraid plugin icons, WebUI favicons/PWA icons, login motion SVG (`msf-lite-orbit-weave.svg`), and bilingual READMEs.
+- **Backend Concurrency, Security & Resource Fixes**:
+  - Guard `ServiceManager.Start` exit-waiter goroutine with `sm.procs[name] != cmd` so stale child exits cannot clobber a newer instance's `startedAt`/`deliberateStop` state or trigger spurious auto-restarts.
+  - Replace unhardened `untarGz` in `startSelfUpdateInstaller` with `extractTarGzPreserve` and support locating `install.sh` inside extracted subdirectories.
+  - Set `DisableKeepAlives` on one-shot cloned transports (`downloadHTTPClientFor`, `networkExitHTTPClient`, `probeManualAccelerator`), cap GitHub metadata fetches to 30s, and propagate request `Context` into exit probes.
+  - Harden `cloudflareredirect.RestartMosDNSIfRunning` to wait after `SIGKILL`, clean up on PID write error, and only remove `mosdns.pid` when it still matches the started PID.
+  - Stream ZIP archives directly in `handleLogsDownload` (`streamZipFiles`) and stream per-file reads in `zipDir` to avoid large in-memory buffers on low-RAM hosts.
+  - Memoize `mosDNSCacheDumpEntryCount` by `(ModTime, Size)` with a reusable scratch buffer, and honor `ctx.Done()` / `ctx.Deadline()` throughout `runDNSBenchmark`.
+- **Frontend Streaming & Cleanup Improvements**:
+  - Add `401/403` stop, exponential backoff (1s → 30s), and `document.visibilityState` pause/resume to `DashboardDataProvider`'s `/api/v1/events/monitor` SSE loop.
+  - Abort and close active `EventSource` downloads in `SetupPage` on component unmount.
+
 ## v0.2.23 - 2026-12-03
 
 ### 中文

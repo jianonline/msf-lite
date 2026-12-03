@@ -482,31 +482,38 @@ func parseAnyLogTime(value string) (time.Time, bool) {
 	return time.Time{}, false
 }
 
-func zipFiles(files map[string]string) ([]byte, error) {
-	var buf bytes.Buffer
-	zw := zip.NewWriter(&buf)
+func streamZipFiles(dst io.Writer, files map[string]string) error {
+	zw := zip.NewWriter(dst)
 	for name, path := range files {
+		if path == "" {
+			continue
+		}
 		if _, err := os.Stat(path); err != nil {
 			continue
 		}
 		w, err := zw.Create(name)
 		if err != nil {
 			_ = zw.Close()
-			return nil, err
+			return err
 		}
 		f, err := os.Open(path)
 		if err != nil {
 			_ = zw.Close()
-			return nil, err
+			return err
 		}
 		_, copyErr := io.Copy(w, f)
 		_ = f.Close()
 		if copyErr != nil {
 			_ = zw.Close()
-			return nil, copyErr
+			return copyErr
 		}
 	}
-	if err := zw.Close(); err != nil {
+	return zw.Close()
+}
+
+func zipFiles(files map[string]string) ([]byte, error) {
+	var buf bytes.Buffer
+	if err := streamZipFiles(&buf, files); err != nil {
 		return nil, err
 	}
 	return buf.Bytes(), nil
