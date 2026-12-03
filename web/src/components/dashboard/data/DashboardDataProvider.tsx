@@ -154,8 +154,10 @@ export function DashboardDataProvider({ children }: { children: ReactNode }) {
         }, ms);
       });
 
+    const isHidden = () => document.visibilityState === "hidden";
+
     const onVisibilityChange = () => {
-      if (document.visibilityState === "hidden") {
+      if (isHidden()) {
         controller?.abort();
       } else {
         backoffMs = STREAM_RETRY_MS;
@@ -166,7 +168,7 @@ export function DashboardDataProvider({ children }: { children: ReactNode }) {
 
     const connect = async () => {
       while (!stopped) {
-        if (document.visibilityState === "hidden") {
+        if (isHidden()) {
           await waitMs(MAX_RETRY_MS);
           continue;
         }
@@ -220,14 +222,14 @@ export function DashboardDataProvider({ children }: { children: ReactNode }) {
           }
         } catch (error) {
           if (stopped) return;
-          if (error instanceof DOMException && error.name === "AbortError" && document.visibilityState === "hidden") {
+          if (error instanceof DOMException && error.name === "AbortError" && isHidden()) {
             continue;
           }
         } finally {
           streamConnectedRef.current = false;
           if (mountedRef.current) setSnapshot((previous) => ({ ...previous, streamConnected: false }));
         }
-        if (!stopped && document.visibilityState !== "hidden") {
+        if (!stopped && !isHidden()) {
           const delay = backoffMs;
           backoffMs = Math.min(backoffMs * 2, MAX_RETRY_MS);
           await waitMs(delay);

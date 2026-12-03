@@ -1,5 +1,15 @@
 # 更新日志
 
+## v0.2.25 - 2026-12-03
+
+### 中文
+
+- 修复 `DashboardDataProvider` 监控 SSE 重连循环中直接判断 `document.visibilityState === "hidden"` 触发 TypeScript `TS2367` 类型窄化编译错误的问题，改为通过 `isHidden()` 辅助函数读取实时可见性状态。
+
+### English
+
+- Fix TypeScript `TS2367` control-flow narrowing error in `DashboardDataProvider`'s monitor SSE reconnect loop by checking page visibility via an `isHidden()` helper.
+
 ## v0.2.24 - 2026-12-03
 
 ### 中文
