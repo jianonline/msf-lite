@@ -1,5 +1,33 @@
 # 更新日志
 
+## v0.2.19 - 2026-12-03
+
+### 中文
+
+- **Sing-Box 网络运行态与混合协议分组测速修复**：
+  - 修复 Sing-Box 模式下网络运行态（`/api/v1/network/runtime`）实时流量速率恒为 0 的问题：代理流量缓存刷新新增 `fetchActiveProxyTrafficPayloadResult`，按当前生效核心动态采集 Sing-Box `/traffic` 或 `/connections` 实时速率。
+  - 修复 Sing-Box 模式下切换「LAN 直连保活（`direct`）」及重启恢复时未同步运行模式的问题：新增 `setProxyRuntimeMode` / `setSingBoxRuntimeMode`，通过 Sing-Box Clash API `PATCH /configs` 同步 `rule`/`direct` 模式。
+  - 修复 Sing-Box 概览页分组测速在混合协议组（如 VLESS + AnyTLS）下，只要有任意节点通过 URL Test 就跳过其余节点补测的问题，现自动对未测出延迟的节点执行 `mode: "auto"`（含 TCP Ping 回退）补测。
+- **组件解压与 HTTP 安全加固**：
+  - 加固组件上传与核心下载解压逻辑（`extractZipPreserve`、`extractTarGzPreserve`、`extractGzipBinary`）：限制条目数（4096）、单文件与总解压体积上限防解压炸弹，跳过符号链接/硬链接，复检目标路径边界并清理 `setuid`/`setgid` 权限位；限制 `proxyMihomoRequestOrJSON` 下游响应复制上限（16 MiB）。
+  - 在全局 HTTP 中间件统一补齐 `X-Content-Type-Options: nosniff` 与 `Referrer-Policy: same-origin` 安全响应头。
+- **前端后台节能与死代码清理**：
+  - 日志实时流 `useLogFeed` 支持页面可见性感知：切入后台标签页自动断开 SSE 连接并暂停 8 秒轮询，回到前台即时重连并同步最新日志。
+  - 移除单管理员精简后已零引用的遗留文件 `web/src/app/users/page.tsx` 与 `web/src/components/users/UserDialogs.tsx`。
+
+### English
+
+- **Sing-Box Network Runtime Parity & Mixed-Protocol Group Probing**:
+  - Fix `networkRuntimeSnapshot` reporting zero live traffic under Sing-Box by routing cached proxy traffic refresh through `fetchActiveProxyTrafficPayloadResult()`.
+  - Sync `rule`/`direct` mode via Sing-Box Clash API (`PATCH /configs`) during network runtime enable/disable and startup restore (`RestoreConfiguredRuntime`).
+  - Fix Sing-Box overview group delay testing skipping fallback TCP/auto probing for remaining untested nodes (such as AnyTLS) whenever at least one node in the same group succeeded.
+- **Archive Extraction & HTTP Security Hardening**:
+  - Harden `extractZipPreserve`, `extractTarGzPreserve`, and `extractGzipBinary` with entry/size limits, symlink/hardlink filtering, destination path boundary checks, and sanitized permission bits; cap `proxyMihomoRequestOrJSON` response copy to 16 MiB.
+  - Add global `X-Content-Type-Options: nosniff` and `Referrer-Policy: same-origin` headers in `withCommonMiddleware`.
+- **Frontend Background Efficiency & Dead-Code Cleanup**:
+  - Pause `useLogFeed` SSE `EventSource` and 8s polling while the tab is hidden and resume immediately when visible.
+  - Remove unused legacy multi-user files `web/src/app/users/page.tsx` and `web/src/components/users/UserDialogs.tsx`.
+
 ## v0.2.18 - 2026-12-03
 
 ### 中文

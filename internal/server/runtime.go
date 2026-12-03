@@ -109,12 +109,12 @@ func (a *App) RestoreConfiguredRuntime(ctx context.Context) RuntimeRestoreReport
 		report.Errors = append(report.Errors, msg)
 		log.Print(msg)
 	} else {
-		if normalizeProxyCore(cfg.ProxyCore) == "mihomo" {
+		if core := normalizeProxyCore(cfg.ProxyCore); core == "mihomo" || core == "singbox" {
 			mode := "rule"
 			if desired == runtimeStateDirect {
 				mode = "direct"
 			}
-			if err := a.setMihomoRuntimeMode(mode); err != nil {
+			if err := a.setProxyRuntimeMode(core, mode); err != nil {
 				report.Errors = append(report.Errors, err.Error())
 			}
 		}

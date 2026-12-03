@@ -67,8 +67,18 @@ export function useLogFeed<E, T extends { id: string }>({
       setLogs(next);
     };
 
+    const isPageVisible = () =>
+      typeof document === "undefined" || document.visibilityState === "visible";
+
+    const disconnect = () => {
+      if (source) {
+        source.close();
+        source = null;
+      }
+    };
+
     const connect = () => {
-      if (source) return;
+      if (source || !isPageVisible()) return;
       const streamSearch = new URLSearchParams(search);
       streamSearch.set("lines", "80");
       const token = window.localStorage.getItem("msf_token");
@@ -109,7 +119,7 @@ export function useLogFeed<E, T extends { id: string }>({
     };
 
     const refresh = async () => {
-      if (!active) return;
+      if (!active || !isPageVisible()) return;
       window.clearTimeout(debounce);
       window.clearTimeout(deadline);
       request?.abort();
@@ -141,8 +151,7 @@ export function useLogFeed<E, T extends { id: string }>({
         const snapshot = apiList<E>(payload, ["logs"]).map(normalize);
         const receivedDuringRequest = pending;
         if (epoch !== null && epoch !== payload.cursor.epoch) {
-          source?.close();
-          source = null;
+          disconnect();
         }
         epoch = payload.cursor.epoch;
         snapshotCursor = payload.cursor;
@@ -177,17 +186,32 @@ export function useLogFeed<E, T extends { id: string }>({
       if (!active) return Promise.resolve();
       if (!poll)
         poll = window.setInterval(() => {
-          if (!request) void refresh();
+          if (!request && isPageVisible()) void refresh();
         }, 8000);
       return refresh();
+    };
+    const onVisibilityChange = () => {
+      if (!active) return;
+      if (isPageVisible()) {
+        connect();
+        if (!request) void refresh();
+      } else {
+        disconnect();
+      }
     };
     refreshRef.current = start;
     if (queryChanged) debounce = window.setTimeout(() => void start(), 200);
     else void start();
+    if (typeof document !== "undefined") {
+      document.addEventListener("visibilitychange", onVisibilityChange);
+    }
     return () => {
       active = false;
       request?.abort();
-      source?.close();
+      disconnect();
+      if (typeof document !== "undefined") {
+        document.removeEventListener("visibilitychange", onVisibilityChange);
+      }
       window.clearTimeout(debounce);
       window.clearInterval(poll);
       window.clearTimeout(deadline);

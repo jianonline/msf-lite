@@ -338,7 +338,7 @@ export function SingBoxPage({ tab }: { tab: SingBoxTab }) {
         const t = String(entry?.type || "").toLowerCase();
         return t !== "selector" && t !== "urltest" && t !== "direct" && t !== "block" && t !== "reject";
       });
-      if (candidates.length > 0 && Object.keys(merged).length === 0) {
+      if (candidates.length > 0) {
         const batchRes = await api<any>("/api/v1/singbox/nodes/test", {
           method: "POST",
           body: JSON.stringify({ tags: candidates, mode: "auto", timeout: 5000 }),

@@ -254,6 +254,8 @@ func (a *App) withCommonMiddleware(next http.Handler) http.Handler {
 			}
 			a.logHTTPRequest(r, rec.statusCode(), time.Since(start))
 		}()
+		rec.Header().Set("X-Content-Type-Options", "nosniff")
+		rec.Header().Set("Referrer-Policy", "same-origin")
 		rec.Header().Add("Vary", "Origin")
 		origin := strings.TrimSpace(r.Header.Get("Origin"))
 		passwordlessActive := a.hasPasswordlessAuthEnabled()

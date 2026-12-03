@@ -330,42 +330,81 @@ func findFileByBase(root, base string) string {
 	return out
 }
 
+const (
+	maxComponentArchiveEntries    = 4096
+	maxComponentArchiveEntryBytes = maxComponentUploadSize
+	maxComponentArchiveTotalBytes = 512 << 20 // 512 MiB total extracted
+)
+
 func extractZipPreserve(src, dest string) error {
 	zr, err := zip.OpenReader(src)
 	if err != nil {
 		return err
 	}
 	defer zr.Close()
+	if len(zr.File) > maxComponentArchiveEntries {
+		return fmt.Errorf("archive contains too many entries (%d > %d)", len(zr.File), maxComponentArchiveEntries)
+	}
+	cleanDest, err := filepath.Abs(dest)
+	if err != nil {
+		return err
+	}
+	var totalWritten int64
 	for _, item := range zr.File {
+		mode := item.Mode()
+		if mode&os.ModeSymlink != 0 {
+			continue
+		}
 		name := cleanArchivePath(item.Name)
 		if name == "" {
 			continue
 		}
-		target := filepath.Join(dest, name)
+		absTarget, err := filepath.Abs(filepath.Join(cleanDest, name))
+		if err != nil || (!strings.HasPrefix(absTarget, cleanDest+string(os.PathSeparator)) && absTarget != cleanDest) {
+			continue
+		}
 		if item.FileInfo().IsDir() {
-			if err := os.MkdirAll(target, 0755); err != nil {
+			if err := os.MkdirAll(absTarget, 0o755); err != nil {
 				return err
 			}
 			continue
 		}
-		if err := os.MkdirAll(filepath.Dir(target), 0755); err != nil {
+		if err := os.MkdirAll(filepath.Dir(absTarget), 0o755); err != nil {
 			return err
 		}
 		rc, err := item.Open()
 		if err != nil {
 			return err
 		}
-		out, err := os.OpenFile(target, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, item.FileInfo().Mode())
+		filePerm := mode.Perm()
+		if filePerm == 0 {
+			filePerm = 0o644
+		}
+		out, err := os.OpenFile(absTarget, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, filePerm)
 		if err != nil {
 			rc.Close()
 			return err
 		}
-		_, err = io.Copy(out, rc)
-		rc.Close()
-		out.Close()
-		if err != nil {
-			return err
+		remaining := maxComponentArchiveTotalBytes - totalWritten
+		entryLimit := int64(maxComponentArchiveEntryBytes)
+		if remaining < entryLimit {
+			entryLimit = remaining
 		}
+		n, copyErr := io.Copy(out, io.LimitReader(rc, entryLimit+1))
+		rc.Close()
+		closeErr := out.Close()
+		if copyErr != nil {
+			_ = os.Remove(absTarget)
+			return copyErr
+		}
+		if n > entryLimit {
+			_ = os.Remove(absTarget)
+			return fmt.Errorf("archive exceeds extraction size limit")
+		}
+		if closeErr != nil {
+			return closeErr
+		}
+		totalWritten += n
 	}
 	return nil
 }
@@ -381,7 +420,13 @@ func extractTarGzPreserve(src, dest string) error {
 		return err
 	}
 	defer gz.Close()
+	cleanDest, err := filepath.Abs(dest)
+	if err != nil {
+		return err
+	}
 	tr := tar.NewReader(gz)
+	var entries int
+	var totalWritten int64
 	for {
 		h, err := tr.Next()
 		if err == io.EOF {
@@ -390,29 +435,60 @@ func extractTarGzPreserve(src, dest string) error {
 		if err != nil {
 			return err
 		}
+		entries++
+		if entries > maxComponentArchiveEntries {
+			return fmt.Errorf("archive contains too many entries (> %d)", maxComponentArchiveEntries)
+		}
+		if h.Typeflag == tar.TypeSymlink || h.Typeflag == tar.TypeLink {
+			continue
+		}
 		name := cleanArchivePath(h.Name)
 		if name == "" {
 			continue
 		}
-		target := filepath.Join(dest, name)
-		if h.FileInfo().IsDir() {
-			if err := os.MkdirAll(target, 0755); err != nil {
+		absTarget, err := filepath.Abs(filepath.Join(cleanDest, name))
+		if err != nil || (!strings.HasPrefix(absTarget, cleanDest+string(os.PathSeparator)) && absTarget != cleanDest) {
+			continue
+		}
+		if h.Typeflag == tar.TypeDir || h.FileInfo().IsDir() {
+			if err := os.MkdirAll(absTarget, 0o755); err != nil {
 				return err
 			}
 			continue
 		}
-		if err := os.MkdirAll(filepath.Dir(target), 0755); err != nil {
+		if h.Typeflag != tar.TypeReg && h.Typeflag != tar.TypeRegA {
+			continue
+		}
+		if err := os.MkdirAll(filepath.Dir(absTarget), 0o755); err != nil {
 			return err
 		}
-		out, err := os.OpenFile(target, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, h.FileInfo().Mode())
+		filePerm := h.FileInfo().Mode().Perm()
+		if filePerm == 0 {
+			filePerm = 0o644
+		}
+		out, err := os.OpenFile(absTarget, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, filePerm)
 		if err != nil {
 			return err
 		}
-		if _, err := io.Copy(out, tr); err != nil {
-			out.Close()
-			return err
+		remaining := maxComponentArchiveTotalBytes - totalWritten
+		entryLimit := int64(maxComponentArchiveEntryBytes)
+		if remaining < entryLimit {
+			entryLimit = remaining
 		}
-		out.Close()
+		n, copyErr := io.Copy(out, io.LimitReader(tr, entryLimit+1))
+		closeErr := out.Close()
+		if copyErr != nil {
+			_ = os.Remove(absTarget)
+			return copyErr
+		}
+		if n > entryLimit {
+			_ = os.Remove(absTarget)
+			return fmt.Errorf("archive exceeds extraction size limit")
+		}
+		if closeErr != nil {
+			return closeErr
+		}
+		totalWritten += n
 	}
 	return nil
 }

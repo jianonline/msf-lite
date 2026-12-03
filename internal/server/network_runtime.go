@@ -132,12 +132,12 @@ func (a *App) enableNetworkRuntimeLocked(ctx context.Context, cfg SetupConfig, d
 		a.stopNewlyStartedServices(ctx, started)
 		return err
 	}
-	if core == "mihomo" {
+	if core == "mihomo" || core == "singbox" {
 		mode := "rule"
 		if desired == runtimeStateDirect {
 			mode = "direct"
 		}
-		if err := a.setMihomoRuntimeMode(mode); err != nil {
+		if err := a.setProxyRuntimeMode(core, mode); err != nil {
 			_ = restorePlatformNetwork(ctx, a, cfg)
 			a.stopNewlyStartedServices(ctx, started)
 			return err
@@ -155,8 +155,8 @@ func (a *App) disableNetworkRuntimeLocked(ctx context.Context) error {
 	if !a.Services.Status(core).Running || !a.Services.Status("mosdns").Running {
 		return errors.New("数据面尚未完整运行，无法切换到 LAN 直连保活")
 	}
-	if core == "mihomo" {
-		if err := a.setMihomoRuntimeMode("direct"); err != nil {
+	if core == "mihomo" || core == "singbox" {
+		if err := a.setProxyRuntimeMode(core, "direct"); err != nil {
 			return err
 		}
 	}
@@ -206,6 +206,29 @@ func (a *App) stopNewlyStartedServices(ctx context.Context, names []string) {
 	for i := len(names) - 1; i >= 0; i-- {
 		_, _ = a.Services.stop(ctx, names[i], false)
 	}
+}
+
+func (a *App) setProxyRuntimeMode(core, mode string) error {
+	core = normalizeProxyCore(core)
+	if core == "singbox" {
+		return a.setSingBoxRuntimeMode(mode)
+	}
+	return a.setMihomoRuntimeMode(mode)
+}
+
+func (a *App) setSingBoxRuntimeMode(mode string) error {
+	mode = strings.ToLower(strings.TrimSpace(mode))
+	if mode != "rule" && mode != "direct" {
+		return fmt.Errorf("unsupported Sing-Box runtime mode %q", mode)
+	}
+	body := []byte(fmt.Sprintf(`{"mode":%q}`, mode))
+	if _, ok, err := a.singboxControllerJSON(http.MethodPatch, "/configs", body); !ok {
+		if err == nil {
+			err = errors.New("Sing-Box controller unavailable")
+		}
+		return fmt.Errorf("切换 Sing-Box 到 %s 模式: %w", mode, err)
+	}
+	return nil
 }
 
 func (a *App) setMihomoRuntimeMode(mode string) error {

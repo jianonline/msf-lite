@@ -806,7 +806,7 @@ func (a *App) proxyMihomoRequestOrJSON(w http.ResponseWriter, r *http.Request, m
 			if w.Header().Get("Content-Type") == "" {
 				w.Header().Set("Content-Type", "application/json; charset=utf-8")
 			}
-			_, _ = io.Copy(w, resp.Body)
+			_, _ = io.Copy(w, io.LimitReader(resp.Body, 16<<20))
 			return
 		}
 		if resp != nil {

@@ -488,9 +488,16 @@ func extractGzipBinary(src, dst string) error {
 	if err != nil {
 		return err
 	}
-	if _, err := io.Copy(out, reader); err != nil {
+	n, err := io.Copy(out, io.LimitReader(reader, maxComponentUploadSize+1))
+	if err != nil {
 		_ = out.Close()
+		_ = os.Remove(dst)
 		return err
+	}
+	if n > maxComponentUploadSize {
+		_ = out.Close()
+		_ = os.Remove(dst)
+		return fmt.Errorf("decompressed binary exceeds size limit (%d bytes)", maxComponentUploadSize)
 	}
 	if err := out.Close(); err != nil {
 		return err

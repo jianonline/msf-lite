@@ -1,9 +1,12 @@
 package server
 
 import (
+	"archive/tar"
 	"archive/zip"
+	"compress/gzip"
 	"context"
 	"encoding/json"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -1689,5 +1692,143 @@ func TestAuditFixesAndOptimizationsV0218(t *testing.T) {
 	})
 	if alive, _ := probeRes["alive"].(bool); alive || fmtAny(probeRes["method"]) != "cancelled" {
 		t.Fatalf("expected cancelled probe result, got %+v", probeRes)
+	}
+}
+
+func TestAuditFixesAndOptimizationsV0219(t *testing.T) {
+	app := newTestApp(t)
+	adminToken := tokenForRole(t, app, "admin")
+
+	// 1. Global security headers on API responses.
+	recVer := requestJSON(t, app, http.MethodGet, "/api/v1/version", "", nil)
+	if recVer.Code != http.StatusOK {
+		t.Fatalf("GET /api/v1/version code=%d", recVer.Code)
+	}
+	if got := recVer.Header().Get("X-Content-Type-Options"); got != "nosniff" {
+		t.Fatalf("X-Content-Type-Options = %q, want nosniff", got)
+	}
+	if got := recVer.Header().Get("Referrer-Policy"); got != "same-origin" {
+		t.Fatalf("Referrer-Policy = %q, want same-origin", got)
+	}
+
+	// 2. Sing-Box runtime mode sync (PATCH /configs) & cached live traffic in networkRuntimeSnapshot.
+	cfg := SetupConfig{Username: "root", ProxyCore: "singbox", LinuxProxyMode: "tun"}
+	cfg.defaults()
+	if _, err := app.insertSetupSnapshot(cfg, true); err != nil {
+		t.Fatalf("insertSetupSnapshot: %v", err)
+	}
+	var patchedMode string
+	mock := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/configs":
+			if r.Method == http.MethodPatch {
+				b, _ := io.ReadAll(r.Body)
+				patchedMode = string(b)
+				w.WriteHeader(http.StatusNoContent)
+				return
+			}
+		case "/traffic":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte("{\"up\":1234,\"down\":5678}\n"))
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer mock.Close()
+
+	sbCfgPath := filepath.Join(app.DataDir, filepath.FromSlash(singboxActiveConfigRelPath))
+	if err := os.MkdirAll(filepath.Dir(sbCfgPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	mockHost := strings.TrimPrefix(mock.URL, "http://")
+	sbDoc := `{"experimental":{"clash_api":{"external_controller":"` + mockHost + `","secret":"sb-mode-secret"}}}`
+	if err := os.WriteFile(sbCfgPath, []byte(sbDoc), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := app.setProxyRuntimeMode("singbox", "direct"); err != nil {
+		t.Fatalf("setProxyRuntimeMode(singbox, direct) failed: %v", err)
+	}
+	if !strings.Contains(patchedMode, `"mode":"direct"`) {
+		t.Fatalf("expected PATCH /configs mode=direct on Sing-Box, got %q", patchedMode)
+	}
+	if err := app.setProxyRuntimeMode("singbox", "rule"); err != nil {
+		t.Fatalf("setProxyRuntimeMode(singbox, rule) failed: %v", err)
+	}
+	if !strings.Contains(patchedMode, `"mode":"rule"`) {
+		t.Fatalf("expected PATCH /configs mode=rule on Sing-Box, got %q", patchedMode)
+	}
+
+	trafficPayload, ok := app.fetchActiveProxyTrafficPayloadResult()
+	if !ok || numericMapValue(trafficPayload, "up") != 1234 || numericMapValue(trafficPayload, "down") != 5678 {
+		t.Fatalf("fetchActiveProxyTrafficPayloadResult under singbox = (%v, %t), want up=1234 down=5678", trafficPayload, ok)
+	}
+	app.storeMihomoTraffic(trafficPayload)
+	recNet := requestJSON(t, app, http.MethodGet, "/api/v1/network/runtime", adminToken, nil)
+	if recNet.Code != http.StatusOK || !strings.Contains(recNet.Body.String(), `"down_bps":5678`) || !strings.Contains(recNet.Body.String(), `"up_bps":1234`) {
+		t.Fatalf("GET /api/v1/network/runtime under singbox missing live traffic: code=%d body=%s", recNet.Code, recNet.Body.String())
+	}
+
+	// 3. extractZipPreserve & extractTarGzPreserve skip symlinks and strip setuid/setgid bits.
+	zipFile := filepath.Join(t.TempDir(), "comp.zip")
+	zf, err := os.Create(zipFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	zw := zip.NewWriter(zf)
+	symZ := &zip.FileHeader{Name: "bad-link"}
+	symZ.SetMode(os.ModeSymlink | 0o777)
+	w1, _ := zw.CreateHeader(symZ)
+	_, _ = w1.Write([]byte("/etc/shadow"))
+	binZ := &zip.FileHeader{Name: "bin/tool"}
+	binZ.SetMode(os.ModeSetuid | 0o755)
+	w2, _ := zw.CreateHeader(binZ)
+	_, _ = w2.Write([]byte("tool-bytes"))
+	_ = zw.Close()
+	_ = zf.Close()
+
+	zipDest := t.TempDir()
+	if err := extractZipPreserve(zipFile, zipDest); err != nil {
+		t.Fatalf("extractZipPreserve failed: %v", err)
+	}
+	if _, err := os.Lstat(filepath.Join(zipDest, "bad-link")); !os.IsNotExist(err) {
+		t.Fatalf("extractZipPreserve must skip symlinks, got err=%v", err)
+	}
+	zInfo, err := os.Stat(filepath.Join(zipDest, "bin", "tool"))
+	if err != nil {
+		t.Fatalf("extractZipPreserve missing regular file: %v", err)
+	}
+	if zInfo.Mode()&(os.ModeSetuid|os.ModeSetgid) != 0 {
+		t.Fatalf("extractZipPreserve kept setuid/setgid bits: %v", zInfo.Mode())
+	}
+
+	tarFile := filepath.Join(t.TempDir(), "comp.tar.gz")
+	tf, err := os.Create(tarFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gw := gzip.NewWriter(tf)
+	tw := tar.NewWriter(gw)
+	_ = tw.WriteHeader(&tar.Header{Name: "bad-tar-link", Typeflag: tar.TypeSymlink, Linkname: "/etc/passwd"})
+	payload := []byte("tar-tool-bytes")
+	_ = tw.WriteHeader(&tar.Header{Name: "sing-box", Typeflag: tar.TypeReg, Mode: 0o4755, Size: int64(len(payload))})
+	_, _ = tw.Write(payload)
+	_ = tw.Close()
+	_ = gw.Close()
+	_ = tf.Close()
+
+	tarDest := t.TempDir()
+	if err := extractTarGzPreserve(tarFile, tarDest); err != nil {
+		t.Fatalf("extractTarGzPreserve failed: %v", err)
+	}
+	if _, err := os.Lstat(filepath.Join(tarDest, "bad-tar-link")); !os.IsNotExist(err) {
+		t.Fatalf("extractTarGzPreserve must skip symlinks, got err=%v", err)
+	}
+	tInfo, err := os.Stat(filepath.Join(tarDest, "sing-box"))
+	if err != nil {
+		t.Fatalf("extractTarGzPreserve missing regular file: %v", err)
+	}
+	if tInfo.Mode()&(os.ModeSetuid|os.ModeSetgid) != 0 {
+		t.Fatalf("extractTarGzPreserve kept setuid/setgid bits: %v", tInfo.Mode())
 	}
 }

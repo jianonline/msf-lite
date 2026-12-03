@@ -550,7 +550,7 @@ func (a *App) mihomoTrafficCachedPayload() map[string]any {
 }
 
 func (a *App) refreshMihomoTrafficCache() {
-	payload, ok := a.fetchMihomoTrafficPayloadResult()
+	payload, ok := a.fetchActiveProxyTrafficPayloadResult()
 	a.mihomoTrafficMu.Lock()
 	defer a.mihomoTrafficMu.Unlock()
 	if ok {
@@ -558,6 +558,36 @@ func (a *App) refreshMihomoTrafficCache() {
 		a.mihomoTrafficAt = time.Now()
 	}
 	a.mihomoTrafficRefreshing = false
+}
+
+func (a *App) fetchActiveProxyTrafficPayloadResult() (map[string]any, bool) {
+	if a.activeProxyCore() == "singbox" {
+		return a.fetchSingBoxTrafficPayloadResult()
+	}
+	return a.fetchMihomoTrafficPayloadResult()
+}
+
+func (a *App) fetchSingBoxTrafficPayloadResult() (map[string]any, bool) {
+	if raw, ok := a.singboxControllerFirstLineMap("/traffic", 1500*time.Millisecond); ok {
+		up := numericMapValue(raw, "up")
+		down := numericMapValue(raw, "down")
+		return map[string]any{
+			"up":       up,
+			"down":     down,
+			"upload":   up,
+			"download": down,
+			"source":   "traffic",
+			"raw":      raw,
+		}, true
+	}
+	if raw, ok := a.singboxControllerMap("/connections"); ok {
+		return a.deriveMihomoTrafficFromTotals(
+			numericMapValue(raw, "downloadTotal"),
+			numericMapValue(raw, "uploadTotal"),
+			time.Now(),
+		), true
+	}
+	return nil, false
 }
 
 func (a *App) cachedMihomoTraffic() (map[string]any, bool) {
