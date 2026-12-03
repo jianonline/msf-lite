@@ -9,17 +9,15 @@ import (
 )
 
 func (a *App) handleLogs(w http.ResponseWriter, r *http.Request) {
-	service := normalizeServiceName(r.PathValue("service"))
+	service := a.resolveServiceName(r.PathValue("service"))
 	if service == "" {
 		service = "msf"
 	}
 	linesLimit := queryInt(r, "lines", 1000)
 	sourceRows, cursor := a.readLogSnapshot(service, linesLimit)
-	rawLines := make([]string, 0, len(sourceRows))
 	logs := make([]map[string]any, 0, len(sourceRows))
 	for _, row := range sourceRows {
-		rawLines = append(rawLines, row["line"])
-		entry := structuredLogLines([]string{row["line"]})[0]
+		entry := structuredLogLine(row["line"])
 		entry["source"] = row["source"]
 		entry["path"] = row["path"]
 		logs = append(logs, entry)
@@ -34,10 +32,6 @@ func (a *App) handleLogs(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	paged := slicePage(logs, page, pageSize)
-	lines := make([]string, 0, len(paged))
-	for _, item := range paged {
-		lines = append(lines, firstNonEmpty(fmtAny(item["display"]), fmtAny(item["message"]), fmtAny(item["raw"])))
-	}
 	stats := logStats(logs)
 	// The web client reads `logs` (its fallback-chain head) plus stats;
 	// legacy mirrors (items/data/lines/raw_lines/content) quintupled the
@@ -54,7 +48,7 @@ func (a *App) handleLogs(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) handleLogsClear(w http.ResponseWriter, r *http.Request) {
-	service := normalizeServiceName(r.PathValue("service"))
+	service := a.resolveServiceName(r.PathValue("service"))
 	if service == "" {
 		service = "msf"
 	}
@@ -69,7 +63,7 @@ func (a *App) handleLogsClear(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) handleLogsDownload(w http.ResponseWriter, r *http.Request) {
-	service := normalizeServiceName(r.PathValue("service"))
+	service := a.resolveServiceName(r.PathValue("service"))
 	if service == "" {
 		service = "msf"
 	}
@@ -102,7 +96,7 @@ func (a *App) handleLogsDownload(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) handleLogsStats(w http.ResponseWriter, r *http.Request) {
-	service := normalizeServiceName(r.PathValue("service"))
+	service := a.resolveServiceName(r.PathValue("service"))
 	if service == "" {
 		service = "msf"
 	}

@@ -911,28 +911,30 @@ func filterLogLines(lines []string, r *http.Request) []string {
 	return out
 }
 
+func structuredLogLine(line string) map[string]any {
+	if entry, ok := structuredJSONLogLine(line); ok {
+		return entry
+	}
+	if entry, ok := structuredLogfmtLine(line); ok {
+		return entry
+	}
+	timestamp, message := splitLeadingLogTime(line)
+	if message == "" {
+		message = strings.TrimSpace(line)
+	}
+	return map[string]any{
+		"time":    timestamp,
+		"level":   logLevelFromLine(line),
+		"message": message,
+		"display": message,
+		"raw":     line,
+	}
+}
+
 func structuredLogLines(lines []string) []map[string]any {
 	out := make([]map[string]any, 0, len(lines))
 	for _, line := range lines {
-		if entry, ok := structuredJSONLogLine(line); ok {
-			out = append(out, entry)
-			continue
-		}
-		if entry, ok := structuredLogfmtLine(line); ok {
-			out = append(out, entry)
-			continue
-		}
-		timestamp, message := splitLeadingLogTime(line)
-		if message == "" {
-			message = strings.TrimSpace(line)
-		}
-		out = append(out, map[string]any{
-			"time":    timestamp,
-			"level":   logLevelFromLine(line),
-			"message": message,
-			"display": message,
-			"raw":     line,
-		})
+		out = append(out, structuredLogLine(line))
 	}
 	return out
 }

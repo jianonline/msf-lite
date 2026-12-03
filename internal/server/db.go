@@ -27,6 +27,8 @@ type User struct {
 func (a *App) migrate() error {
 	stmts := []string{
 		`pragma journal_mode = wal`,
+		`pragma busy_timeout = 5000`,
+		`pragma synchronous = normal`,
 		`create table if not exists settings (key text primary key, value text not null, updated_at datetime)`,
 		`create table if not exists users (
 			id integer primary key autoincrement,
@@ -34,7 +36,7 @@ func (a *App) migrate() error {
 			password text not null,
 			email text,
 			display_name text,
-			role text default 'operator',
+			role text default 'admin',
 			is_active numeric default true,
 			last_login datetime,
 			failed_attempts integer default 0,

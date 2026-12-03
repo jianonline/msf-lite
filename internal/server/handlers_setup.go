@@ -253,6 +253,7 @@ func (a *App) handleSetupPutConfig(w http.ResponseWriter, r *http.Request) {
 			_ = setupApplyProxyNetworkState(a, r.Context(), existing)
 		} else {
 			a.Services.setDesired("mihomo", false)
+			a.Services.setDesired("singbox", false)
 			a.Services.setDesired("mosdns", false)
 			a.setSetting(nftDesiredKey, "false")
 		}

@@ -206,8 +206,15 @@ export default function LogsPage({ initialService }: { initialService?: Service 
   const download = () => {
     window.location.href = `/api/v1/logs/${service}/download?token=${encodeURIComponent(window.localStorage.getItem("msf_token") || "")}`;
   };
-  const HeaderIcon = service === "mosdns" ? FileText : service === "mihomo" ? FileCode : ScrollText;
-  const headerTitle = service === "mosdns" ? "MosDNS 实时日志" : service === "mihomo" ? "Mihomo 日志查看" : "日志查看";
+  const HeaderIcon = service === "mosdns" ? FileText : service === "mihomo" || service === "singbox" ? FileCode : ScrollText;
+  const headerTitle =
+    service === "mosdns"
+      ? "MosDNS 实时日志"
+      : service === "mihomo"
+        ? "Mihomo 日志查看"
+        : service === "singbox"
+          ? "Sing-Box 日志查看"
+          : "日志查看";
 
   return (
     <AppShell>

@@ -3,6 +3,7 @@ package server
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -136,8 +137,15 @@ func (a *App) singboxControllerJSON(method, path string, body []byte) (any, bool
 }
 
 func (a *App) singboxControllerJSONWithTimeout(method, path string, body []byte, timeout time.Duration) (any, bool, error) {
+	return a.singboxControllerJSONContext(context.Background(), method, path, body, timeout)
+}
+
+func (a *App) singboxControllerJSONContext(ctx context.Context, method, path string, body []byte, timeout time.Duration) (any, bool, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	client := &http.Client{Timeout: timeout}
-	req, err := http.NewRequest(method, a.singboxControllerURL(path), bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, method, a.singboxControllerURL(path), bytes.NewReader(body))
 	if err != nil {
 		return nil, false, err
 	}

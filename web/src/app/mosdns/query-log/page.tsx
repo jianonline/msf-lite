@@ -159,8 +159,18 @@ export default function QueryLogPage() {
 
   useEffect(() => {
     if (paused) return;
-    const id = window.setInterval(() => void load(), 4000);
-    return () => window.clearInterval(id);
+    const id = window.setInterval(() => {
+      if (typeof document !== "undefined" && document.visibilityState !== "visible") return;
+      void load();
+    }, 4000);
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") void load();
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      window.clearInterval(id);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
   }, [load, paused]);
 
   const distinct = (key: ColKey) => [...new Set(allRows.map((r) => r[key]).filter(Boolean))];

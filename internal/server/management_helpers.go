@@ -53,7 +53,7 @@ func (a *App) enhancedServiceStatus(name string) map[string]any {
 			"enabled":           false,
 			"desired_enabled":   false,
 			"auto_start":        false,
-			"error":             "sing-box is not supported in this msf build",
+			"error":             "unsupported service: " + name,
 			"health_ports":      []map[string]any{},
 		}
 	}

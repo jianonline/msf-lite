@@ -1,5 +1,39 @@
 # 更新日志
 
+## v0.2.18 - 2026-12-03
+
+### 中文
+
+- **安全加固与备份恢复防护**：
+  - 加固备份恢复解压函数 `restoreZipToDir`：限制最大归档条目数（4096）、单文件解压上限（64 MiB）与总解压体积上限（256 MiB）以防 Zip Bomb，自动跳过符号链接条目并清理特殊权限位（setuid/setgid）。
+- **Sing-Box 全链路与 CLI 对齐修复**：
+  - 修复 `"proxy"` 服务与日志别名在 Sing-Box 模式下仍硬编码映射为 `mihomo` 的问题：新增 `resolveServiceName`，使 `/api/v1/services/proxy/*`、`/api/v1/logs/proxy/*` 与 `/api/v1/events/logs/proxy` 随当前生效核心动态路由。
+  - 修复 `POST /api/v1/config/validate` 与 `PUT /api/v1/services/{name}/config` 在 Sing-Box 下默认拼成 `configs/singbox/config.yaml` 的问题，统一使用 `configs/singbox/config.json`。
+  - 修复首次初始化失败回滚时遗漏清除 `singbox` 自启标记的问题。
+  - 补齐 CLI 对 Sing-Box 的支持：`msf logs singbox`（及 `sing-box`）可正确读取 `singbox.out.log`/`singbox.err.log`，`msf doctor` 纳入 `configs/singbox` 检查并更新 9090 端口标识。
+  - 为 Sing-Box 批量节点测速与分组测速绑定请求 `Context`，客户端取消或关闭页面时立即中止排队与在途 URL Test 请求。
+- **实时流、数据库与前端性能优化**：
+  - 修复局域网免密模式下 Mihomo 实时流量 WebSocket 因无 Token 拒绝建连的问题，并在浏览器切入后台时自动暂停 WebSocket 连接、切回前台自动恢复。
+  - 为连接管理页（1 秒轮询）与 MosDNS 查询日志页（4 秒轮询）补充页面可见性感知，后台标签页自动暂停轮询、回到前台即时刷新。
+  - SQLite 补充 `busy_timeout = 5000` 与 `synchronous = NORMAL`（WAL 推荐配置），降低并发锁冲突与磁盘写入开销；`users.role` 默认值与单管理员模型对齐为 `admin`。
+  - 清理日志查询接口中的无用切片分配、为 SSE 日志心跳补充写入错误检查、补齐日志页 `Sing-Box 日志查看` 标题并修正过时的未知服务提示文案。
+
+### English
+
+- **Backup Restore Hardening**:
+  - Harden `restoreZipToDir` against zip bombs (4096 entry cap, 64 MiB per-file cap, 256 MiB total cap), skip symlink entries, and strip special mode bits (`setuid`/`setgid`).
+- **Sing-Box Proxy Alias, Config Validation, Rollback & CLI Fixes**:
+  - Dynamically resolve the `"proxy"` service/log alias to the active proxy core across `/api/v1/services/proxy/*`, `/api/v1/logs/proxy/*`, and `/api/v1/events/logs/proxy`.
+  - Fix `POST /api/v1/config/validate` and `PUT /api/v1/services/{name}/config` to target `configs/singbox/config.json` instead of `config.yaml` for Sing-Box.
+  - Clear `singbox` desired-state flag alongside `mihomo`/`mosdns` on initial setup rollback.
+  - Add Sing-Box log path support to `msf logs singbox` and `configs/singbox` check to `msf doctor`.
+  - Propagate request `context.Context` into Sing-Box node/group delay tests and semaphore waits so cancelled batch probes exit immediately.
+- **Runtime, SQLite & Frontend Optimizations**:
+  - Allow LAN passwordless WebSocket connections in `useMihomoTrafficStream` and suspend/resume on `document.visibilityState`.
+  - Pause polling in `ConnectionsView` (1s) and MosDNS `QueryLogPage` (4s) while hidden and refresh immediately when visible again.
+  - Configure SQLite `busy_timeout = 5000` and `synchronous = NORMAL` in WAL mode; align `users.role` column default to `admin`.
+  - Eliminate unused slice allocations in `handleLogs`, check SSE heartbeat write errors in `handleLogEvents`, add Sing-Box header branding to `LogsPage`, and fix stale unsupported-service message.
+
 ## v0.2.17 - 2026-12-03
 
 ### 中文

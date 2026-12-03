@@ -264,7 +264,7 @@ func (a *App) handleConfigValidate(w http.ResponseWriter, r *http.Request) {
 		req.Path = req.FilePath
 	}
 	if req.Path == "" && req.Service != "" {
-		req.Path = filepath.ToSlash(filepath.Join("configs", normalizeServiceName(req.Service), "config.yaml"))
+		req.Path = defaultServiceConfigRel(a.resolveServiceName(req.Service))
 	}
 	req.Path = normalizeConfigRel(req.Path)
 	if req.Content == "" && req.Path != "" {
@@ -666,17 +666,31 @@ func zipDir(root string) ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
+const (
+	maxRestoreZipEntries    = 4096
+	maxRestoreZipEntryBytes = 64 << 20  // 64 MiB per file
+	maxRestoreZipTotalBytes = 256 << 20 // 256 MiB total extracted
+)
+
 func restoreZipToDir(src, dest string) error {
 	zr, err := zip.OpenReader(src)
 	if err != nil {
 		return err
 	}
 	defer zr.Close()
+	if len(zr.File) > maxRestoreZipEntries {
+		return fmt.Errorf("backup archive contains too many entries (%d > %d)", len(zr.File), maxRestoreZipEntries)
+	}
 	cleanDest, err := filepath.Abs(dest)
 	if err != nil {
 		return err
 	}
+	var totalWritten int64
 	for _, file := range zr.File {
+		mode := file.Mode()
+		if mode&os.ModeSymlink != 0 {
+			continue
+		}
 		name := filepath.Clean(filepath.ToSlash(file.Name))
 		if name == "." || strings.HasPrefix(name, "../") || filepath.IsAbs(name) {
 			continue
@@ -687,29 +701,51 @@ func restoreZipToDir(src, dest string) error {
 			continue
 		}
 		if file.FileInfo().IsDir() {
-			if err := os.MkdirAll(absTarget, file.FileInfo().Mode()); err != nil {
+			dirPerm := mode.Perm()
+			if dirPerm == 0 {
+				dirPerm = 0o755
+			}
+			if err := os.MkdirAll(absTarget, dirPerm|0o700); err != nil {
 				return err
 			}
 			continue
 		}
-		if err := os.MkdirAll(filepath.Dir(absTarget), 0755); err != nil {
+		if err := os.MkdirAll(filepath.Dir(absTarget), 0o755); err != nil {
 			return err
 		}
 		rc, err := file.Open()
 		if err != nil {
 			return err
 		}
-		out, err := os.OpenFile(absTarget, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, file.FileInfo().Mode())
+		filePerm := mode.Perm()
+		if filePerm == 0 {
+			filePerm = 0o644
+		}
+		out, err := os.OpenFile(absTarget, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, filePerm)
 		if err != nil {
 			rc.Close()
 			return err
 		}
-		_, copyErr := io.Copy(out, rc)
+		remaining := maxRestoreZipTotalBytes - totalWritten
+		entryLimit := int64(maxRestoreZipEntryBytes)
+		if remaining < entryLimit {
+			entryLimit = remaining
+		}
+		n, copyErr := io.Copy(out, io.LimitReader(rc, entryLimit+1))
 		rc.Close()
-		out.Close()
+		closeErr := out.Close()
 		if copyErr != nil {
+			_ = os.Remove(absTarget)
 			return copyErr
 		}
+		if n > entryLimit {
+			_ = os.Remove(absTarget)
+			return fmt.Errorf("backup archive exceeds extraction size limit")
+		}
+		if closeErr != nil {
+			return closeErr
+		}
+		totalWritten += n
 	}
 	return nil
 }

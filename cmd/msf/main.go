@@ -216,7 +216,7 @@ func printUsageTo(w io.Writer) {
   msf status                    查看运行状态 / Show runtime status
   msf stop                      停止 MSF 及其托管组件 / Stop MSF and managed components
   msf restart                   重启 MSF / Restart MSF
-  msf logs [msf|mosdns|mihomo]  查看日志 / Show logs
+  msf logs [msf|mosdns|mihomo|singbox]  查看日志 / Show logs
   msf doctor                    检查安装和运行环境 / Check installation and runtime
   msf reset-password [--user 用户名]  安全重置管理员密码 / Securely reset an administrator password
   msf update                    更新 Linux 安装 / Update a Linux installation
@@ -877,7 +877,7 @@ func runDoctor(dataDir, serviceName string) error {
 		return err
 	}
 	defer app.Close()
-	for _, dir := range []string{"configs/mosdns", "configs/mihomo", "configs/network", "logs", "database", "data/binaries"} {
+	for _, dir := range []string{"configs/mosdns", "configs/mihomo", "configs/singbox", "configs/network", "logs", "database", "data/binaries"} {
 		path := filepath.Join(dataDir, dir)
 		status := "ok"
 		if _, err := os.Stat(path); err != nil {
@@ -896,7 +896,7 @@ func runDoctor(dataDir, serviceName string) error {
 		Name string
 		Port string
 	}{
-		{"web", "7777"}, {"mihomo-controller", "9090"}, {"mosdns-api", "9099"}, {"dns", "53"},
+		{"web", "7777"}, {"proxy-controller", "9090"}, {"mosdns-api", "9099"}, {"dns", "53"},
 		{"http", "7890"}, {"socks", "7891"}, {"mixed", "7892"}, {"tproxy", "7896"}, {"redirect", "7877"},
 	} {
 		fmt.Printf("port %-18s :%-5s %s\n", item.Name, item.Port, portStatus(item.Port))
@@ -1510,6 +1510,8 @@ func normalizeCLIService(service string) string {
 		return "msf"
 	case "proxy", "clash":
 		return "mihomo"
+	case "singbox", "sing-box":
+		return "singbox"
 	default:
 		return strings.ToLower(strings.TrimSpace(service))
 	}
@@ -1529,6 +1531,12 @@ func cliLogPaths(dataDir, service string) []string {
 			filepath.Join(dataDir, "logs", "mihomo.out.log"),
 			filepath.Join(dataDir, "logs", "mihomo.err.log"),
 			filepath.Join(dataDir, "logs", "mihomo.log"),
+		}
+	case "singbox":
+		return []string{
+			filepath.Join(dataDir, "logs", "singbox.out.log"),
+			filepath.Join(dataDir, "logs", "singbox.err.log"),
+			filepath.Join(dataDir, "logs", "singbox.log"),
 		}
 	default:
 		return []string{

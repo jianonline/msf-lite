@@ -555,3 +555,18 @@ func TestCloudflareRedirectUsesDiscoveredDataDir(t *testing.T) {
 		t.Fatalf("discovered data dir failed: %v", err)
 	}
 }
+
+func TestCLISingBoxLogPaths(t *testing.T) {
+	dataDir := t.TempDir()
+	if got := normalizeCLIService("sing-box"); got != "singbox" {
+		t.Fatalf("normalizeCLIService(sing-box) = %q, want singbox", got)
+	}
+	paths := cliLogPaths(dataDir, "singbox")
+	joined := strings.Join(paths, "\n")
+	if !strings.Contains(joined, "singbox.out.log") || !strings.Contains(joined, "singbox.err.log") {
+		t.Fatalf("cliLogPaths(singbox) missing singbox logs: %v", paths)
+	}
+	if strings.Contains(joined, "msf.log") {
+		t.Fatalf("cliLogPaths(singbox) unexpectedly fell back to msf.log: %v", paths)
+	}
+}

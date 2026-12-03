@@ -1294,7 +1294,7 @@ func (a *App) singboxProbeNode(ctx context.Context, name, mode, testURL string, 
 		q.Set("url", testURL)
 		q.Set("timeout", strconv.Itoa(timeoutMS))
 		path := "/proxies/" + url.PathEscape(name) + "/delay?" + q.Encode()
-		raw, ok, err := a.singboxControllerJSONWithTimeout(http.MethodGet, path, nil, timeout+mihomoProxyTimeoutMargin)
+		raw, ok, err := a.singboxControllerJSONContext(ctx, http.MethodGet, path, nil, timeout+mihomoProxyTimeoutMargin)
 		if !ok {
 			if err != nil {
 				return 0, err
@@ -1320,6 +1320,14 @@ func (a *App) singboxProbeNode(ctx context.Context, name, mode, testURL string, 
 			result["error"] = err.Error()
 			return result
 		}
+	}
+
+	if ctx.Err() != nil {
+		result["delay"] = 0
+		result["alive"] = false
+		result["method"] = "cancelled"
+		result["error"] = ctx.Err().Error()
+		return result
 	}
 
 	// TCP Ping path (explicit mode=tcp or auto fallback when URL Test / core is unavailable).
@@ -1387,7 +1395,7 @@ func (a *App) handleSingBoxGroupDelay(w http.ResponseWriter, r *http.Request) {
 	params.Set("url", testURL)
 	params.Set("timeout", strconv.Itoa(timeoutMS))
 	path := "/group/" + url.PathEscape(name) + "/delay?" + params.Encode()
-	raw, ok, err := a.singboxControllerJSONWithTimeout(http.MethodGet, path, nil, time.Duration(timeoutMS)*time.Millisecond+mihomoProxyTimeoutMargin)
+	raw, ok, err := a.singboxControllerJSONContext(r.Context(), http.MethodGet, path, nil, time.Duration(timeoutMS)*time.Millisecond+mihomoProxyTimeoutMargin)
 	if !ok {
 		writeJSON(w, http.StatusOK, map[string]any{
 			"success": false,
@@ -1438,6 +1446,7 @@ func (a *App) handleSingBoxNodesTest(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	ctx := r.Context()
 	results := make([]map[string]any, len(tags))
 	sem := make(chan struct{}, 8)
 	var wg sync.WaitGroup
@@ -1445,9 +1454,21 @@ func (a *App) handleSingBoxNodesTest(w http.ResponseWriter, r *http.Request) {
 		wg.Add(1)
 		go func(idx int, nodeTag string) {
 			defer wg.Done()
-			sem <- struct{}{}
-			defer func() { <-sem }()
-			results[idx] = a.singboxProbeNode(r.Context(), nodeTag, mode, testURL, timeoutMS, targets)
+			select {
+			case sem <- struct{}{}:
+				defer func() { <-sem }()
+			case <-ctx.Done():
+				results[idx] = map[string]any{
+					"tag":    nodeTag,
+					"name":   nodeTag,
+					"delay":  0,
+					"alive":  false,
+					"method": "cancelled",
+					"error":  ctx.Err().Error(),
+				}
+				return
+			}
+			results[idx] = a.singboxProbeNode(ctx, nodeTag, mode, testURL, timeoutMS, targets)
 		}(i, tag)
 	}
 	wg.Wait()

@@ -1,6 +1,7 @@
 package server
 
 import (
+	"archive/zip"
 	"context"
 	"encoding/json"
 	"net"
@@ -1584,5 +1585,109 @@ func TestSingleAdminAndUnifiedProxyRoutesV0217(t *testing.T) {
 	recTraffic := requestJSON(t, app, http.MethodGet, "/api/v1/proxy/traffic", adminToken, nil)
 	if recTraffic.Code != http.StatusOK || !strings.Contains(recTraffic.Body.String(), "2048") {
 		t.Fatalf("GET /api/v1/proxy/traffic under singbox failed: code=%d body=%s", recTraffic.Code, recTraffic.Body.String())
+	}
+}
+
+func TestAuditFixesAndOptimizationsV0218(t *testing.T) {
+	app := newTestApp(t)
+	adminToken := tokenForRole(t, app, "admin")
+
+	// 1. SQLite busy_timeout pragma & unsupported service message.
+	var busyTimeout int
+	if err := app.DB.QueryRow(`pragma busy_timeout`).Scan(&busyTimeout); err != nil {
+		t.Fatalf("query busy_timeout: %v", err)
+	}
+	if busyTimeout != 5000 {
+		t.Fatalf("pragma busy_timeout = %d, want 5000", busyTimeout)
+	}
+	unsupported := app.enhancedServiceStatus("nonexistent_svc")
+	if got := fmtAny(unsupported["error"]); got != "unsupported service: nonexistent_svc" {
+		t.Fatalf("unsupported service error = %q, want generic message", got)
+	}
+
+	// 2. restoreZipToDir skips symlinks, strips setuid/setgid bits, and restores regular files.
+	zipPath := filepath.Join(t.TempDir(), "backup.zip")
+	zf, err := os.Create(zipPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	zw := zip.NewWriter(zf)
+	symHdr := &zip.FileHeader{Name: "configs/evil-link"}
+	symHdr.SetMode(os.ModeSymlink | 0o777)
+	sw, err := zw.CreateHeader(symHdr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = sw.Write([]byte("/etc/passwd"))
+
+	suidHdr := &zip.FileHeader{Name: "configs/safe.txt"}
+	suidHdr.SetMode(os.ModeSetuid | os.ModeSetgid | 0o644)
+	fw, err := zw.CreateHeader(suidHdr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = fw.Write([]byte("hello-backup"))
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := zf.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	destDir := t.TempDir()
+	if err := restoreZipToDir(zipPath, destDir); err != nil {
+		t.Fatalf("restoreZipToDir failed: %v", err)
+	}
+	if _, err := os.Lstat(filepath.Join(destDir, "configs", "evil-link")); !os.IsNotExist(err) {
+		t.Fatalf("expected symlink entry to be skipped, got err=%v", err)
+	}
+	info, err := os.Stat(filepath.Join(destDir, "configs", "safe.txt"))
+	if err != nil {
+		t.Fatalf("expected safe.txt to be restored: %v", err)
+	}
+	if info.Mode()&(os.ModeSetuid|os.ModeSetgid) != 0 {
+		t.Fatalf("expected setuid/setgid bits stripped, got mode=%v", info.Mode())
+	}
+
+	// 3. Proxy alias resolves dynamically to singbox in service & log handlers, and config validate checks config.json.
+	cfg := SetupConfig{Username: "root", ProxyCore: "singbox", LinuxProxyMode: "tun"}
+	cfg.defaults()
+	if _, err := app.insertSetupSnapshot(cfg, true); err != nil {
+		t.Fatalf("insertSetupSnapshot: %v", err)
+	}
+	if got := app.resolveServiceName("proxy"); got != "singbox" {
+		t.Fatalf("resolveServiceName(proxy) under singbox = %q, want singbox", got)
+	}
+	recSvc := requestJSON(t, app, http.MethodGet, "/api/v1/services/proxy", adminToken, nil)
+	if recSvc.Code != http.StatusOK || !strings.Contains(recSvc.Body.String(), `"name":"singbox"`) {
+		t.Fatalf("GET /api/v1/services/proxy under singbox failed: code=%d body=%s", recSvc.Code, recSvc.Body.String())
+	}
+	recLogs := requestJSON(t, app, http.MethodGet, "/api/v1/logs/proxy", adminToken, nil)
+	if recLogs.Code != http.StatusOK || !strings.Contains(recLogs.Body.String(), `"service":"singbox"`) {
+		t.Fatalf("GET /api/v1/logs/proxy under singbox failed: code=%d body=%s", recLogs.Code, recLogs.Body.String())
+	}
+
+	sbCfgPath := filepath.Join(app.DataDir, filepath.FromSlash(singboxActiveConfigRelPath))
+	if err := os.MkdirAll(filepath.Dir(sbCfgPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(sbCfgPath, []byte(`{"broken": `), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	recValInvalid := requestJSON(t, app, http.MethodPost, "/api/v1/config/validate", adminToken, map[string]any{
+		"service": "singbox",
+	})
+	if recValInvalid.Code != http.StatusOK || !strings.Contains(recValInvalid.Body.String(), `"valid":false`) {
+		t.Fatalf("POST /api/v1/config/validate for invalid singbox config.json should report valid:false, got code=%d body=%s", recValInvalid.Code, recValInvalid.Body.String())
+	}
+
+	// 4. singboxProbeNode immediately honors cancelled context.
+	cancelledCtx, cancel := context.WithCancel(context.Background())
+	cancel()
+	probeRes := app.singboxProbeNode(cancelledCtx, "Node-A", "auto", defaultMihomoProxyTestURL, 5000, map[string]singboxNodeTarget{
+		"Node-A": {Tag: "Node-A", Type: "anytls", Server: "127.0.0.1", Port: 443},
+	})
+	if alive, _ := probeRes["alive"].(bool); alive || fmtAny(probeRes["method"]) != "cancelled" {
+		t.Fatalf("expected cancelled probe result, got %+v", probeRes)
 	}
 }

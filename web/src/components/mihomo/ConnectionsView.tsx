@@ -462,8 +462,19 @@ export function ConnectionsView({ apiPrefix, storageKey, title = "连接管理" 
 
   useEffect(() => {
     if (paused) return;
-    const timer = window.setInterval(() => void load(), 1000);
-    return () => window.clearInterval(timer);
+    const tick = () => {
+      if (typeof document !== "undefined" && document.visibilityState !== "visible") return;
+      void load();
+    };
+    const timer = window.setInterval(tick, 1000);
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") void load();
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
   }, [load, paused]);
 
   const filtered = useMemo(() => {

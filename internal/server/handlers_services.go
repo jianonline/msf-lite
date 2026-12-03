@@ -11,20 +11,20 @@ func (a *App) handleServices(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) handleService(w http.ResponseWriter, r *http.Request) {
-	name := normalizeServiceName(r.PathValue("name"))
+	name := a.resolveServiceName(r.PathValue("name"))
 	item := a.enhancedServiceStatus(name)
 	writeJSON(w, http.StatusOK, map[string]any{"success": true, "data": item, "service": item})
 }
 
 func (a *App) handleServiceExists(w http.ResponseWriter, r *http.Request) {
-	name := normalizeServiceName(r.PathValue("name"))
+	name := a.resolveServiceName(r.PathValue("name"))
 	item := a.enhancedServiceStatus(name)
 	exists, _ := item["installed"].(bool)
 	writeJSON(w, http.StatusOK, map[string]any{"success": true, "exists": exists, "data": item})
 }
 
 func (a *App) handleServiceStart(w http.ResponseWriter, r *http.Request) {
-	name := normalizeServiceName(r.PathValue("name"))
+	name := a.resolveServiceName(r.PathValue("name"))
 	st, err := a.Services.Start(r.Context(), name)
 	wait, timeout := requestWait(r)
 	if wait && err == nil {
@@ -38,7 +38,7 @@ func (a *App) handleServiceStart(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) handleServiceStop(w http.ResponseWriter, r *http.Request) {
-	name := normalizeServiceName(r.PathValue("name"))
+	name := a.resolveServiceName(r.PathValue("name"))
 	st, err := a.Services.Stop(r.Context(), name)
 	wait, timeout := requestWait(r)
 	if wait && err == nil {
@@ -52,7 +52,7 @@ func (a *App) handleServiceStop(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) handleServiceRestart(w http.ResponseWriter, r *http.Request) {
-	name := normalizeServiceName(r.PathValue("name"))
+	name := a.resolveServiceName(r.PathValue("name"))
 	st, err := a.Services.Restart(r.Context(), name)
 	wait, timeout := requestWait(r)
 	if wait && err == nil {
@@ -66,14 +66,14 @@ func (a *App) handleServiceRestart(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) handleServiceLogs(w http.ResponseWriter, r *http.Request) {
-	name := normalizeServiceName(r.PathValue("name"))
+	name := a.resolveServiceName(r.PathValue("name"))
 	lines := filterLogLines(a.serviceLogLines(name, queryInt(r, "lines", 300)), r)
 	logs := structuredLogLines(lines)
 	writeJSON(w, http.StatusOK, map[string]any{"success": true, "service": name, "lines": lines, "logs": logs, "items": logs, "content": strings.Join(lines, "\n"), "paths": a.logPathRows(name)})
 }
 
 func (a *App) handleServiceConfig(w http.ResponseWriter, r *http.Request) {
-	name := normalizeServiceName(r.PathValue("name"))
+	name := a.resolveServiceName(r.PathValue("name"))
 	var req struct {
 		Content string `json:"content"`
 		Config  string `json:"config"`
@@ -86,10 +86,7 @@ func (a *App) handleServiceConfig(w http.ResponseWriter, r *http.Request) {
 	if req.Content == "" {
 		req.Content = req.Config
 	}
-	rel := "configs/" + name + "/config.yaml"
-	if name == "proxy" {
-		rel = "configs/mihomo/config.yaml"
-	}
+	rel := defaultServiceConfigRel(name)
 	historyID, err := a.saveConfigFileWithHistory(rel, req.Content, firstNonEmpty(req.Comment, "service config update"), currentUsername(r))
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "write_failed", err.Error())
@@ -154,6 +151,27 @@ func (a *App) handleServicesBatch(w http.ResponseWriter, r *http.Request, action
 		results = append(results, item)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"success": success, "action": action, "data": results, "services": results})
+}
+
+func (a *App) resolveServiceName(name string) string {
+	raw := strings.ToLower(strings.TrimSpace(name))
+	if raw == "proxy" && a != nil {
+		return a.activeProxyCore()
+	}
+	return normalizeServiceName(raw)
+}
+
+func defaultServiceConfigRel(name string) string {
+	switch normalizeServiceName(name) {
+	case "singbox":
+		return singboxActiveConfigRelPath
+	case "mihomo":
+		return mihomoActiveConfigRelPath
+	case "mosdns":
+		return "configs/mosdns/config.yaml"
+	default:
+		return "configs/" + normalizeServiceName(name) + "/config.yaml"
+	}
 }
 
 func normalizeServiceName(name string) string {

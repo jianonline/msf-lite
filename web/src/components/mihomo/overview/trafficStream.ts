@@ -28,15 +28,33 @@ export function useMihomoTrafficStream() {
     let reconnectTimer = 0;
     let stopped = false;
 
+    const disconnect = () => {
+      window.clearTimeout(reconnectTimer);
+      reconnectTimer = 0;
+      if (socket) {
+        const current = socket;
+        socket = null;
+        current.onclose = null;
+        current.close();
+      }
+      setState((current) => (current.connected ? { ...current, connected: false } : current));
+    };
+
     const connect = () => {
-      if (stopped) return;
+      if (stopped || socket) return;
+      if (typeof document !== "undefined" && document.visibilityState !== "visible") return;
       const token = getToken();
-      if (!token) return;
       const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
-      const url = `${protocol}//${window.location.host}/api/v1/mihomo/controller/traffic?token=${encodeURIComponent(token)}`;
-      socket = new WebSocket(url);
-      socket.onopen = () => setState((current) => ({ ...current, connected: true }));
-      socket.onmessage = (event) => {
+      const query = token ? `?token=${encodeURIComponent(token)}` : "";
+      const url = `${protocol}//${window.location.host}/api/v1/mihomo/controller/traffic${query}`;
+      const ws = new WebSocket(url);
+      socket = ws;
+      ws.onopen = () => {
+        if (stopped || socket !== ws) return;
+        setState((current) => ({ ...current, connected: true }));
+      };
+      ws.onmessage = (event) => {
+        if (stopped || socket !== ws) return;
         try {
           const payload = JSON.parse(String(event.data)) as Record<string, unknown>;
           setState({
@@ -51,20 +69,31 @@ export function useMihomoTrafficStream() {
           // Ignore malformed frames and keep the last valid sample visible.
         }
       };
-      socket.onerror = () => socket?.close();
-      socket.onclose = () => {
-        socket = null;
+      ws.onerror = () => ws.close();
+      ws.onclose = () => {
+        if (socket === ws) socket = null;
         if (stopped) return;
         setState({ connected: false, sample: null });
-        reconnectTimer = window.setTimeout(connect, 2000);
+        if (typeof document === "undefined" || document.visibilityState === "visible") {
+          reconnectTimer = window.setTimeout(connect, 2000);
+        }
       };
     };
 
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "visible") {
+        connect();
+      } else {
+        disconnect();
+      }
+    };
+
     connect();
+    document.addEventListener("visibilitychange", onVisibilityChange);
     return () => {
       stopped = true;
-      window.clearTimeout(reconnectTimer);
-      socket?.close();
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+      disconnect();
     };
   }, []);
 

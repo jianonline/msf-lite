@@ -49,7 +49,7 @@ func (a *App) handleMihomoEvents(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) handleLogEvents(w http.ResponseWriter, r *http.Request) {
-	service := normalizeServiceName(r.PathValue("service"))
+	service := a.resolveServiceName(r.PathValue("service"))
 	if service == "" {
 		service = "msf"
 	}
@@ -69,7 +69,7 @@ func (a *App) handleLogEvents(w http.ResponseWriter, r *http.Request) {
 			if strings.TrimSpace(row["line"]) == "" {
 				continue
 			}
-			entry := structuredLogLines([]string{row["line"]})[0]
+			entry := structuredLogLine(row["line"])
 			entry["source"] = row["source"]
 			entry["path"] = row["path"]
 			entries = append(entries, entry)
@@ -80,12 +80,15 @@ func (a *App) handleLogEvents(w http.ResponseWriter, r *http.Request) {
 		if len(rows) == 0 {
 			return true
 		}
-		fmt.Fprint(w, "event: logs\n")
-		fmt.Fprint(w, "data: ")
+		if _, err := fmt.Fprint(w, "event: logs\ndata: "); err != nil {
+			return false
+		}
 		if err := enc.Encode(map[string]any{"service": service, "logs": rows, "cursor": cursor}); err != nil {
 			return false
 		}
-		fmt.Fprint(w, "\n")
+		if _, err := fmt.Fprint(w, "\n"); err != nil {
+			return false
+		}
 		if flusher != nil {
 			flusher.Flush()
 		}
@@ -113,7 +116,9 @@ func (a *App) handleLogEvents(w http.ResponseWriter, r *http.Request) {
 				}
 				continue
 			}
-			fmt.Fprint(w, ": heartbeat\n\n")
+			if _, err := fmt.Fprint(w, ": heartbeat\n\n"); err != nil {
+				return
+			}
 			if flusher != nil {
 				flusher.Flush()
 			}
