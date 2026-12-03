@@ -35,11 +35,11 @@ If the process is not `systemd-resolved`, do not apply the setting above. Stop t
 
 ## 2. What should I do if some sites stop working after changing the FakeIPv6 range?
 
-Mihomo may still have old FakeIP domain mappings in its cache. Stop Mihomo in MSF, remove only the Mihomo FakeIP cache files under the MSF user data directory, and then start Mihomo again.
+The active proxy core may still have old FakeIP domain mappings in its cache. Stop the active proxy core (Mihomo or Sing-Box) in MSF Lite, remove only its FakeIP cache files under the user data directory, and then start the service again.
 
-Common cache locations include `configs/mihomo/cache.db`, `configs/mihomo/.cache/cache.db`, and `configs/mihomo/fakeip.cache`; the actual files vary by Mihomo version. Do not remove the Mihomo configuration, subscriptions, or other user data. Back up the cache files before removing them.
+Common cache locations include `configs/mihomo/cache.db`, `configs/mihomo/.cache/cache.db`, `configs/mihomo/fakeip.cache` for Mihomo, and `configs/singbox/cache.db` for Sing-Box; the actual files vary by version. Do not remove configurations, subscriptions, or other user data, and back up the cache files before removing them.
 
-If the issue remains, confirm that `dns.fake-ip-range6` in the active Mihomo configuration contains the new range, then renew the client's DNS result or clear its DNS cache.
+If the issue remains, confirm that the active configuration contains the new FakeIPv6 range, then renew the client's DNS result or clear its DNS cache.
 
 ## 3. System diagnostics report a blocked local forwarding loop on a Debian LXC under PVE. What should I do?
 

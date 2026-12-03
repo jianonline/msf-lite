@@ -10,7 +10,7 @@ Generated files:
 Build:
 
 ```bash
-make unraid VERSION=0.3.7 UNRAID_VERSION=0.3.7 GITHUB_REPO=scoltzero/msf RELEASE_TAG=v0.3.7
+make unraid VERSION=0.2.19 UNRAID_VERSION=0.2.19 GITHUB_REPO=jianonline/msf-lite RELEASE_TAG=v0.2.19
 ```
 
 Publish the generated `.txz` package and `.plg` file to the GitHub release named by `RELEASE_TAG`. The immutable Release asset is the only supported plugin manifest source.
@@ -18,21 +18,21 @@ Publish the generated `.txz` package and `.plg` file to the GitHub release named
 Example:
 
 ```bash
-gh release create v0.3.7 \
-  dist/unraid/msf-0.3.7-x86_64-1.txz \
+gh release create v0.2.19 \
+  dist/unraid/msf-0.2.19-x86_64-1.txz \
   dist/unraid/msf.plg \
   dist/msf-linux-amd64.tar.gz \
   dist/msf-linux-amd64.tar.gz.sha256 \
   dist/msf-linux-arm64.tar.gz \
   dist/msf-linux-arm64.tar.gz.sha256 \
-  --title "v0.3.7" \
-  --notes-file /tmp/msf-v0.3.7-release-notes.md
+  --title "v0.2.19" \
+  --notes-file /tmp/msf-v0.2.19-release-notes.md
 ```
 
 Recommended stable install and update URL:
 
 ```text
-https://github.com/scoltzero/msf/releases/latest/download/msf.plg
+https://github.com/jianonline/msf-lite/releases/latest/download/msf.plg
 ```
 
 ## Runtime Behavior
@@ -44,11 +44,11 @@ https://github.com/scoltzero/msf/releases/latest/download/msf.plg
 - Persistent application data defaults to `/mnt/user/appdata/msf`.
 - The Utilities page entry opens a lightweight Unraid plugin control page only: enablement, listen host/port, data directory, status, and Open WebUI.
 - The full management interface runs in the separate msf WebUI.
-- On a fresh install, before setup exists, the plugin starts only the `msf` management WebUI. After setup is completed, `msf` restores enabled Mihomo, MosDNS and nftables state on subsequent starts.
+- On a fresh install, before setup exists, the plugin starts only the `msf` management WebUI. After setup is completed, `msf` restores enabled MosDNS, proxy core (Mihomo or Sing-Box), and network state on subsequent starts.
 - If the data directory is under `/mnt/user`, the rc script waits until the array user share path is available.
-- Online MosDNS, Mihomo, and Zashboard downloads must verify the SHA-256 digest supplied by the GitHub Release API asset before install. Local uploads are user-supplied and are marked as `local-upload`.
+- Online MosDNS, Mihomo, Sing-Box, and Zashboard downloads verify the SHA-256 digest supplied by the GitHub Release API asset before install. Local uploads are user-supplied and are marked as `local-upload`.
 
-The MosDNS, Mihomo, and nftables behavior is controlled by `msf` itself after the user completes the setup wizard or changes service/network state in the WebUI.
+The MosDNS, Mihomo / Sing-Box, and network behavior is controlled by `msf` itself after the user completes the setup wizard or changes service/network state in the WebUI.
 
 ## Stop and Uninstall
 
@@ -72,8 +72,8 @@ Useful CLI commands:
 msf status --config /mnt/user/appdata/msf
 msf logs --config /mnt/user/appdata/msf --lines 200 mosdns
 msf logs --config /mnt/user/appdata/msf --lines 200 mihomo
+msf logs --config /mnt/user/appdata/msf --lines 200 singbox
 msf doctor --config /mnt/user/appdata/msf
-msf license status
 ```
 
 Do not use `msf update` or `msf uninstall` on Unraid. Updates and removal must go through the Unraid plugin manager so the `.plg` package state stays consistent.

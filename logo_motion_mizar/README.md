@@ -28,4 +28,4 @@ The generator requires Node.js and Sharp:
 node scripts/brand/generate-mizar-brand-assets.cjs
 ```
 
-The generated assets are also copied into their active Web, macOS, fnOS/root, and Unraid locations.
+The generated assets are also copied into their active Web and Unraid locations.

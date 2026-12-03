@@ -37,7 +37,7 @@ sudo systemctl stop msf
 sudo msf stop
 ```
 
-`stop` 会优雅停止 `msf` 管理进程，并由管理进程停止托管的 MosDNS 和 Mihomo 子进程。超时仍未退出时可以使用：
+`stop` 会优雅停止 `msf` 管理进程，并由管理进程停止托管的 MosDNS 和代理核心（Mihomo / Sing-Box）子进程。超时仍未退出时可以使用：
 
 ```sh
 sudo msf stop --timeout 20s --force
@@ -51,8 +51,8 @@ msf restart
 msf logs msf
 msf logs --lines 200 mosdns
 msf logs --lines 200 mihomo
+msf logs --lines 200 singbox
 msf doctor
-msf license status
 sudo msf update
 ```
 
@@ -72,7 +72,7 @@ sudo ./install.sh
 sudo msf uninstall
 ```
 
-`msf uninstall` 只面向 Linux tarball/systemd 安装。Docker、Unraid、fnOS FPK 请使用对应平台的容器、插件或应用管理器卸载。
+`msf uninstall` 只面向 Linux tarball/systemd 安装。Docker 与 Unraid 请使用对应平台的容器或插件管理器卸载。
 
 也可以使用压缩包内的卸载脚本：
 

@@ -16,7 +16,7 @@
 
 ## 上架前置条件（CA 官方要求）
 
-1. 仓库 **public** 且持续维护 ✅（`scoltzero/msf`，确认已设为 public）
+1. 仓库 **public** 且持续维护 ✅（`jianonline/msf-lite`，确认已设为 public）
 2. 仓库根有 **OSI LICENSE** ✅（GPL-3.0 已放）
 3. 有效的 **plugin 包装 XML** ✅（`ca/msf.xml`）
 4. 有效的 **Docker Container v2 XML** ✅（`ca/msf-docker.xml`）
@@ -25,7 +25,7 @@
 
 ## Docker 模板默认行为
 
-- 镜像：`ghcr.io/scoltzero/msf:latest`，由 Unraid Docker 页面负责更新。
+- 镜像：`ghcr.io/jianonline/msf-lite:latest`，由 Unraid Docker 页面负责更新。
 - 网络：`br0` 自定义 LAN 网络；安装时必须填写未被 DHCP 占用的固定 IPv4。
 - 模式：`MSF_DOCKER_NETWORK_MODE=macvlan-tun`，仅使用 TUN，不写宿主机 nftables。
 - 权限：仅增加 `NET_ADMIN`、`NET_RAW`，并单独映射 `/dev/net/tun`；不使用 privileged。
@@ -36,10 +36,10 @@
 
 1. 把本次新增/修改的文件 commit 并 push 到 `main`（包括 `ca_profile.xml`、`packaging/unraid/ca/msf.xml` 和 `packaging/unraid/ca/msf-docker.xml`）。
 2. 确认 raw 链接可公网访问，例如：
-   - `https://github.com/scoltzero/msf/releases/latest/download/msf.plg`
-   - `https://raw.githubusercontent.com/scoltzero/msf/main/packaging/unraid/ca/msf-docker.xml`
-   - `https://raw.githubusercontent.com/scoltzero/msf/main/packaging/unraid/msf.png`
-3. 打开 **https://ca.unraid.net/submit** → Start Submission，填入仓库地址 `https://github.com/scoltzero/msf`。
+   - `https://github.com/jianonline/msf-lite/releases/latest/download/msf.plg`
+   - `https://raw.githubusercontent.com/jianonline/msf-lite/main/packaging/unraid/ca/msf-docker.xml`
+   - `https://raw.githubusercontent.com/jianonline/msf-lite/main/packaging/unraid/msf.png`
+3. 打开 **https://ca.unraid.net/submit** → Start Submission，填入仓库地址 `https://github.com/jianonline/msf-lite`。
 4. 先运行 **Validate**，再运行 **Scan**；确认仓库资料、插件条目和 Docker 条目都被识别，再过查重（duplicate sweep）并预览列表。
 5. 提交，等待审核。审核通过后用户即可在 CA 里搜索 “msf” 安装。
 

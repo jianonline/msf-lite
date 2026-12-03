@@ -41,7 +41,7 @@
 | Lean & API-first | Built-in administrator AI assistant removed while preserving all `/api/v1/*` endpoints and API Token access. |
 | Auditable operation | Keep configuration, sources, runtime state, and updates visible instead of hiding the underlying services. |
 | Independent implementation | The Go backend, React WebUI, Mizar identity, and cross-platform control logic are maintained in this repository. |
-| Flexible deployment | Run on Linux, Docker, Unraid, or macOS with nftables or TUN where supported. |
+| Flexible deployment | Run on Linux, Docker, or Unraid with nftables or TUN where supported. |
 | Configuration ownership | Bring your own subscriptions, manual connections, rule sources, custom configuration, and offline components. |
 | Clear boundaries | No bundled nodes, accounts, or credentials, with explicit provenance, licensing, and use policies. |
 
@@ -75,7 +75,7 @@ Every formal asset should correspond to the same Git tag and include a SHA-256 c
 
 ## Forgotten administrator password
 
-For a normal single-administrator installation, run:
+MSF Lite uses a single-administrator model. To reset the password, run:
 
 ```bash
 sudo msf reset-password
@@ -88,13 +88,7 @@ New password:
 Confirm password:
 ```
 
-If multiple administrators exist, use the explicit username option:
-
-```bash
-sudo msf reset-password --user admin
-```
-
-Only the selected administrator is changed, and that account's existing login sessions are invalidated. See the [complete CLI guide](docs/cli.en.md) for platform-specific entry points.
+Resetting invalidates all existing login sessions for the administrator. See the [complete CLI guide](docs/cli.en.md) for platform-specific entry points.
 
 ## Architecture
 
@@ -102,7 +96,7 @@ Only the selected administrator is changed, and that account's existing login se
   <img src="docs/png/framework-architecture.en.svg" alt="MSF Lite network and component architecture" width="920">
 </p>
 
-The default chain combines MosDNS `:53`, Mihomo DNS `:6666`, Fake-IP, and either TProxy / Redirect or TUN. The exact mode depends on the platform and setup choices.
+The default chain combines MosDNS `:53`, Mihomo / Sing-Box DNS `:6666`, Fake-IP, and either TProxy / Redirect or TUN. The exact mode depends on the platform and setup choices.
 
 ## Documentation
 

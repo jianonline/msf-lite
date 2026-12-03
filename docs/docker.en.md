@@ -4,12 +4,12 @@
 
 Docker `host-tun` and `macvlan-tun` are now supported as TUN-only modes. The setup UI hides nftables and the backend rejects nftables requests in Docker.
 
-Current stable image: `ghcr.io/scoltzero/msf:latest`
+Current stable image: `ghcr.io/jianonline/msf-lite:latest`
 
 Current Docker image:
 
 ```text
-ghcr.io/scoltzero/msf:latest
+ghcr.io/jianonline/msf-lite:latest
 ```
 
 The release workflow publishes both the versioned tag and `latest`; the commands below use `latest` so routine upgrades do not require manual version edits.
@@ -67,7 +67,7 @@ The repository already provides `docker-compose.yml`. If you need to create the 
 ```yaml
 services:
   msf:
-    image: ghcr.io/scoltzero/msf:latest
+    image: ghcr.io/jianonline/msf-lite:latest
     container_name: msf
     network_mode: host
     cap_add:
@@ -95,7 +95,7 @@ docker compose up -d
 
 The default compose file uses:
 
-- Image: `ghcr.io/scoltzero/msf:latest`
+- Image: `ghcr.io/jianonline/msf-lite:latest`
 - Network: `host`
 - Data directory: `./msf-data:/opt/msf`
 - WebUI: `http://<host-ip>:7777`
@@ -126,7 +126,7 @@ docker run -d \
   -e MSF_DOCKER_NETWORK_MODE=host-tun \
   -e MSF_DATA_DIR=/opt/msf \
   -v "$PWD/msf-data:/opt/msf" \
-  ghcr.io/scoltzero/msf:latest
+  ghcr.io/jianonline/msf-lite:latest
 ```
 
 ## Quick Start: macvlan TUN
@@ -140,7 +140,7 @@ The repository already provides `docker-compose.macvlan.yml`. If you need to cre
 ```yaml
 services:
   msf:
-    image: ${MSF_IMAGE:-ghcr.io/scoltzero/msf:latest}
+    image: ${MSF_IMAGE:-ghcr.io/jianonline/msf-lite:latest}
     container_name: ${MSF_CONTAINER_NAME:-msf}
     cap_add:
       - NET_ADMIN
@@ -181,7 +181,7 @@ cp docker.env.example .env
 You can also copy this minimal macvlan compose `.env` example and save it as `.env`:
 
 ```text
-MSF_IMAGE=ghcr.io/scoltzero/msf:latest
+MSF_IMAGE=ghcr.io/jianonline/msf-lite:latest
 MSF_CONTAINER_NAME=msf
 MSF_DOCKER_DATA_DIR=./msf-data
 MSF_DOCKER_NETWORK_NAME=msf-macvlan
@@ -218,7 +218,7 @@ The script creates the `msf-macvlan` Docker network if it does not already exist
 The repository provides the Community Applications Docker template `packaging/unraid/ca/msf-docker.xml`. Installing **MSF Docker** from CA pre-fills the following settings; you can still create the container manually in Unraid Dockerman.
 
 1. Enable custom networks in Unraid Docker settings, and choose `macvlan` or the custom network implementation recommended for your current system.
-2. Install **MSF Docker** from CA, or create a container and set the image to `ghcr.io/scoltzero/msf:latest`.
+2. Install **MSF Docker** from CA, or create a container and set the image to `ghcr.io/jianonline/msf-lite:latest`.
 3. Set Network Type to a custom LAN network such as `br0`.
 4. Set Fixed IP address to a static IPv4 address outside your DHCP pool, for example `192.168.1.10`.
 5. Add this to Extra Parameters or advanced parameters:
@@ -388,7 +388,7 @@ fi
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `MSF_IMAGE` | `ghcr.io/scoltzero/msf:latest` | Container image |
+| `MSF_IMAGE` | `ghcr.io/jianonline/msf-lite:latest` | Container image |
 | `MSF_CONTAINER_NAME` | `msf` | Container name |
 | `MSF_DOCKER_DATA_DIR` | `$PWD/msf-data` | Host data directory |
 | `MSF_DOCKER_NETWORK_MODE` | `host-tun` | `host-tun` or `macvlan-tun` |
@@ -503,7 +503,7 @@ docker compose up -d
 Plain Docker:
 
 ```bash
-docker pull ghcr.io/scoltzero/msf:latest
+docker pull ghcr.io/jianonline/msf-lite:latest
 docker stop msf
 docker rm msf
 ./docker-run.sh
@@ -511,7 +511,7 @@ docker rm msf
 
 Remove the container through Docker, Compose, or your container manager. The default host data directory is `./msf-data` in the current directory. Delete that directory manually only when you want to completely remove all persisted data.
 
-MosDNS, Mihomo, and Zashboard component updates are still available from the WebUI.
+MosDNS, Mihomo, Sing-Box, and Zashboard component updates are still available from the WebUI.
 
 ## Common Ports
 
@@ -521,8 +521,8 @@ Docker TUN does not use TProxy or Redirect ports by default.
 |---|---|
 | `7777` | MSF WebUI |
 | `53/tcp,udp` | MosDNS |
-| `7890` | Mihomo HTTP proxy |
-| `7891` | Mihomo SOCKS proxy |
-| `7892` | Mihomo mixed proxy |
-| `9090` | Mihomo controller / Zashboard |
+| `7890` | Mihomo / Sing-Box HTTP proxy |
+| `7891` | Mihomo / Sing-Box SOCKS proxy |
+| `7892` | Mihomo / Sing-Box mixed proxy |
+| `9090` | Mihomo / Sing-Box controller / Zashboard |
 | `9099` | MosDNS observability |

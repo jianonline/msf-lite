@@ -2,19 +2,19 @@
 
 本页面适用于 Unraid WebGUI 的 `.plg` 插件安装方式。Unraid PLG 是稳定支持的安装方式，更新和卸载都应通过 Unraid 插件管理页面完成。
 
-Unraid 版本支持 nftables 与 TUN；选择 TUN 时初始化预检会确认 `/dev/net/tun` 与运行权限。
+Unraid 版本支持 nftables 与 TUN，并支持 Mihomo 与 Sing-Box 代理核心；选择 TUN 时初始化预检会确认 `/dev/net/tun` 与运行权限。
 
-当前稳定版本：[GitHub Latest Release](https://github.com/scoltzero/msf/releases/latest)
+当前稳定版本：[GitHub Latest Release](https://github.com/jianonline/msf-lite/releases/latest)
 
 ## 安装
 
 在 Unraid WebGUI 中打开 **Plugins / Install Plugin**，填入插件地址：
 
 ```text
-https://github.com/scoltzero/msf/releases/latest/download/msf.plg
+https://github.com/jianonline/msf-lite/releases/latest/download/msf.plg
 ```
 
-安装完成后打开 **Settings / MSF Free**，进入轻量插件控制页，再点击打开 WebUI。完整管理界面运行在独立 WebUI 中，不嵌入 Unraid Settings 页面。
+安装完成后打开 Unraid 插件控制页，确认服务状态后点击打开 WebUI。完整管理界面运行在独立 WebUI 中，不嵌入 Unraid 设置页面。
 
 默认 WebUI：
 
@@ -37,10 +37,10 @@ Unraid 插件默认路径：
 Unraid 运行逻辑：
 
 - 全新安装且尚未初始化时，只启动 `msf` 管理 WebUI。
-- 完成初始化引导后，默认启用 Mihomo、MosDNS 和 nftables。
-- Unraid 重启或插件服务重启后，`msf` 会按已保存状态恢复 Mihomo、MosDNS 和 nftables。
+- 完成初始化引导后，按所选模式启用 MosDNS、代理核心（Mihomo 或 Sing-Box）及网络规则。
+- Unraid 重启或插件服务重启后，`msf` 会按已保存状态恢复 MosDNS、所选代理核心和网络规则。
 - 如果用户在 WebUI 中手动停止服务或清除 nftables，下次启动会尊重这个关闭状态。
-- 在线安装 MosDNS、Mihomo、Zashboard 时会先校验 GitHub release asset SHA-256 digest；本地上传核心标记为 `local-upload`。
+- 在线安装 MosDNS、Mihomo、Sing-Box、Zashboard 时会校验 GitHub Release 资产校验和；本地上传核心标记为 `local-upload`。
 
 ## 停止和重启
 
@@ -62,6 +62,7 @@ Unraid 运行逻辑：
 msf status --config /mnt/user/appdata/msf
 msf logs --config /mnt/user/appdata/msf --lines 200 mosdns
 msf logs --config /mnt/user/appdata/msf --lines 200 mihomo
+msf logs --config /mnt/user/appdata/msf --lines 200 singbox
 msf doctor --config /mnt/user/appdata/msf
 ```
 

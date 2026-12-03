@@ -1,6 +1,5 @@
-# MSF 外观与皮肤系统完全指南
+# MSF Lite 外观与皮肤系统完全指南
 
-> 适用版本：feature/appearance 分支（commit 513c62c 之后）。
 > 本文面向三类读者：想用「自定义 CSS」微调面板的用户、想新增整套皮肤的 Agent / 开发者、以及想理解整条外观链路的维护者。
 
 ---
@@ -225,7 +224,7 @@ web/src/app/globals.css            入口。@import 顺序即优先级基础（�
 
 启动时序：
   1. main.tsx（React 挂载前）读 localStorage → 设 class / data-skin / data-gary-* / 注入自定义 CSS
-  2. AppHeader 挂载 → GET /api/v1/settings/appearance（登录用户可读，guest 除外）
+  2. AppHeader 挂载 → GET /api/v1/settings/appearance（管理员登录或只读 API Token 可读）
      → reconcileTheme()：后端非 system 以后端为准（多设备一致）；
        本地非 system 且后端仍是默认 → 本地赢并回写（老用户一次性迁移）
      → 皮肤/自定义 CSS 同样后端为准

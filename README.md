@@ -41,7 +41,7 @@
 | 精简与 API 优先 | 已移除内置管理员 AI 助手，完整保留 `/api/v1/*` 接口与 API Token 认证调用。 |
 | 可审计 | 配置、来源、运行状态和更新过程保持可见，不隐藏底层服务行为。 |
 | 独立实现 | Go 后端、React WebUI、Mizar 品牌和跨平台控制逻辑均在仓库持续维护。 |
-| 灵活部署 | 覆盖 Linux、Docker、Unraid 与 macOS，支持 nftables 或 TUN。 |
+| 灵活部署 | 覆盖 Linux、Docker 与 Unraid，支持 nftables 或 TUN。 |
 | 配置自由 | 支持用户提供的订阅、手动连接、规则源、自定义配置和离线组件。 |
 | 安全边界 | 默认不内置节点、账号或凭据，并提供明确的使用、来源和许可证说明。 |
 
@@ -75,7 +75,7 @@
 
 ## 忘记管理员密码
 
-单管理员安装直接运行：
+MSF Lite 采用单管理员模型，重置密码直接运行：
 
 ```bash
 sudo msf reset-password
@@ -88,13 +88,7 @@ sudo msf reset-password
 再次输入 / Confirm password:
 ```
 
-如果有多个管理员，使用明确的用户名选项：
-
-```bash
-sudo msf reset-password --user admin
-```
-
-重置只影响指定管理员，并使该账号现有登录会话失效。完整说明见[命令行指南](docs/cli.md)。
+重置会使该管理员现有登录会话立即失效。完整说明见[命令行指南](docs/cli.md)。
 
 ## 架构
 
@@ -102,7 +96,7 @@ sudo msf reset-password --user admin
   <img src="docs/png/framework-architecture.svg" alt="MSF Lite 网络与组件架构图" width="920">
 </p>
 
-默认链路组合 MosDNS `:53`、Mihomo DNS `:6666`、Fake-IP、TProxy / Redirect 或 TUN。具体模式取决于平台和初始化设置。
+默认链路组合 MosDNS `:53`、Mihomo / Sing-Box DNS `:6666`、Fake-IP、TProxy / Redirect 或 TUN。具体模式取决于平台和初始化设置。
 
 ## 文档导航
 

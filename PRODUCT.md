@@ -6,11 +6,11 @@ product
 
 ## Users
 
-Operators and maintainers of self-hosted MSF installations who manage authorized DNS and proxy infrastructure across Linux, Docker, fnOS, Unraid, and macOS environments.
+Administrators and maintainers of self-hosted MSF Lite installations who manage authorized DNS and proxy infrastructure across Linux, Docker, and Unraid environments.
 
 ## Product Purpose
 
-Provide one auditable interface for configuring and operating MosDNS, Mihomo, routing rules, clients, logs, updates, and system diagnostics without hiding the underlying service state.
+Provide one auditable interface for configuring and operating MosDNS, Mihomo / Sing-Box, routing rules, clients, logs, updates, and system diagnostics without hiding the underlying service state.
 
 ## Brand Personality
 

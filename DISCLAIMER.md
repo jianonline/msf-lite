@@ -26,7 +26,7 @@
 
 ### 4. 第三方项目与内容
 
-本项目会引用、兼容或调用 MosDNS、Mihomo、Zashboard 等第三方开源项目，并允许使用者自行导入配置、规则、订阅地址、节点信息、下载地址及其他外部内容。相关第三方项目、商标、配置、规则和内容的权利归其各自权利人所有，并适用其各自的许可证和使用条款。
+本项目会引用、兼容或调用 MosDNS、Mihomo、Sing-Box、Zashboard 等第三方开源项目，并允许使用者自行导入配置、规则、订阅地址、节点信息、下载地址及其他外部内容。相关第三方项目、商标、配置、规则和内容的权利归其各自权利人所有，并适用其各自的许可证和使用条款。
 
 除非本仓库另有明确说明，本项目维护者不提供、托管、销售、推荐、背书或审核任何第三方代理服务、订阅、节点、配置或外部内容，也不保证其合法性、安全性、准确性、完整性、可用性或持续性。使用者与第三方之间产生的任何交易、服务关系、争议或损失，均由相关当事方自行承担。
 
@@ -76,7 +76,7 @@ Users are solely responsible for determining whether a particular use is lawful,
 
 ### 4. Third-Party Projects and Content
 
-This project may reference, interoperate with, or invoke third-party open-source projects such as MosDNS, Mihomo, and Zashboard, and it allows users to import configurations, rules, subscription URLs, node information, download URLs, and other external content. All rights in third-party projects, trademarks, configurations, rules, and content remain with their respective owners and are subject to their respective licenses and terms.
+This project may reference, interoperate with, or invoke third-party open-source projects such as MosDNS, Mihomo, Sing-Box, and Zashboard, and it allows users to import configurations, rules, subscription URLs, node information, download URLs, and other external content. All rights in third-party projects, trademarks, configurations, rules, and content remain with their respective owners and are subject to their respective licenses and terms.
 
 Unless expressly stated otherwise in this repository, the maintainers do not provide, host, sell, recommend, endorse, or review any third-party proxy service, subscription, node, configuration, or external content, and make no representation regarding its legality, security, accuracy, completeness, availability, or continuity. Any transaction, service relationship, dispute, or loss between a user and a third party is solely the responsibility of the relevant parties.
 

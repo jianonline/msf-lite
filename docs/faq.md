@@ -35,11 +35,11 @@ sudo lsof -i:53
 
 ## 2. 修改 FakeIPv6 网段后，个别网页无法访问怎么办？
 
-这通常是 Mihomo 仍保留旧的 FakeIP 域名映射。请先在 MSF 中停止 Mihomo，清除 MSF 用户数据目录下的 Mihomo FakeIP 缓存，再重新启动 Mihomo。
+这通常是代理核心仍保留旧的 FakeIP 域名映射。请先在 MSF Lite 中停止当前代理核心（Mihomo 或 Sing-Box），清除用户数据目录下的 FakeIP 缓存文件，再重新启动服务。
 
-常见缓存文件包括 `configs/mihomo/cache.db`、`configs/mihomo/.cache/cache.db` 和 `configs/mihomo/fakeip.cache`；不同 Mihomo 版本实际生成的文件可能不同。只清理缓存文件，不要删除 Mihomo 配置、订阅或其他用户数据。执行前建议先备份对应文件。
+常见缓存文件包括 Mihomo 的 `configs/mihomo/cache.db`、`configs/mihomo/.cache/cache.db`、`configs/mihomo/fakeip.cache`，以及 Sing-Box 的 `configs/singbox/cache.db`；不同版本实际生成的文件可能不同。只清理缓存文件，不要删除配置、订阅或其他用户数据，执行前建议先备份。
 
-如果重新启动后仍异常，请确认当前 Mihomo 配置中的 `dns.fake-ip-range6` 已更新为新网段，并让客户端重新获取 DNS 结果或清除客户端 DNS 缓存。
+如果重新启动后仍异常，请确认当前配置中的 FakeIPv6 网段已更新为新网段，并让客户端重新获取 DNS 结果或清除客户端 DNS 缓存。
 
 ## 3. PVE 的 Debian LXC 上，系统诊断提示「本机转发回路存在阻断」怎么办？
 

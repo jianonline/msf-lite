@@ -2,21 +2,21 @@
 
 本页面适用于普通 Linux 主机上的 `msf-linux-amd64.tar.gz` / `msf-linux-arm64.tar.gz` 安装包。Linux tarball/systemd 是当前推荐的通用安装方式，也是唯一支持 `msf update` 和 `msf uninstall` 的安装方式。
 
-初始化向导支持 nftables 与 TUN。选择 TUN 时，宿主机必须以 root 运行并提供可用的 `/dev/net/tun`。
+初始化向导支持 nftables 与 TUN，并支持在 Mihomo 与 Sing-Box 代理核心间自由选择。选择 TUN 时，宿主机必须以 root 运行并提供可用的 `/dev/net/tun`。
 
-当前稳定版本：[GitHub Latest Release](https://github.com/scoltzero/msf/releases/latest)
+当前稳定版本：[GitHub Latest Release](https://github.com/jianonline/msf-lite/releases/latest)
 
 ## 下载
 
 | 架构 | 下载地址 |
 |---|---|
-| x86_64 / amd64 | `https://github.com/scoltzero/msf/releases/latest/download/msf-linux-amd64.tar.gz` |
-| ARM64 / aarch64 | `https://github.com/scoltzero/msf/releases/latest/download/msf-linux-arm64.tar.gz` |
+| x86_64 / amd64 | `https://github.com/jianonline/msf-lite/releases/latest/download/msf-linux-amd64.tar.gz` |
+| ARM64 / aarch64 | `https://github.com/jianonline/msf-lite/releases/latest/download/msf-linux-arm64.tar.gz` |
 
 Release 页面：
 
 ```text
-https://github.com/scoltzero/msf/releases/latest
+https://github.com/jianonline/msf-lite/releases/latest
 ```
 
 ## 安装
@@ -25,7 +25,7 @@ x86_64 / amd64：
 
 ```bash
 curl -L -o msf-linux-amd64.tar.gz \
-  https://github.com/scoltzero/msf/releases/latest/download/msf-linux-amd64.tar.gz
+  https://github.com/jianonline/msf-lite/releases/latest/download/msf-linux-amd64.tar.gz
 
 msf_extract_dir="$(mktemp -d)"
 tar -xzf msf-linux-amd64.tar.gz -C "$msf_extract_dir"
@@ -36,7 +36,7 @@ ARM64 / aarch64：
 
 ```bash
 curl -L -o msf-linux-arm64.tar.gz \
-  https://github.com/scoltzero/msf/releases/latest/download/msf-linux-arm64.tar.gz
+  https://github.com/jianonline/msf-lite/releases/latest/download/msf-linux-arm64.tar.gz
 
 msf_extract_dir="$(mktemp -d)"
 tar -xzf msf-linux-arm64.tar.gz -C "$msf_extract_dir"
@@ -62,7 +62,7 @@ sudo ./install.sh --data-dir /opt/msf --host 0.0.0.0 --port 7777
 http://<服务器IP>:7777
 ```
 
-首次进入会显示初始化向导。完成初始化后，`msf` 会持久化运行态；后续重启时会按配置恢复 Mihomo、MosDNS 和 nftables，除非用户在 WebUI 中显式停止服务或清除 nftables。
+首次进入会显示初始化向导。完成初始化后，`msf` 会持久化运行态；后续重启时会按配置恢复 MosDNS、所选代理核心（Mihomo 或 Sing-Box）和网络规则，除非用户在 WebUI 中显式停止服务或清除 nftables。
 
 ## 常用命令
 
@@ -85,6 +85,7 @@ sudo msf restart
 sudo msf logs
 sudo msf logs --lines 200 mosdns
 sudo msf logs --lines 200 mihomo
+sudo msf logs --lines 200 singbox
 sudo msf doctor
 sudo msf cloudflare-redirect status
 sudo msf update
@@ -92,9 +93,9 @@ sudo msf reset-password
 msf help
 ```
 
-完整参数、密码恢复、`start` 与 `serve` 的区别见[命令行完整指南](../cli.md)。普通安装忘记管理员密码时，只需运行 `sudo msf reset-password`，无需填写数据目录。
+完整参数、密码恢复、`start` 与 `serve` 的区别见[命令行完整指南](../cli.md)。忘记管理员密码时，只需运行 `sudo msf reset-password`，无需填写数据目录。
 
-`msf stop` 会向正在运行的管理进程发送优雅停止信号，管理进程退出前会停止它托管的 MosDNS 和 Mihomo 子进程。
+`msf stop` 会向正在运行的管理进程发送优雅停止信号，管理进程退出前会停止它托管的 MosDNS 和代理核心子进程。
 
 需要强制停止时：
 
@@ -126,7 +127,7 @@ Linux tarball/systemd 安装可以直接使用：
 sudo msf uninstall
 ```
 
-交互式终端会询问是否删除 `/opt/msf` 数据目录；非交互环境默认保留数据。需要连配置、数据库、日志、组件二进制和 zashboard 一起删除时，显式执行：
+交互式终端会询问是否删除 `/opt/msf` 数据目录；非交互环境默认保留数据。需要连配置、数据库、日志、组件二进制和 Zashboard 一起删除时，显式执行：
 
 ```bash
 sudo msf uninstall --purge --yes
@@ -139,7 +140,7 @@ sudo ./uninstall.sh
 sudo ./uninstall.sh --purge --yes
 ```
 
-`msf uninstall` 只面向 Linux tarball/systemd 安装。Docker、Unraid、fnOS FPK 请使用对应平台的容器、插件或应用管理器卸载。
+`msf uninstall` 只面向 Linux tarball/systemd 安装。Docker 与 Unraid 请使用对应平台的容器或插件管理器卸载。
 
 ## 数据目录
 
@@ -153,6 +154,7 @@ sudo ./uninstall.sh --purge --yes
 
 - `configs/mosdns`
 - `configs/mihomo`
+- `configs/singbox`
 - `configs/network`
 - `data/binaries`
 - `logs`

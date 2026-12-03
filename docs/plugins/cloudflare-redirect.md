@@ -27,7 +27,6 @@ Cloudflare Redirect 是一个**命令行测试插件**，用于改善**不走代
 |---|---|---|
 | Linux systemd 安装包，含 amd64/arm64 | `/opt/msf` | `/opt/msf/configs/cloudflare-redirect/cfyouxuan.yaml` |
 | Linux 安装包指定 `--data-dir` | 用户指定目录 | `<指定目录>/configs/cloudflare-redirect/cfyouxuan.yaml` |
-| fnOS FPK | `/var/apps/msf/var` | `/var/apps/msf/var/configs/cloudflare-redirect/cfyouxuan.yaml` |
 | Unraid PLG | `/mnt/user/appdata/msf` | `/mnt/user/appdata/msf/configs/cloudflare-redirect/cfyouxuan.yaml` |
 | Docker Compose / `docker-run.sh` 宿主机 | 默认当前目录的 `./msf-data` | `./msf-data/configs/cloudflare-redirect/cfyouxuan.yaml` |
 | Docker 容器内 | `/opt/msf` | `/opt/msf/configs/cloudflare-redirect/cfyouxuan.yaml` |
