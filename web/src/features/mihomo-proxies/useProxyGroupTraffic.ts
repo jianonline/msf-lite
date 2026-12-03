@@ -40,6 +40,7 @@ export type UseProxyGroupTrafficOptions = {
   enabled?: boolean;
   /** Polling interval in milliseconds. Defaults to two seconds. */
   intervalMs?: number;
+  connectionsPath?: string;
   fetcher?: ProxyConnectionsFetcher;
   now?: () => number;
 };
@@ -205,6 +206,7 @@ function documentVisible(): boolean {
 export function useProxyGroupTraffic(options: UseProxyGroupTrafficOptions = {}): UseProxyGroupTrafficResult {
   const enabled = options.enabled !== false;
   const intervalMs = Math.max(0, options.intervalMs ?? 2_000);
+  const connectionsPath = options.connectionsPath || "/api/v1/mihomo/connections";
   const fetcher = options.fetcher ?? defaultFetcher;
   const now = options.now ?? Date.now;
   const [visible, setVisible] = useState(documentVisible);
@@ -262,7 +264,7 @@ export function useProxyGroupTraffic(options: UseProxyGroupTrafficOptions = {}):
     }
     if (mountedRef.current) setError((current) => current === undefined ? current : undefined);
     try {
-      const payload = await fetcher("/api/v1/mihomo/connections", controller.signal);
+      const payload = await fetcher(connectionsPath, controller.signal);
       if (!mountedRef.current || sequence !== sequenceRef.current || controller.signal.aborted) return undefined;
       const sampled = sampleProxyGroupTraffic(countersRef.current, payload, now());
       countersRef.current = sampled.counters;
@@ -277,7 +279,7 @@ export function useProxyGroupTraffic(options: UseProxyGroupTrafficOptions = {}):
     } finally {
       if (mountedRef.current && sequence === sequenceRef.current && initialSample) setLoading(false);
     }
-  }, [enabled, fetcher, now, visible]);
+  }, [connectionsPath, enabled, fetcher, now, visible]);
 
   useEffect(() => {
     if (!enabled || !visible) return undefined;

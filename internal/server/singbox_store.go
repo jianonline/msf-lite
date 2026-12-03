@@ -9,6 +9,7 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"sort"
@@ -150,17 +151,66 @@ func (a *App) readSingBoxNodeStore() SingBoxNodeStore {
 	return store
 }
 
-func (a *App) writeSingBoxNodeStore(store SingBoxNodeStore) error {
-	store.UpdatedAt = nowString()
-	path := filepath.Join(a.DataDir, filepath.FromSlash(singboxNodesStoreRelPath))
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+func writeFileAtomic(path string, data []byte, perm os.FileMode) error {
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
+	tmp, err := os.CreateTemp(dir, ".tmp-*")
+	if err != nil {
+		return err
+	}
+	tmpPath := tmp.Name()
+	cleanup := true
+	defer func() {
+		if cleanup {
+			_ = os.Remove(tmpPath)
+		}
+	}()
+	if _, err := tmp.Write(data); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Chmod(perm); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	if err := os.Rename(tmpPath, path); err != nil {
+		return err
+	}
+	cleanup = false
+	return nil
+}
+
+func validateSingBoxSubscriptionURL(rawURL string) error {
+	trimmed := strings.TrimSpace(rawURL)
+	if trimmed == "" {
+		return fmt.Errorf("subscription URL is empty")
+	}
+	u, err := url.Parse(trimmed)
+	if err != nil {
+		return fmt.Errorf("invalid subscription URL: %w", err)
+	}
+	scheme := strings.ToLower(strings.TrimSpace(u.Scheme))
+	if (scheme != "http" && scheme != "https") || strings.TrimSpace(u.Host) == "" {
+		return fmt.Errorf("subscription URL must use http:// or https:// with a valid host")
+	}
+	return nil
+}
+
+func (a *App) writeSingBoxNodeStore(store SingBoxNodeStore) error {
+	a.singboxStoreMu.Lock()
+	defer a.singboxStoreMu.Unlock()
+	store.UpdatedAt = nowString()
+	path := filepath.Join(a.DataDir, filepath.FromSlash(singboxNodesStoreRelPath))
 	raw, err := json.MarshalIndent(store, "", "  ")
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(path, append(raw, '\n'), 0o644)
+	return writeFileAtomic(path, append(raw, '\n'), 0o644)
 }
 
 func (a *App) readSingBoxRuleStore() SingBoxRuleStore {
@@ -191,19 +241,18 @@ func (a *App) readSingBoxRuleStore() SingBoxRuleStore {
 }
 
 func (a *App) writeSingBoxRuleStore(store SingBoxRuleStore) error {
+	a.singboxStoreMu.Lock()
+	defer a.singboxStoreMu.Unlock()
 	store.UpdatedAt = nowString()
 	if strings.TrimSpace(store.Final) == "" {
 		store.Final = "Proxies"
 	}
 	path := filepath.Join(a.DataDir, filepath.FromSlash(singboxRulesStoreRelPath))
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return err
-	}
 	raw, err := json.MarshalIndent(store, "", "  ")
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(path, append(raw, '\n'), 0o644)
+	return writeFileAtomic(path, append(raw, '\n'), 0o644)
 }
 
 // sanitizeSingBoxOutboundValue recursively strips legacy "<nil>" string values
@@ -321,8 +370,8 @@ func (s SingBoxNodeStore) collectAllNodes() []map[string]any {
 
 func (a *App) fetchSingBoxSubscription(ctx context.Context, rawURL string) ([]map[string]any, error) {
 	rawURL = strings.TrimSpace(rawURL)
-	if rawURL == "" {
-		return nil, fmt.Errorf("subscription URL is empty")
+	if err := validateSingBoxSubscriptionURL(rawURL); err != nil {
+		return nil, err
 	}
 	reqCtx, cancel := context.WithTimeout(ctx, 25*time.Second)
 	defer cancel()
@@ -654,10 +703,7 @@ func (a *App) applyManagedSingBoxConfig(ctx context.Context, restart bool) error
 	cfg.defaults()
 	content := a.renderSingBoxJSON(cfg)
 	path := filepath.Join(a.DataDir, filepath.FromSlash(singboxActiveConfigRelPath))
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return err
-	}
-	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+	if err := writeFileAtomic(path, []byte(content), 0o644); err != nil {
 		return err
 	}
 	a.recordSingBoxGeneratedHash(content)

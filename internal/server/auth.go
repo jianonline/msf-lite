@@ -334,6 +334,189 @@ func tokenHash(token string) string {
 	return hex.EncodeToString(sum[:])
 }
 
+const (
+	uiAuthCookieName       = "msf_ui_auth"
+	loginMaxUserFailures   = 5
+	loginMaxIPFailures     = 15
+	loginLockoutWindow     = 5 * time.Minute
+	loginLimiterMaxBuckets = 2048
+)
+
+type loginAttemptRecord struct {
+	Count       int
+	WindowStart time.Time
+	LockedUntil time.Time
+}
+
+func (a *App) checkLoginRateLimit(r *http.Request, username string) (time.Duration, bool) {
+	if a == nil {
+		return 0, true
+	}
+	now := time.Now()
+	ipStr := "unknown"
+	if addr, ok := authClientAddr(r); ok {
+		ipStr = addr.String()
+	}
+	userKey := "u:" + ipStr + ":" + strings.ToLower(strings.TrimSpace(username))
+	ipKey := "ip:" + ipStr
+
+	a.loginLimiterMu.Lock()
+	defer a.loginLimiterMu.Unlock()
+	if a.loginFailures == nil {
+		return 0, true
+	}
+	for _, key := range []string{userKey, ipKey} {
+		rec := a.loginFailures[key]
+		if rec == nil {
+			continue
+		}
+		if !rec.LockedUntil.IsZero() && now.Before(rec.LockedUntil) {
+			return rec.LockedUntil.Sub(now), false
+		}
+		if now.Sub(rec.WindowStart) > loginLockoutWindow {
+			delete(a.loginFailures, key)
+		}
+	}
+	return 0, true
+}
+
+func (a *App) recordLoginFailure(r *http.Request, username string) {
+	if a == nil {
+		return
+	}
+	now := time.Now()
+	ipStr := "unknown"
+	if addr, ok := authClientAddr(r); ok {
+		ipStr = addr.String()
+	}
+	userKey := "u:" + ipStr + ":" + strings.ToLower(strings.TrimSpace(username))
+	ipKey := "ip:" + ipStr
+
+	a.loginLimiterMu.Lock()
+	defer a.loginLimiterMu.Unlock()
+	if a.loginFailures == nil {
+		a.loginFailures = map[string]*loginAttemptRecord{}
+	}
+	if len(a.loginFailures) >= loginLimiterMaxBuckets {
+		for k, rec := range a.loginFailures {
+			if now.Sub(rec.WindowStart) > loginLockoutWindow && now.After(rec.LockedUntil) {
+				delete(a.loginFailures, k)
+			}
+		}
+	}
+	bump := func(key string, limit int) {
+		rec := a.loginFailures[key]
+		if rec == nil || now.Sub(rec.WindowStart) > loginLockoutWindow {
+			rec = &loginAttemptRecord{WindowStart: now}
+			a.loginFailures[key] = rec
+		}
+		rec.Count++
+		if rec.Count >= limit {
+			rec.LockedUntil = now.Add(loginLockoutWindow)
+		}
+	}
+	bump(userKey, loginMaxUserFailures)
+	bump(ipKey, loginMaxIPFailures)
+}
+
+func (a *App) clearLoginFailure(r *http.Request, username string) {
+	if a == nil {
+		return
+	}
+	ipStr := "unknown"
+	if addr, ok := authClientAddr(r); ok {
+		ipStr = addr.String()
+	}
+	userKey := "u:" + ipStr + ":" + strings.ToLower(strings.TrimSpace(username))
+	a.loginLimiterMu.Lock()
+	delete(a.loginFailures, userKey)
+	a.loginLimiterMu.Unlock()
+}
+
+func setUIAuthCookie(w http.ResponseWriter, r *http.Request, token string) {
+	if w == nil || strings.TrimSpace(token) == "" {
+		return
+	}
+	secure := r != nil && (r.TLS != nil || strings.EqualFold(strings.TrimSpace(r.Header.Get("X-Forwarded-Proto")), "https"))
+	http.SetCookie(w, &http.Cookie{
+		Name:     uiAuthCookieName,
+		Value:    token,
+		Path:     "/ui",
+		MaxAge:   86400,
+		HttpOnly: true,
+		SameSite: http.SameSiteLaxMode,
+		Secure:   secure,
+	})
+}
+
+func clearUIAuthCookie(w http.ResponseWriter) {
+	if w == nil {
+		return
+	}
+	http.SetCookie(w, &http.Cookie{
+		Name:     uiAuthCookieName,
+		Value:    "",
+		Path:     "/ui",
+		MaxAge:   -1,
+		HttpOnly: true,
+		SameSite: http.SameSiteLaxMode,
+	})
+}
+
+func (a *App) canExposeZashboardSecret(r *http.Request) bool {
+	if a == nil || r == nil {
+		return false
+	}
+	identityAllowed := func(id *AuthIdentity) bool {
+		if id == nil || id.User == nil || !id.User.IsActive {
+			return false
+		}
+		role := strings.ToLower(strings.TrimSpace(id.User.Role))
+		if role != "admin" && role != "operator" {
+			return false
+		}
+		if id.AuthType == "api_token" && normalizeTokenScope(id.TokenScope) == "read" {
+			return false
+		}
+		return true
+	}
+	if id := currentIdentity(r); identityAllowed(id) {
+		return true
+	}
+	if id, err := a.authenticateRequest(r); err == nil && identityAllowed(id) {
+		return true
+	}
+	if cookie, err := r.Cookie(uiAuthCookieName); err == nil && strings.TrimSpace(cookie.Value) != "" {
+		if id, err := a.authenticateJWT(strings.TrimSpace(cookie.Value)); err == nil && identityAllowed(id) {
+			return true
+		}
+	}
+	return false
+}
+
+func (a *App) handleUISession(w http.ResponseWriter, r *http.Request) {
+	id := currentIdentity(r)
+	if id == nil || id.User == nil || !id.User.IsActive {
+		writeError(w, http.StatusUnauthorized, "unauthorized", "请提供认证令牌")
+		return
+	}
+	role := strings.ToLower(strings.TrimSpace(id.User.Role))
+	if (role != "admin" && role != "operator") || (id.AuthType == "api_token" && normalizeTokenScope(id.TokenScope) == "read") {
+		writeError(w, http.StatusForbidden, "forbidden", "当前角色无权获取控制面板凭据")
+		return
+	}
+	token, err := a.makeToken(id.User, 24*time.Hour)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "token_error", err.Error())
+		return
+	}
+	setUIAuthCookie(w, r, token)
+	writeJSON(w, http.StatusOK, map[string]any{
+		"success": true,
+		"url":     "/ui/",
+	})
+}
+
 func (a *App) handleLogin(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Username string `json:"username"`
@@ -343,15 +526,28 @@ func (a *App) handleLogin(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
 		return
 	}
+	if retryAfter, allowed := a.checkLoginRateLimit(r, req.Username); !allowed {
+		secs := int(retryAfter.Seconds())
+		if secs < 1 {
+			secs = 1
+		}
+		w.Header().Set("Retry-After", fmt.Sprintf("%d", secs))
+		writeError(w, http.StatusTooManyRequests, "too_many_requests", fmt.Sprintf("登录失败次数过多，请在 %d 秒后重试", secs))
+		return
+	}
 	u, hash, err := a.findUserByUsername(req.Username)
 	if err != nil || !u.IsActive {
+		a.recordLoginFailure(r, req.Username)
 		writeError(w, http.StatusUnauthorized, "invalid_credentials", "用户名或密码错误")
 		return
 	}
 	if !passwordMatches(hash, req.Password) {
+		a.recordLoginFailure(r, req.Username)
+		_, _ = a.DB.Exec(`update users set failed_attempts = coalesce(failed_attempts, 0) + 1 where id=?`, u.ID)
 		writeError(w, http.StatusUnauthorized, "invalid_credentials", "用户名或密码错误")
 		return
 	}
+	a.clearLoginFailure(r, req.Username)
 	token, err := a.makeToken(u, 24*time.Hour)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "token_error", err.Error())
@@ -360,11 +556,13 @@ func (a *App) handleLogin(w http.ResponseWriter, r *http.Request) {
 	refresh := randomHex(32)
 	_, _ = a.DB.Exec(`insert into refresh_tokens(user_id,token_hash,auth_version,expires_at,created_at) values(?,?,?,?,?)`, u.ID, tokenHash(refresh), u.AuthVersion, time.Now().Add(30*24*time.Hour), time.Now())
 	_, _ = a.DB.Exec(`update users set last_login=?, failed_attempts=0 where id=?`, time.Now(), u.ID)
+	setUIAuthCookie(w, r, token)
 	a.audit(u, "login", "auth", "", true, "")
 	writeJSON(w, http.StatusOK, map[string]any{"token": token, "refresh_token": refresh, "user": u, "success": true})
 }
 
 func (a *App) handleLogout(w http.ResponseWriter, r *http.Request) {
+	clearUIAuthCookie(w)
 	writeJSON(w, http.StatusOK, map[string]any{"success": true})
 }
 
@@ -413,6 +611,7 @@ func (a *App) handleRefresh(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "token_error", err.Error())
 		return
 	}
+	setUIAuthCookie(w, r, token)
 	writeJSON(w, http.StatusOK, map[string]any{"token": token, "user": u, "success": true})
 }
 
@@ -673,6 +872,7 @@ func readScopeAllows(method, path string) bool {
 		"/api/v1/singbox/logs",
 		"/api/v1/singbox/connections",
 		"/api/v1/singbox/traffic",
+		"/api/v1/singbox/controller/traffic",
 		"/api/v1/singbox/proxies",
 		"/api/v1/singbox/group/",
 		"/api/v1/sing-box/status",
@@ -681,6 +881,7 @@ func readScopeAllows(method, path string) bool {
 		"/api/v1/sing-box/logs",
 		"/api/v1/sing-box/connections",
 		"/api/v1/sing-box/traffic",
+		"/api/v1/sing-box/controller/traffic",
 		"/api/v1/sing-box/proxies",
 		"/api/v1/sing-box/group/",
 		"/api/v1/proxy/status",

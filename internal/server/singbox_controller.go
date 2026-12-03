@@ -108,14 +108,12 @@ func (a *App) singboxSecret() string {
 }
 
 // singboxEffectiveSecret returns the active Sing-Box clash_api secret. When
-// config.json explicitly defines experimental.clash_api.secret (including empty
-// string to disable auth), that value wins; otherwise fall back to the shared
-// MSF controller secret setting.
+// config.json contains an experimental.clash_api block, its secret field
+// (including omission / empty string) is the source of truth; only fall back
+// to the shared MSF controller secret setting before config.json exists.
 func (a *App) singboxEffectiveSecret() string {
 	if clash := a.singboxClashAPI(); clash != nil {
-		if _, exists := clash["secret"]; exists {
-			return strings.TrimSpace(stringMapValue(clash, "secret"))
-		}
+		return strings.TrimSpace(stringMapValue(clash, "secret"))
 	}
 	return strings.TrimSpace(a.mihomoControllerSecret())
 }

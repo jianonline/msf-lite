@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/binary"
+	"encoding/json"
 	"fmt"
 	"net"
 	"net/http"
@@ -153,6 +154,19 @@ func (a *App) runLocalLoopDiagnostics(ctx context.Context, emit localLoopEmitter
 			add(blockedCheck("proxy.singbox.running", "proxy", "Sing-Box 代理核心", "运行状态", "Sing-Box 当前未运行，请启动 Sing-Box 服务。", "running", st.Status, st.ConfigPath))
 		} else {
 			add(passedCheck("proxy.singbox.running", "proxy", "Sing-Box 代理核心", "运行状态", fmt.Sprintf("Sing-Box 正在运行 (PID %d)。", st.PID)))
+		}
+		sbCfg, sbErr := a.readActiveSingBoxConfig()
+		add(a.checkSingBoxConfig(sbCfg, sbErr))
+		add(a.checkSingBoxDNSHandoff(ctx, sbCfg, sbErr))
+		add(a.checkSingBoxFakeIP(cfg, sbCfg, sbErr))
+		add(a.checkSingBoxController())
+		if isTUNProxyMode(cfg.LinuxProxyMode) {
+			add(a.checkTUNModeIdentity(cfg))
+			add(a.checkTUNInterface(cfg))
+			add(a.checkTUNFakeIPRoute(ctx, cfg))
+		} else {
+			add(a.checkNFTModeIdentity(cfg))
+			add(a.checkMarkedRouteLookup(ctx, cfg))
 		}
 	} else {
 		add(notApplicableCheck("proxy.disabled", "proxy", "代理核心", "代理核心", "当前配置没有启用代理核心。"))
@@ -600,4 +614,95 @@ func (a *App) checkNetworkTransitionState() localLoopCheck {
 		return warningCheck("transition.active", "transition", "回路变更状态", "影响网络的过渡任务", "本机网络回路正在被修改，本轮结果只能作为过程状态。", strings.Join(active, ", "))
 	}
 	return passedCheck("transition.active", "transition", "回路变更状态", "影响网络的过渡任务", "当前没有正在改变本机网络回路的重置或规则生成任务。")
+}
+
+func (a *App) readActiveSingBoxConfig() (map[string]any, error) {
+	path := filepath.Join(a.DataDir, filepath.FromSlash(singboxActiveConfigRelPath))
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	var cfg map[string]any
+	if err := json.Unmarshal(raw, &cfg); err != nil {
+		return nil, err
+	}
+	return cfg, nil
+}
+
+func (a *App) checkSingBoxConfig(sbCfg map[string]any, configErr error) localLoopCheck {
+	if configErr != nil {
+		return blockedCheck("proxy.singbox.config", "proxy", "Sing-Box 代理核心", "Sing-Box 生效配置", "无法读取或解析 Sing-Box 生效配置。", singboxActiveConfigRelPath, "不可读或 JSON 无效", configErr.Error())
+	}
+	inbounds := anySlice(sbCfg["inbounds"])
+	outbounds := anySlice(sbCfg["outbounds"])
+	if len(inbounds) == 0 || len(outbounds) == 0 {
+		return blockedCheck("proxy.singbox.config", "proxy", "Sing-Box 代理核心", "Sing-Box 生效配置", "Sing-Box 生效配置缺少 inbounds 或 outbounds。", "非空 inbounds 与 outbounds", fmt.Sprintf("inbounds=%d outbounds=%d", len(inbounds), len(outbounds)), singboxActiveConfigRelPath)
+	}
+	return passedCheck("proxy.singbox.config", "proxy", "Sing-Box 代理核心", "Sing-Box 生效配置", fmt.Sprintf("Sing-Box 生效配置结构完整（%d 个入站，%d 个出站）。", len(inbounds), len(outbounds)))
+}
+
+func (a *App) checkSingBoxDNSHandoff(ctx context.Context, sbCfg map[string]any, configErr error) localLoopCheck {
+	if configErr != nil {
+		return blockedCheck("proxy.singbox.dns_handoff", "proxy", "Sing-Box 代理核心", "DNS 交接 (:6666)", "Sing-Box 生效配置不可用，无法验证 DNS 交接。", "direct dns-in :6666", "配置不可读", configErr.Error())
+	}
+	hasDNSIn := false
+	for _, raw := range anySlice(sbCfg["inbounds"]) {
+		m, ok := raw.(map[string]any)
+		if !ok {
+			continue
+		}
+		if parseProxyPort(fmtAny(m["listen_port"]), 0) == 6666 {
+			hasDNSIn = true
+			break
+		}
+	}
+	if !hasDNSIn {
+		return warningCheck("proxy.singbox.dns_handoff", "proxy", "Sing-Box 代理核心", "DNS 交接 (:6666)", "Sing-Box 配置中未检测到 6666 端口 DNS 入站，若与 MosDNS 联动可能无法接收 Fake-IP 查询。", "inbounds listen_port=6666")
+	}
+	listeners := collectSetupPortListeners(ctx, []int{6666})
+	service := a.Services.Status("singbox")
+	if listenerOwnedByService(listeners, 6666, "", service) || tcpPortOpen(6666) {
+		return passedCheck("proxy.singbox.dns_handoff", "proxy", "Sing-Box 代理核心", "DNS 交接 (:6666)", "Sing-Box 已配置并监听 :6666 DNS 交接入口。")
+	}
+	return warningCheck("proxy.singbox.dns_handoff", "proxy", "Sing-Box 代理核心", "DNS 交接 (:6666)", "配置包含 :6666 DNS 入站，但当前未检测到监听套接字。", fmt.Sprint(listeners))
+}
+
+func (a *App) checkSingBoxFakeIP(cfg SetupConfig, sbCfg map[string]any, configErr error) localLoopCheck {
+	if configErr != nil {
+		return blockedCheck("proxy.singbox.fakeip", "proxy", "Sing-Box 代理核心", "Fake-IP 网段一致性", "Sing-Box 配置不可用，无法校验 Fake-IP 网段。", cfg.FakeIPRangeV4, "配置不可读", configErr.Error())
+	}
+	dnsMap, _ := sbCfg["dns"].(map[string]any)
+	wantV4 := fakeIPv4RouteCIDR(cfg.FakeIPRangeV4)
+	foundV4 := ""
+	for _, raw := range anySlice(dnsMap["servers"]) {
+		m, ok := raw.(map[string]any)
+		if !ok {
+			continue
+		}
+		if strings.EqualFold(fmtAny(m["type"]), "fakeip") || strings.EqualFold(fmtAny(m["tag"]), "fakeip") {
+			foundV4 = strings.TrimSpace(fmtAny(m["inet4_range"]))
+			break
+		}
+	}
+	if foundV4 == "" {
+		return warningCheck("proxy.singbox.fakeip", "proxy", "Sing-Box 代理核心", "Fake-IP 网段一致性", "Sing-Box DNS 配置中未启用 fakeip 服务（若为自定义 RealIP 模式可忽略）。", "期望 "+wantV4)
+	}
+	if foundV4 != wantV4 {
+		return warningCheck("proxy.singbox.fakeip", "proxy", "Sing-Box 代理核心", "Fake-IP 网段一致性", "Sing-Box Fake-IP IPv4 网段与系统初始化配置不一致。", fmt.Sprintf("配置=%s 期望=%s", foundV4, wantV4))
+	}
+	return passedCheck("proxy.singbox.fakeip", "proxy", "Sing-Box 代理核心", "Fake-IP 网段一致性", fmt.Sprintf("Sing-Box Fake-IP IPv4 网段与系统设置一致（%s）。", foundV4))
+}
+
+func (a *App) checkSingBoxController() localLoopCheck {
+	base := a.singboxControllerBase()
+	if !isLocalHTTPURL(base) {
+		return blockedCheck("proxy.singbox.controller", "proxy", "Sing-Box 代理核心", "Clash API 控制器", "Sing-Box 控制器被配置为非本机地址，本机诊断拒绝访问。", "loopback/localhost controller", base, "诊断不会向远端发送请求")
+	}
+	if _, ok := a.singboxControllerMap("/version"); ok {
+		return passedCheck("proxy.singbox.controller", "proxy", "Sing-Box 代理核心", "Clash API 控制器", fmt.Sprintf("Sing-Box Clash API 控制器（%s）响应正常。", base))
+	}
+	if _, ok := a.singboxControllerMap("/proxies"); ok {
+		return passedCheck("proxy.singbox.controller", "proxy", "Sing-Box 代理核心", "Clash API 控制器", fmt.Sprintf("Sing-Box Clash API 控制器（%s）响应正常。", base))
+	}
+	return blockedCheck("proxy.singbox.controller", "proxy", "Sing-Box 代理核心", "Clash API 控制器", "无法连接 Sing-Box Clash API 控制器。", base, "连接失败或认证错误", "请检查 experimental.clash_api 监听端口与 secret")
 }

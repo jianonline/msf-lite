@@ -51,4 +51,21 @@ describe("singbox-proxies helpers", () => {
     expect(resolved?.chain).toEqual(["A", "B"]);
     expect(resolved?.leafName).toBe("B");
   });
+
+  it("routes createProxyApi to /api/v1/singbox/* when proxyCore is singbox", async () => {
+    const { createProxyApi } = await import("@/features/mihomo-proxies/proxyApi");
+    const calls: string[] = [];
+    const transport = async <T,>(path: string): Promise<T> => {
+      calls.push(path);
+      return { success: true, data: { proxies: {}, delays: {} } } as T;
+    };
+    const sbApi = createProxyApi(transport, { proxyCore: "singbox" });
+    await sbApi.getProxies();
+    await sbApi.selectProxy("Proxies", "HK-01");
+    await sbApi.delayGroup("Auto", { url: "https://www.gstatic.com/generate_204", timeoutMs: 5000, source: "system-default", persisted: false });
+    expect(calls[0]).toBe("/api/v1/singbox/proxies");
+    expect(calls[1]).toBe("/api/v1/singbox/proxies/Proxies");
+    expect(calls[2]).toContain("/api/v1/singbox/group/Auto/delay");
+  });
 });
+

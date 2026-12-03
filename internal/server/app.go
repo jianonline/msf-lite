@@ -89,6 +89,9 @@ type App struct {
 	dnsBenchmarkMu          sync.Mutex
 	dnsBenchmarkRunning     bool
 	dnsBenchmarkLastStarted time.Time
+	singboxStoreMu          sync.Mutex
+	loginLimiterMu          sync.Mutex
+	loginFailures           map[string]*loginAttemptRecord
 }
 
 type APIError struct {
@@ -399,6 +402,7 @@ func (a *App) registerRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/auth/login", a.handleLogin)
 	mux.HandleFunc("POST /api/v1/auth/logout", a.handleLogout)
 	mux.HandleFunc("POST /api/v1/auth/refresh", a.handleRefresh)
+	mux.HandleFunc("POST /api/v1/ui/session", a.handleUISession)
 	mux.HandleFunc("GET /api/v1/auth/me", a.handleMe)
 	mux.HandleFunc("GET /api/v1/profile", a.handleProfile)
 	mux.HandleFunc("PUT /api/v1/profile", a.handleProfileUpdate)

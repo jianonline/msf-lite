@@ -136,7 +136,7 @@ func serviceHealthPorts(name string, service ServiceStatus) []map[string]any {
 			{7896, "tproxy"}, {7877, "redirect"}, {9090, "controller"}, {9099, "dashboard-metrics"},
 		},
 		"singbox": {
-			{7892, "mixed"}, {6666, "dns"}, {7896, "tproxy"}, {7877, "redirect"}, {9090, "clash-api"},
+			{7890, "http"}, {7891, "socks"}, {7892, "mixed"}, {6666, "dns"}, {7896, "tproxy"}, {7877, "redirect"}, {9090, "clash-api"},
 		},
 	}
 	transparentHealth := map[string]bool{}

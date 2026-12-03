@@ -1,5 +1,36 @@
 # 更新日志
 
+## v0.2.16 - 2026-12-03
+
+### 中文
+
+- **安全加固**：
+  - 修复 `/ui` 与 `/ui/` 在未登录情况下直接暴露 9090 控制器明文密码的安全漏洞：登录/刷新会话与 `POST /api/v1/ui/session` 签发 `HttpOnly; SameSite=Lax` 的 `/ui` 鉴权 Cookie，未认证请求访问 `/ui` 或 `/ui/` 时不再注入 `secret`；同时移除磁盘版 `zashboardDiskAutoBackendScript` 强制清空已有密码的缺陷，并在服务端自动剥离旧版磁盘注入脚本。
+  - 为登录接口（`POST /api/v1/auth/login`）补齐防暴力破解限流与锁定机制（累加 `users.failed_attempts`，5 分钟内单账号连续失败 5 次或同 IP 失败 15 次返回 `429 Too Many Requests` 与 `Retry-After`）。
+  - 校验 Sing-Box 订阅地址仅允许 `http://` / `https://`，并为节点库、规则库与托管 `config.json` 引入互斥锁与临时文件原子重命名落盘。
+- **Sing-Box 全链路修复与体验对齐**：
+  - 修复仪表盘「自定义策略组控制」组件及分组流量（`proxyApi`、`useProxyGroupTraffic`、`DashboardProxyRuntimeProvider`）在 Sing-Box 下仍硬编码请求 Mihomo 接口的问题。
+  - 新增 Sing-Box 控制器反向代理与 WebSocket 实时流量桥接（`/api/v1/singbox/controller/{path...}`），仪表盘实时连接图与 Sing-Box 概览页（新增实时下载/上传速率、活跃连接数与累计流量卡片）全面接入实时数据。
+  - 修复系统监控接口 `/api/v1/monitor/network|history|stats` 在 Sing-Box 下连接数和流量恒为 0、日志轮转遗漏 `singbox.out.log`/`singbox.err.log`、自定义模式删掉 `secret` 字段时误回退旧密码，以及端口健康检查未兼容 `sing-box` 进程名连字符（并补充 7890/7891 端口状态展示）的问题。
+  - 补全 Sing-Box 本机回路诊断（配置文件校验、`:6666` DNS 交接、Fake-IP 网段一致性、`clash_api` 连通性与 TUN/NFT 检查）。
+- **Mihomo 密码管理对齐与前端轮询节能**：
+  - 新增 `PUT /api/v1/mihomo/controller-secret` 与 Mihomo 概览页「自定义密码」内联修改入口。
+  - 为全局 `useApiQuery` 及 Sing-Box 节点/日志轮询加入页面隐藏暂停（`document.visibilityState`）与切回即时刷新，降低 NAS/软路由后台唤醒开销。
+
+### English
+
+- **Security Hardening**:
+  - Fix unauthenticated exposure of the 9090 controller secret via `/ui` and `/ui/`: issue an `HttpOnly; SameSite=Lax` `/ui` auth cookie on login/refresh and `POST /api/v1/ui/session`, omit `secret` for unauthenticated requests, fix `zashboardDiskAutoBackendScript` so it no longer wipes saved passwords on `:9090/ui/`, and strip legacy disk scripts on the fly.
+  - Add login brute-force rate limiting and lockout to `POST /api/v1/auth/login` (incrementing `users.failed_attempts` and returning HTTP `429` with `Retry-After` after repeated failures).
+  - Enforce `http://`/`https://` validation for Sing-Box subscription URLs and make Sing-Box store & generated config writes mutex-guarded and atomic (`CreateTemp` + `Rename`).
+- **Sing-Box Parity & Bug Fixes**:
+  - Make the dashboard custom proxy-group widget (`createProxyApi`, `useProxyGroupTraffic`, `DashboardProxyRuntimeProvider`) core-aware so it works under Sing-Box.
+  - Add `/api/v1/singbox/controller/{path...}` reverse proxy (supporting HTTP & WebSocket `/traffic`), enable live WebSocket traffic for Sing-Box in `MihomoDashboardProvider`, and add a live throughput/connections strip on the Sing-Box Overview page.
+  - Fix `/api/v1/monitor/*` connection/traffic totals under Sing-Box, include `singbox.out.log`/`singbox.err.log` in log rotation, stop `singboxEffectiveSecret()` from falling back to a stale secret when `clash_api` omits `secret`, normalize `sing-box` vs `singbox` process matching in port health checks (and display ports 7890/7891), and expand Sing-Box local-loop diagnostics.
+- **Mihomo Parity & Frontend Polling Efficiency**:
+  - Add `PUT /api/v1/mihomo/controller-secret` and inline custom password controls on the Mihomo Overview page.
+  - Pause `useApiQuery` and Sing-Box proxies/logs polling while the browser tab is hidden and refresh immediately upon returning.
+
 ## v0.2.15 - 2026-12-02
 
 ### 中文

@@ -1253,18 +1253,46 @@ func TestSingBoxControllerSecretAndZashboardAutoBackend(t *testing.T) {
 		t.Fatalf("expected config_mode to stay generated, got %q", got)
 	}
 
-	// 4. Zashboard setup query & auto-backend script use Sing-Box's active secret & port.
+	// 4. Zashboard setup query & auto-backend script:
+	//    - unauthenticated request must NOT leak secret
+	//    - authenticated request (Bearer or msf_ui_auth cookie via POST /api/v1/ui/session) includes Sing-Box secret & port.
+	reqUnauth := httptest.NewRequest(http.MethodGet, "http://192.168.1.50:8080/ui", nil)
+	unauthQuery := app.zashboardSetupQuery(reqUnauth)
+	if strings.Contains(unauthQuery, "my-singbox-secret-9090") || strings.Contains(unauthQuery, "secret=") {
+		t.Fatalf("unauthenticated zashboardSetupQuery leaked secret: %q", unauthQuery)
+	}
+	unauthScript := app.zashboardAutoBackendScript(reqUnauth)
+	if strings.Contains(unauthScript, "my-singbox-secret-9090") {
+		t.Fatalf("unauthenticated zashboardAutoBackendScript leaked secret")
+	}
+
+	recSession := requestJSON(t, app, http.MethodPost, "/api/v1/ui/session", adminToken, nil)
+	if recSession.Code != http.StatusOK {
+		t.Fatalf("POST /api/v1/ui/session code=%d body=%s", recSession.Code, recSession.Body.String())
+	}
+	cookies := recSession.Result().Cookies()
+	var uiCookie *http.Cookie
+	for _, c := range cookies {
+		if c.Name == uiAuthCookieName {
+			uiCookie = c
+		}
+	}
+	if uiCookie == nil || uiCookie.Value == "" || !uiCookie.HttpOnly {
+		t.Fatalf("expected HttpOnly %s cookie from /api/v1/ui/session, got %+v", uiAuthCookieName, cookies)
+	}
+
 	reqUI := httptest.NewRequest(http.MethodGet, "http://192.168.1.50:8080/ui", nil)
+	reqUI.AddCookie(uiCookie)
 	query := app.zashboardSetupQuery(reqUI)
 	if !strings.Contains(query, "hostname=192.168.1.50") || !strings.Contains(query, "port=9090") || !strings.Contains(query, "secret=my-singbox-secret-9090") {
-		t.Fatalf("unexpected zashboardSetupQuery under singbox: %q", query)
+		t.Fatalf("unexpected authenticated zashboardSetupQuery under singbox: %q", query)
 	}
 	script := app.zashboardAutoBackendScript(reqUI)
 	if !strings.Contains(script, "my-singbox-secret-9090") || !strings.Contains(script, `"9090"`) {
-		t.Fatalf("expected singbox secret and port in zashboardAutoBackendScript, got: %s", script)
+		t.Fatalf("expected singbox secret and port in authenticated zashboardAutoBackendScript, got: %s", script)
 	}
 
-	// 5. Custom mode: preserve custom JSON fields + custom port, and allow setting / clearing secret.
+	// 5. Custom mode: preserve custom JSON fields + custom port, and allow setting / clearing / omitting secret.
 	app.setSingBoxConfigMode("custom")
 	cfgPath := filepath.Join(app.DataDir, filepath.FromSlash(singboxActiveConfigRelPath))
 	customDoc := `{"experimental":{"clash_api":{"external_controller":"0.0.0.0:9095","secret":"old-secret"}},"outbounds":[{"type":"direct","tag":"custom-direct"}]}`
@@ -1293,7 +1321,16 @@ func TestSingBoxControllerSecretAndZashboardAutoBackend(t *testing.T) {
 		t.Fatalf("expected custom outbound preserved and secret updated, got: %s", string(rawCfg))
 	}
 
-	// Clearing secret sets empty string (passwordless controller) without falling back.
+	// Omitting "secret" key inside clash_api must NOT fall back to stale DB secret.
+	omittedDoc := `{"experimental":{"clash_api":{"external_controller":"0.0.0.0:9095"}},"outbounds":[{"type":"direct","tag":"custom-direct"}]}`
+	if err := os.WriteFile(cfgPath, []byte(omittedDoc), 0o644); err != nil {
+		t.Fatalf("write omitted-secret config: %v", err)
+	}
+	if got := app.singboxEffectiveSecret(); got != "" {
+		t.Fatalf("expected empty singboxEffectiveSecret when clash_api omits secret, got %q", got)
+	}
+
+	// Clearing secret via API sets empty string (passwordless controller) without falling back.
 	recClear := requestJSON(t, app, http.MethodPut, "/api/v1/singbox/controller-secret", adminToken, map[string]any{
 		"secret":  "",
 		"restart": false,
@@ -1303,5 +1340,152 @@ func TestSingBoxControllerSecretAndZashboardAutoBackend(t *testing.T) {
 	}
 	if got := app.activeControllerSecret(); got != "" {
 		t.Fatalf("expected empty secret after clearing, got %q", got)
+	}
+}
+
+func TestAuditFixesAndOptimizationsV0216(t *testing.T) {
+	app := newTestApp(t)
+	adminToken := tokenForRole(t, app, "admin")
+	viewerToken := tokenForRole(t, app, "viewer")
+
+	// 1. Legacy disk Zashboard script is stripped by serveZashboardIndex and disk script does not clobber existing password.
+	stripped := stripLegacyZashboardDiskScript(`<html><head>` + zashboardDiskAutoBackendScript + `</head><body>ok</body></html>`)
+	if strings.Contains(stripped, "msf-zashboard-disk-backend") {
+		t.Fatalf("expected legacy disk script to be stripped, got: %s", stripped)
+	}
+	if strings.Contains(zashboardDiskAutoBackendScript, "Object.assign(existing") {
+		t.Fatalf("zashboardDiskAutoBackendScript must not overwrite existing localStorage entries")
+	}
+
+	// 2. Log rotation includes singbox.out.log & singbox.err.log.
+	logPaths := strings.Join(app.managedLogPaths(), "\n")
+	if !strings.Contains(logPaths, "singbox.out.log") || !strings.Contains(logPaths, "singbox.err.log") {
+		t.Fatalf("managedLogPaths missing singbox logs: %s", logPaths)
+	}
+
+	// 3. Port health matches "sing-box" process name against "singbox" service name.
+	if !listenerOwnedByService(
+		[]setupPortListener{{Port: 7877, Protocol: "tcp", Process: "sing-box"}},
+		7877, "tcp", ServiceStatus{Name: "singbox", Running: true},
+	) {
+		t.Fatal("expected listenerOwnedByService to match process sing-box for service singbox")
+	}
+
+	// 4. Monitor connection summary + Sing-Box controller proxy + local loop diagnostics under Sing-Box.
+	cfg := SetupConfig{Username: "root", ProxyCore: "singbox", LinuxProxyMode: "tun", FakeIPRangeV4: "198.18.0.1/16"}
+	cfg.defaults()
+	if _, err := app.insertSetupSnapshot(cfg, true); err != nil {
+		t.Fatalf("insertSetupSnapshot: %v", err)
+	}
+
+	var gotProxyAuth, gotProxyQuery string
+	mock := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/connections":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"connections":[{"id":"s1"},{"id":"s2"},{"id":"s3"}],"downloadTotal":4096,"uploadTotal":1024}`))
+		case "/version":
+			gotProxyAuth = r.Header.Get("Authorization")
+			gotProxyQuery = r.URL.RawQuery
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"version":"1.11.4"}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer mock.Close()
+
+	cfgPath := filepath.Join(app.DataDir, filepath.FromSlash(singboxActiveConfigRelPath))
+	if err := os.MkdirAll(filepath.Dir(cfgPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	mockHost := strings.TrimPrefix(mock.URL, "http://")
+	sbDoc := `{"inbounds":[{"type":"direct","tag":"dns-in","listen":"0.0.0.0","listen_port":6666}],"outbounds":[{"type":"direct","tag":"direct"}],"dns":{"servers":[{"type":"fakeip","tag":"fakeip","inet4_range":"198.18.0.0/16"}]},"experimental":{"clash_api":{"external_controller":"` + mockHost + `","secret":"sb-proxy-secret"}}}`
+	if err := os.WriteFile(cfgPath, []byte(sbDoc), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	conns, dl, ul := app.monitorMihomoConnectionSummary()
+	if conns != 3 || dl != 4096 || ul != 1024 {
+		t.Fatalf("monitorMihomoConnectionSummary under singbox = (%v,%v,%v), want (3,4096,1024)", conns, dl, ul)
+	}
+
+	recProxy := requestJSON(t, app, http.MethodGet, "/api/v1/singbox/controller/version?token=should-be-stripped&foo=bar", adminToken, nil)
+	if recProxy.Code != http.StatusOK || !strings.Contains(recProxy.Body.String(), "1.11.4") {
+		t.Fatalf("singbox controller proxy failed: code=%d body=%s", recProxy.Code, recProxy.Body.String())
+	}
+	if gotProxyAuth != "Bearer sb-proxy-secret" || strings.Contains(gotProxyQuery, "token=") {
+		t.Fatalf("singbox controller proxy header/query mismatch: auth=%q query=%q", gotProxyAuth, gotProxyQuery)
+	}
+
+	// Sing-Box diagnostics include config, dns_handoff, fakeip, and controller checks.
+	diag := app.runLocalLoopDiagnostics(context.Background(), nil)
+	foundChecks := map[string]string{}
+	for _, c := range diag.Checks {
+		foundChecks[c.Key] = c.Status
+	}
+	for _, wantKey := range []string{"proxy.singbox.config", "proxy.singbox.dns_handoff", "proxy.singbox.fakeip", "proxy.singbox.controller"} {
+		if _, ok := foundChecks[wantKey]; !ok {
+			t.Fatalf("expected Sing-Box diagnostic check %q, got keys=%v", wantKey, foundChecks)
+		}
+	}
+	if foundChecks["proxy.singbox.config"] != "passed" || foundChecks["proxy.singbox.fakeip"] != "passed" || foundChecks["proxy.singbox.controller"] != "passed" {
+		t.Fatalf("expected Sing-Box config/fakeip/controller checks to pass, got %v", foundChecks)
+	}
+
+	// 5. Subscription URL scheme validation rejects file:// and accepts https://.
+	if err := validateSingBoxSubscriptionURL("file:///etc/passwd"); err == nil {
+		t.Fatal("expected file:// subscription URL to be rejected")
+	}
+	if err := validateSingBoxSubscriptionURL("https://example.com/sub.yaml"); err != nil {
+		t.Fatalf("expected https:// subscription URL to pass, got: %v", err)
+	}
+	recBadSub := requestJSON(t, app, http.MethodPut, "/api/v1/singbox/nodes", adminToken, map[string]any{
+		"subscriptions": []map[string]any{{"id": "bad", "name": "bad", "url": "file:///etc/passwd"}},
+	})
+	if recBadSub.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for non-http subscription URL, got %d body=%s", recBadSub.Code, recBadSub.Body.String())
+	}
+
+	// 6. PUT /api/v1/mihomo/controller-secret updates YAML secret cleanly and enforces admin RBAC.
+	if err := app.writeTextFileDirect(mihomoActiveConfigRelPath, "external-controller: 0.0.0.0:9090\nsecret: old-mihomo\n"); err != nil {
+		t.Fatal(err)
+	}
+	recMihomoDenied := requestJSON(t, app, http.MethodPut, "/api/v1/mihomo/controller-secret", viewerToken, map[string]any{"secret": "nope", "restart": false})
+	if recMihomoDenied.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 for viewer PUT mihomo controller-secret, got %d", recMihomoDenied.Code)
+	}
+	recMihomoOK := requestJSON(t, app, http.MethodPut, "/api/v1/mihomo/controller-secret", adminToken, map[string]any{"secret": "mihomo-new-pass", "restart": false})
+	if recMihomoOK.Code != http.StatusOK || app.mihomoSecret() != "mihomo-new-pass" {
+		t.Fatalf("PUT mihomo controller-secret failed: code=%d secret=%q body=%s", recMihomoOK.Code, app.mihomoSecret(), recMihomoOK.Body.String())
+	}
+
+	// 7. Login brute-force protection increments failed_attempts and returns 429 after 5 wrong attempts.
+	var adminUsername string
+	if err := app.DB.QueryRow(`select username from users where lower(role)='admin' limit 1`).Scan(&adminUsername); err != nil {
+		t.Fatalf("query admin username: %v", err)
+	}
+	for i := 0; i < loginMaxUserFailures; i++ {
+		recFail := requestJSON(t, app, http.MethodPost, "/api/v1/auth/login", "", map[string]any{
+			"username": adminUsername,
+			"password": "wrong-password",
+		})
+		if recFail.Code != http.StatusUnauthorized {
+			t.Fatalf("attempt %d expected 401, got %d body=%s", i+1, recFail.Code, recFail.Body.String())
+		}
+	}
+	var failedAttempts int
+	if err := app.DB.QueryRow(`select failed_attempts from users where username=?`, adminUsername).Scan(&failedAttempts); err != nil {
+		t.Fatalf("query failed_attempts: %v", err)
+	}
+	if failedAttempts < loginMaxUserFailures {
+		t.Fatalf("expected failed_attempts >= %d, got %d", loginMaxUserFailures, failedAttempts)
+	}
+	recLocked := requestJSON(t, app, http.MethodPost, "/api/v1/auth/login", "", map[string]any{
+		"username": adminUsername,
+		"password": "wrong-password",
+	})
+	if recLocked.Code != http.StatusTooManyRequests || recLocked.Header().Get("Retry-After") == "" {
+		t.Fatalf("expected 429 with Retry-After after brute force, got code=%d retry=%q body=%s", recLocked.Code, recLocked.Header().Get("Retry-After"), recLocked.Body.String())
 	}
 }

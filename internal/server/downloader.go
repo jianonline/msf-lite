@@ -808,6 +808,7 @@ const zashboardDiskAutoBackendScript = `<script id="msf-zashboard-disk-backend">
   try {
     if (!window.localStorage) return
     var host = window.location.hostname || "127.0.0.1"
+    var port = window.location.port || "9090"
     var listKey = "setup/api-list"
     var activeKey = "setup/active-uuid"
     var raw = localStorage.getItem(listKey)
@@ -820,24 +821,29 @@ const zashboardDiskAutoBackendScript = `<script id="msf-zashboard-disk-backend">
         list = []
       }
     }
-    var id = "msf-" + host.replace(/[^a-zA-Z0-9]/g, "-") + "-9090"
-    var entry = {
+    var active = localStorage.getItem(activeKey) || ""
+    if (active && list.some(function (item) { return item && item.uuid === active })) {
+      return
+    }
+    var id = "msf-" + host.replace(/[^a-zA-Z0-9]/g, "-") + "-" + port
+    var existing = list.find(function (item) {
+      return item && (item.uuid === id || (item.protocol === "http" && item.host === host && String(item.port) === String(port) && !item.secondaryPath))
+    })
+    if (existing) {
+      localStorage.setItem(activeKey, existing.uuid)
+      return
+    }
+    list.unshift({
       protocol: "http",
       secondaryPath: "",
       host: host,
-      port: "9090",
+      port: String(port),
       password: "",
       label: "msf",
       disableUpgradeCore: true,
       disableTunMode: false,
       uuid: id
-    }
-    var existing = list.find(function (item) { return item && item.uuid === id })
-    if (existing) {
-      Object.assign(existing, entry)
-    } else {
-      list.unshift(entry)
-    }
+    })
     localStorage.setItem(listKey, JSON.stringify(list))
     localStorage.setItem(activeKey, id)
   } catch (err) {

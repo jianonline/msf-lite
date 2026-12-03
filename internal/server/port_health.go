@@ -52,8 +52,12 @@ func listenerOwnedByService(listeners []setupPortListener, port int, protocol st
 			}
 			continue
 		}
-		if listener.Process != "" && service.Name != "" && !strings.Contains(strings.ToLower(listener.Process), strings.ToLower(service.Name)) {
-			continue
+		if listener.Process != "" && service.Name != "" {
+			normProc := strings.ReplaceAll(strings.ReplaceAll(strings.ToLower(listener.Process), "-", ""), "_", "")
+			normSvc := strings.ReplaceAll(strings.ReplaceAll(strings.ToLower(service.Name), "-", ""), "_", "")
+			if !strings.Contains(normProc, normSvc) {
+				continue
+			}
 		}
 		// ss may omit process metadata without sufficient permissions. The
 		// combination of a live managed service and a bound configured port is

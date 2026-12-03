@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"net/http/httputil"
 	"net/url"
 	"os"
 	"os/exec"
@@ -56,6 +57,11 @@ func (a *App) registerSingBoxRoutes(mux *http.ServeMux) {
 		mux.HandleFunc("GET "+prefix+"/proxies/{name}/delay", a.handleSingBoxProxyDelay)
 		mux.HandleFunc("GET "+prefix+"/group/{name}/delay", a.handleSingBoxGroupDelay)
 		mux.HandleFunc("PUT "+prefix+"/controller-secret", a.handleSingBoxControllerSecretPut)
+		mux.HandleFunc("GET "+prefix+"/controller/{path...}", a.handleSingBoxControllerProxy)
+		mux.HandleFunc("POST "+prefix+"/controller/{path...}", a.handleSingBoxControllerProxy)
+		mux.HandleFunc("PUT "+prefix+"/controller/{path...}", a.handleSingBoxControllerProxy)
+		mux.HandleFunc("PATCH "+prefix+"/controller/{path...}", a.handleSingBoxControllerProxy)
+		mux.HandleFunc("DELETE "+prefix+"/controller/{path...}", a.handleSingBoxControllerProxy)
 	}
 }
 
@@ -769,6 +775,10 @@ func (a *App) handleSingBoxNodesPut(w http.ResponseWriter, r *http.Request) {
 		if u == "" {
 			continue
 		}
+		if err := validateSingBoxSubscriptionURL(u); err != nil {
+			writeError(w, http.StatusBadRequest, "invalid_subscription_url", fmt.Sprintf("订阅 %q 地址无效: %v", firstNonEmpty(strings.TrimSpace(s.Name), s.ID, u), err))
+			return
+		}
 		id := sanitizeRuleSetTag(firstNonEmpty(s.ID, s.Name, fmt.Sprintf("sub-%d", i+1)))
 		if id == "" {
 			id = fmt.Sprintf("sub-%d", i+1)
@@ -1437,4 +1447,36 @@ func (a *App) handleSingBoxNodesTest(w http.ResponseWriter, r *http.Request) {
 			},
 		},
 	})
+}
+
+func (a *App) handleSingBoxControllerProxy(w http.ResponseWriter, r *http.Request) {
+	target, err := url.Parse(a.singboxControllerBase())
+	if err != nil {
+		writeJSON(w, http.StatusBadGateway, map[string]any{"success": false, "error": err.Error()})
+		return
+	}
+	proxy := httputil.NewSingleHostReverseProxy(target)
+	orig := r.URL.Path
+	controllerPath := "/" + strings.TrimPrefix(r.PathValue("path"), "/")
+	r.URL.Path = controllerPath
+	r.URL.RawPath = ""
+	proxy.Director = func(req *http.Request) {
+		req.URL.Scheme = target.Scheme
+		req.URL.Host = target.Host
+		req.URL.Path = controllerPath
+		req.URL.RawPath = ""
+		query := req.URL.Query()
+		query.Del("token")
+		req.URL.RawQuery = query.Encode()
+		req.Host = target.Host
+		req.Header.Del("Authorization")
+		if secret := a.singboxSecret(); secret != "" {
+			req.Header.Set("Authorization", "Bearer "+secret)
+		}
+	}
+	proxy.ErrorHandler = func(w http.ResponseWriter, r *http.Request, err error) {
+		writeJSON(w, http.StatusBadGateway, map[string]any{"success": false, "error": err.Error()})
+	}
+	proxy.ServeHTTP(w, r)
+	r.URL.Path = orig
 }

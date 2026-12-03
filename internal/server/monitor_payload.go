@@ -251,7 +251,15 @@ func isLoopbackNetworkInterface(name string) bool {
 }
 
 func (a *App) monitorMihomoConnectionSummary() (float64, float64, float64) {
-	raw, ok := a.mihomoControllerMap("/connections")
+	var (
+		raw map[string]any
+		ok  bool
+	)
+	if a.activeProxyCore() == "singbox" {
+		raw, ok = a.singboxControllerMap("/connections")
+	} else {
+		raw, ok = a.mihomoControllerMap("/connections")
+	}
 	if !ok {
 		return 0, 0, 0
 	}

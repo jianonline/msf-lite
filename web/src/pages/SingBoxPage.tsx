@@ -42,6 +42,7 @@ import {
   type SingBoxProxyItem,
 } from "@/lib/singbox-proxies";
 import { useApiPath } from "@/lib/use-api";
+import { openZashboard } from "@/lib/zashboard";
 
 type SingBoxTab = "overview" | "nodes" | "rules" | "config" | "logs";
 
@@ -119,6 +120,8 @@ export function SingBoxPage({ tab }: { tab: SingBoxTab }) {
   const updateInfo = useApiPath<any>("/api/v1/component-updates/singbox", [], 15000);
   const data = apiData<any>(status.data, {});
   const updateData = apiData<any>(updateInfo.data, {});
+  const overviewQuery = useApiPath<any>("/api/v1/singbox/overview", [], 3000, tab === "overview" && Boolean(data.running || data.status === "running"));
+  const overviewData = apiData<any>(overviewQuery.data, {});
 
   const [busy, setBusy] = useState("");
   const [notice, setNotice] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
@@ -424,15 +427,24 @@ export function SingBoxPage({ tab }: { tab: SingBoxTab }) {
   useEffect(() => {
     if (tab !== "overview" || !running) return;
     const timer = window.setInterval(() => {
+      if (document.visibilityState !== "visible") return;
       void loadProxies(true);
     }, 6000);
-    return () => window.clearInterval(timer);
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") void loadProxies(true);
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
   }, [tab, running, loadProxies]);
 
   useEffect(() => {
     if (tab !== "logs") return;
     let cancelled = false;
     const loadLogs = () => {
+      if (document.visibilityState !== "visible") return;
       api<any>("/api/v1/singbox/logs?lines=200")
         .then((res) => {
           if (cancelled) return;
@@ -442,9 +454,11 @@ export function SingBoxPage({ tab }: { tab: SingBoxTab }) {
     };
     loadLogs();
     const timer = window.setInterval(loadLogs, 4000);
+    document.addEventListener("visibilitychange", loadLogs);
     return () => {
       cancelled = true;
       window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", loadLogs);
     };
   }, [tab]);
 
@@ -916,6 +930,10 @@ export function SingBoxPage({ tab }: { tab: SingBoxTab }) {
                 href={zashboardUrl}
                 target="_blank"
                 rel="noreferrer"
+                onClick={(event) => {
+                  event.preventDefault();
+                  void openZashboard(zashboardUrl);
+                }}
                 className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-sky-500/40 bg-sky-500/10 px-3 text-sm font-medium text-sky-700 transition hover:bg-sky-500/20 dark:text-sky-300"
                 title={`一键进入 Zashboard（自动填充当前主机与 :${controllerPort} 密码）`}
               >
@@ -997,6 +1015,35 @@ export function SingBoxPage({ tab }: { tab: SingBoxTab }) {
 
         {tab === "overview" && (
           <div className="space-y-4">
+            <section className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+              <div className="rounded-xl border bg-card px-4 py-3">
+                <div className="text-xs text-muted-foreground">实时下载速率</div>
+                <div className="mt-1 font-mono text-lg font-semibold text-emerald-600 dark:text-emerald-400">
+                  {running ? `${formatBytes(Number(overviewData.download_speed ?? overviewData.downloadSpeed ?? 0))}/s` : "-"}
+                </div>
+              </div>
+              <div className="rounded-xl border bg-card px-4 py-3">
+                <div className="text-xs text-muted-foreground">实时上传速率</div>
+                <div className="mt-1 font-mono text-lg font-semibold text-sky-600 dark:text-sky-400">
+                  {running ? `${formatBytes(Number(overviewData.upload_speed ?? overviewData.uploadSpeed ?? 0))}/s` : "-"}
+                </div>
+              </div>
+              <div className="rounded-xl border bg-card px-4 py-3">
+                <div className="text-xs text-muted-foreground">活跃连接数</div>
+                <div className="mt-1 font-mono text-lg font-semibold">
+                  {running ? Number(overviewData.active_connections ?? overviewData.activeConnections ?? 0) : 0}
+                </div>
+              </div>
+              <div className="rounded-xl border bg-card px-4 py-3">
+                <div className="text-xs text-muted-foreground">累计流量（下 / 上）</div>
+                <div className="mt-1 font-mono text-sm font-semibold">
+                  {running
+                    ? `${formatBytes(Number(overviewData.downloadTotal ?? 0))} / ${formatBytes(Number(overviewData.uploadTotal ?? 0))}`
+                    : "-"}
+                </div>
+              </div>
+            </section>
+
             <section className="rounded-xl border bg-card p-5 space-y-4">
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div className="space-y-1">
@@ -1013,6 +1060,10 @@ export function SingBoxPage({ tab }: { tab: SingBoxTab }) {
                     href={zashboardUrl}
                     target="_blank"
                     rel="noreferrer"
+                    onClick={(event) => {
+                      event.preventDefault();
+                      void openZashboard(zashboardUrl);
+                    }}
                     className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-primary px-3.5 text-sm font-medium text-primary-foreground transition hover:bg-primary/90"
                   >
                     <ExternalLink className="h-4 w-4" />

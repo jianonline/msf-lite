@@ -100,6 +100,7 @@ func (a *App) registerMihomoRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("PUT /api/v1/mihomo/controller/{path...}", a.handleMihomoControllerProxy)
 	mux.HandleFunc("PATCH /api/v1/mihomo/controller/{path...}", a.handleMihomoControllerProxy)
 	mux.HandleFunc("DELETE /api/v1/mihomo/controller/{path...}", a.handleMihomoControllerProxy)
+	mux.HandleFunc("PUT /api/v1/mihomo/controller-secret", a.handleMihomoControllerSecretPut)
 	mux.HandleFunc("GET /api/v1/mihomo/ui", a.handleMihomoUI)
 	mux.HandleFunc("GET /api/v1/mihomo/uis", a.handleMihomoUIs)
 	mux.HandleFunc("POST /api/v1/mihomo/ui", a.handleMihomoUISwitch)
@@ -834,4 +835,113 @@ func osReadFile(path string) ([]byte, error) {
 
 func yamlUnmarshal(b []byte, dst any) error {
 	return yaml.Unmarshal(b, dst)
+}
+
+func formatMihomoYAMLSecretLine(secret string) string {
+	if secret == "" {
+		return `secret: ""`
+	}
+	if strings.ContainsAny(secret, ":#'\"\\ \t[]{},&*!|>%@`") {
+		escaped := strings.ReplaceAll(secret, "'", "''")
+		return "secret: '" + escaped + "'"
+	}
+	return "secret: " + secret
+}
+
+func replaceMihomoYAMLSecret(content, secret string) string {
+	newLine := formatMihomoYAMLSecretLine(secret)
+	lines := strings.Split(content, "\n")
+	for i, line := range lines {
+		if strings.HasPrefix(strings.TrimSpace(line), "secret:") {
+			lines[i] = newLine
+			return strings.Join(lines, "\n")
+		}
+	}
+	for i, line := range lines {
+		if strings.HasPrefix(strings.TrimSpace(line), "external-controller:") {
+			updated := make([]string, 0, len(lines)+1)
+			updated = append(updated, lines[:i+1]...)
+			updated = append(updated, newLine)
+			updated = append(updated, lines[i+1:]...)
+			return strings.Join(updated, "\n")
+		}
+	}
+	return newLine + "\n" + content
+}
+
+func (a *App) handleMihomoControllerSecretPut(w http.ResponseWriter, r *http.Request) {
+	if !a.canManageControllerSecret(r) {
+		writeError(w, http.StatusForbidden, "forbidden", "admin privileges required to update controller secret")
+		return
+	}
+	var req struct {
+		Secret  string `json:"secret"`
+		Restart *bool  `json:"restart"`
+	}
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
+		return
+	}
+	secret := strings.TrimSpace(req.Secret)
+	if strings.ContainsAny(secret, "\r\n") {
+		writeError(w, http.StatusBadRequest, "bad_request", "controller secret must not contain line breaks")
+		return
+	}
+	if len(secret) > 256 {
+		writeError(w, http.StatusBadRequest, "bad_request", "controller secret is too long (max 256 characters)")
+		return
+	}
+	restart := true
+	if req.Restart != nil {
+		restart = *req.Restart
+	}
+
+	a.configApplyMu.Lock()
+	defer a.configApplyMu.Unlock()
+
+	a.setSetting(mihomoControllerSecretSettingKey, secret)
+
+	content, err := a.readTextFile(mihomoActiveConfigRelPath)
+	if err != nil {
+		if os.IsNotExist(err) {
+			content = "external-controller: 0.0.0.0:9090\n"
+		} else {
+			writeError(w, http.StatusInternalServerError, "read_failed", err.Error())
+			return
+		}
+	}
+	updated := replaceMihomoYAMLSecret(content, secret)
+	if _, err := a.saveConfigFileWithHistory(mihomoActiveConfigRelPath, updated, "update mihomo controller secret", currentUsername(r)); err != nil {
+		writeError(w, http.StatusInternalServerError, "save_failed", err.Error())
+		return
+	}
+
+	restarted := false
+	if restart && a.Services != nil && a.Services.Status("mihomo").Running {
+		if _, err := a.Services.Restart(r.Context(), "mihomo"); err != nil {
+			writeJSON(w, http.StatusOK, map[string]any{
+				"success":           false,
+				"error":             "密码已写入配置，但重启 Mihomo 失败: " + err.Error(),
+				"controller_secret": secret,
+			})
+			return
+		}
+		restarted = true
+	}
+
+	if user := currentUser(r); user != nil {
+		detail := "custom"
+		if secret == "" {
+			detail = "empty"
+		}
+		a.audit(user, "mihomo.controller_secret.update", "config", mihomoActiveConfigRelPath, true, detail)
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"success": true,
+		"data": map[string]any{
+			"controller_secret": secret,
+			"restarted":         restarted,
+		},
+	})
 }

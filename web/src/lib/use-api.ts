@@ -47,10 +47,22 @@ export function useApiQuery<T = any>(
         mounted.current = false;
       };
     }
-    const id = window.setInterval(() => void reload(), intervalMs);
+    const id = window.setInterval(() => {
+      if (typeof document !== "undefined" && document.visibilityState !== "visible") return;
+      void reload();
+    }, intervalMs);
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") void reload();
+    };
+    if (typeof document !== "undefined") {
+      document.addEventListener("visibilitychange", onVisibility);
+    }
     return () => {
       mounted.current = false;
       window.clearInterval(id);
+      if (typeof document !== "undefined") {
+        document.removeEventListener("visibilitychange", onVisibility);
+      }
     };
   }, [reload, intervalMs, enabled]);
 

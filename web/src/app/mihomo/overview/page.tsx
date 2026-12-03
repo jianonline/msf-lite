@@ -40,9 +40,10 @@ function DeferredRules() {
   const query = useApiPath<any>("/api/v1/mihomo/rules?page_size=10000", [], 10000);
   return <RuleHitChart payload={apiData(query.data, {})} />;
 }
-import { apiData, formatBytes, formatPercent } from "@/lib/api";
+import { api, apiData, formatBytes, formatPercent } from "@/lib/api";
 import { useApiPath } from "@/lib/use-api";
 import { copyText } from "@/lib/clipboard";
+import { openZashboard } from "@/lib/zashboard";
 import { ToastStack, useToaster } from "@/components/Toaster";
 
 type Tone = "blue" | "orange" | "purple" | "slate";
@@ -388,6 +389,9 @@ export default function MihomoOverviewPage() {
   const [trafficHistory, setTrafficHistory] = useState<OverviewTrafficHistoryPoint[]>(makeInitialTrafficHistory);
   const [connectionHistory, setConnectionHistory] = useState<OverviewConnectionHistoryPoint[]>(makeInitialConnectionHistory);
   const [secretCopied, setSecretCopied] = useState(false);
+  const [editingSecret, setEditingSecret] = useState(false);
+  const [customSecretInput, setCustomSecretInput] = useState("");
+  const [savingSecret, setSavingSecret] = useState(false);
   const trafficStream = useMihomoTrafficStream();
   const overview = useApiPath<any>("/api/v1/mihomo/overview", [], 1000);
   usePageReady(!overview.loading);
@@ -421,7 +425,10 @@ export default function MihomoOverviewPage() {
   );
   const controllerSecret = String(configResponse.controller_secret ?? configField(configText, "secret") ?? "");
   const copyControllerSecret = async () => {
-    if (!controllerSecret) return;
+    if (!controllerSecret) {
+      showToast("当前未设置控制器密码（免密连接）");
+      return;
+    }
     try {
       await copyText(controllerSecret);
       setSecretCopied(true);
@@ -429,6 +436,32 @@ export default function MihomoOverviewPage() {
     } catch {
       showToast("复制失败，请检查浏览器剪贴板权限后重试");
     }
+  };
+  const saveControllerSecret = async () => {
+    setSavingSecret(true);
+    try {
+      const res = await api<any>("/api/v1/mihomo/controller-secret", {
+        method: "PUT",
+        body: JSON.stringify({ secret: customSecretInput.trim(), restart: running }),
+      });
+      if (res?.success === false) throw new Error(res.error || "保存失败");
+      setEditingSecret(false);
+      showToast(customSecretInput.trim() ? "控制器密码已更新" : "已清空控制器密码（免密模式）");
+      await configQuery.reload();
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "保存控制器密码失败");
+    } finally {
+      setSavingSecret(false);
+    }
+  };
+  const generateRandomSecret = () => {
+    const bytes = new Uint8Array(12);
+    if (typeof window !== "undefined" && window.crypto?.getRandomValues) {
+      window.crypto.getRandomValues(bytes);
+    } else {
+      for (let i = 0; i < bytes.length; i++) bytes[i] = Math.floor(Math.random() * 256);
+    }
+    setCustomSecretInput(Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join(""));
   };
   const domesticExit = exitInfo(networkData.ipip ?? networkData.domestic ?? networkData.china_exit);
   const internationalExit = exitInfo(networkData.ipsb ?? networkData.international ?? networkData.global_exit);
@@ -492,6 +525,10 @@ export default function MihomoOverviewPage() {
                 href="/ui/"
                 target="_blank"
                 rel="noreferrer"
+                onClick={(event) => {
+                  event.preventDefault();
+                  void openZashboard("/ui/");
+                }}
                 className="inline-flex items-center gap-1.5 rounded-lg border border-border/60 px-2.5 py-1 text-xs font-medium text-muted-foreground transition hover:bg-muted/60 hover:text-foreground"
                 title="打开 zashboard 面板"
               >
@@ -509,9 +546,60 @@ export default function MihomoOverviewPage() {
                   {secretCopied ? "已复制" : "复制 Secret"}
                 </button>
               ) : null}
+              <button
+                type="button"
+                onClick={() => {
+                  setEditingSecret((open) => {
+                    if (!open) setCustomSecretInput(controllerSecret);
+                    return !open;
+                  });
+                }}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-border/60 px-2.5 py-1 text-xs font-medium text-muted-foreground transition hover:bg-muted/60 hover:text-foreground"
+                title="自定义 9090 控制器密码"
+              >
+                <KeyRound className="h-3.5 w-3.5" />
+                {editingSecret ? "收起密码" : "自定义密码"}
+              </button>
             </>
           )}
         />
+
+        {editingSecret ? (
+          <Card className="p-3.5">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-xs font-medium text-muted-foreground">Mihomo 控制器密码（:9090）：</span>
+              <input
+                type="text"
+                value={customSecretInput}
+                onChange={(e) => setCustomSecretInput(e.target.value)}
+                placeholder="输入自定义密码（留空表示免密）"
+                className="h-8 min-w-[220px] flex-1 rounded-lg border border-input bg-background px-2.5 font-mono text-xs"
+              />
+              <button
+                type="button"
+                onClick={generateRandomSecret}
+                className="inline-flex h-8 items-center rounded-lg border border-input bg-background px-2.5 text-xs font-medium hover:bg-accent"
+              >
+                随机生成
+              </button>
+              <button
+                type="button"
+                disabled={savingSecret}
+                onClick={() => void saveControllerSecret()}
+                className="inline-flex h-8 items-center rounded-lg bg-primary px-3 text-xs font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+              >
+                {savingSecret ? "保存中..." : running ? "保存并重启生效" : "保存"}
+              </button>
+              <button
+                type="button"
+                onClick={() => setEditingSecret(false)}
+                className="inline-flex h-8 items-center rounded-lg border border-input bg-background px-2.5 text-xs font-medium hover:bg-accent"
+              >
+                取消
+              </button>
+            </div>
+          </Card>
+        ) : null}
 
         <OverviewStatCards
           chartsReady={secondaryReady}

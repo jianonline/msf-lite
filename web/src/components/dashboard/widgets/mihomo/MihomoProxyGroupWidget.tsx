@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { Waypoints } from "lucide-react";
+import { useAuth } from "@/lib/auth";
 import { SolidPlate } from "@/components/liquid-glass/SolidPlate";
 import { ProxyGroupCard } from "@/components/mihomo/proxies/ProxyGroupCard";
 import type { ProxyGroupView, ProxyNodeView } from "@/components/mihomo/proxies/types";
@@ -101,6 +102,7 @@ export function activeProxyTestingKeys(jobs: Record<string, ProxyRuntimeTestJob>
 }
 
 export function MihomoProxyGroupWidget({ groupKey, onGroupKeyChange, showGroupSelector = true, size = "m" }: MihomoProxyGroupWidgetProps) {
+  const { proxyCore } = useAuth();
   const runtime = useDashboardProxyRuntime();
   const { store, loading, refreshing, testingJobs, pendingSelections } = runtime;
   const [internalKey, setInternalKey] = useState("");
@@ -111,7 +113,8 @@ export function MihomoProxyGroupWidget({ groupKey, onGroupKeyChange, showGroupSe
   const groups = useMemo(() => selectGroups(store), [store]);
   const group = resolveDashboardProxyGroup(store, selectedKey);
   const missing = Boolean(selectedKey && !group && !loading);
-  const { groupTraffic, error: trafficError } = useProxyGroupTraffic({ enabled: Boolean(group), intervalMs: 2_000 });
+  const connectionsPath = proxyCore === "singbox" ? "/api/v1/singbox/connections" : "/api/v1/mihomo/connections";
+  const { groupTraffic, error: trafficError } = useProxyGroupTraffic({ enabled: Boolean(group), intervalMs: 2_000, connectionsPath });
   const proxySettings = readProxySettings();
 
   useEffect(() => {

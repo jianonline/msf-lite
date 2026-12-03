@@ -128,13 +128,29 @@ func (a *App) handleMihomoUIAsset(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write([]byte(mihomoFallbackDashboardHTML))
 }
 
+func stripLegacyZashboardDiskScript(html string) string {
+	const startMarker = `<script id="msf-zashboard-disk-backend">`
+	const endMarker = `</script>`
+	for {
+		start := strings.Index(html, startMarker)
+		if start < 0 {
+			return html
+		}
+		end := strings.Index(html[start:], endMarker)
+		if end < 0 {
+			return html
+		}
+		html = html[:start] + html[start+end+len(endMarker):]
+	}
+}
+
 func (a *App) serveZashboardIndex(w http.ResponseWriter, r *http.Request, path string) {
 	body, err := os.ReadFile(path)
 	if err != nil {
 		writeError(w, http.StatusNotFound, "not_found", err.Error())
 		return
 	}
-	html := string(body)
+	html := stripLegacyZashboardDiskScript(string(body))
 	if !strings.Contains(html, "msf-zashboard-auto-backend") {
 		script := a.zashboardAutoBackendScript(r)
 		if strings.Contains(html, "</head>") {
@@ -176,8 +192,10 @@ func (a *App) zashboardSetupQuery(r *http.Request) string {
 	host := requestHostName(r)
 	port := a.activeControllerPort()
 	q := "hostname=" + urlQueryEscape(host) + "&port=" + urlQueryEscape(port) + "&disableUpgradeCore=1"
-	if secret := a.activeControllerSecret(); secret != "" {
-		q += "&secret=" + urlQueryEscape(secret)
+	if a.canExposeZashboardSecret(r) {
+		if secret := a.activeControllerSecret(); secret != "" {
+			q += "&secret=" + urlQueryEscape(secret)
+		}
 	}
 	return q
 }
@@ -204,13 +222,19 @@ func serveJavaScript(w http.ResponseWriter, body string) {
 }
 
 func (a *App) zashboardAutoBackendScript(r *http.Request) string {
-	secret := a.activeControllerSecret()
-	if secret != "" {
-		secret = urlQueryEscape(secret)
+	authorized := a.canExposeZashboardSecret(r)
+	secret := ""
+	hasSecret := "0"
+	if authorized {
+		hasSecret = "1"
+		if raw := a.activeControllerSecret(); raw != "" {
+			secret = urlQueryEscape(raw)
+		}
 	}
 	out := strings.ReplaceAll(zashboardAutoBackendScriptTemplate, "__MSF_HOST__", urlQueryEscape(requestHostName(r)))
 	out = strings.ReplaceAll(out, "__MSF_PORT__", urlQueryEscape(a.activeControllerPort()))
 	out = strings.ReplaceAll(out, "__MSF_SECRET__", secret)
+	out = strings.ReplaceAll(out, "__MSF_HAS_SECRET__", hasSecret)
 	return out
 }
 
@@ -227,6 +251,7 @@ const zashboardAutoBackendScriptTemplate = `<script id="msf-zashboard-auto-backe
     var presetHost = decodeURIComponent("__MSF_HOST__")
     var presetPort = decodeURIComponent("__MSF_PORT__") || "9090"
     var presetSecret = decodeURIComponent("__MSF_SECRET__")
+    var hasPresetSecret = "__MSF_HAS_SECRET__" === "1"
     var host = presetHost || window.location.hostname || "127.0.0.1"
     var loopback = function (value) {
       return value === "127.0.0.1" || value === "localhost" || value === "::1" || value === "0.0.0.0"
@@ -247,7 +272,7 @@ const zashboardAutoBackendScriptTemplate = `<script id="msf-zashboard-auto-backe
       return item && item.protocol === "http" && item.host === host && String(item.port) === presetPort && !item.secondaryPath
     }
     if (activeItem && isCurrentHost(activeItem)) {
-      if ((activeItem.password || "") !== presetSecret) {
+      if (hasPresetSecret && (activeItem.password || "") !== presetSecret) {
         activeItem.password = presetSecret
         localStorage.setItem(listKey, JSON.stringify(list))
       }
@@ -257,7 +282,7 @@ const zashboardAutoBackendScriptTemplate = `<script id="msf-zashboard-auto-backe
 
     var matching = list.find(isCurrentHost)
     if (matching) {
-      if ((matching.password || "") !== presetSecret) {
+      if (hasPresetSecret && (matching.password || "") !== presetSecret) {
         matching.password = presetSecret
         localStorage.setItem(listKey, JSON.stringify(list))
       }
@@ -271,7 +296,7 @@ const zashboardAutoBackendScriptTemplate = `<script id="msf-zashboard-auto-backe
       secondaryPath: "",
       host: host,
       port: presetPort,
-      password: presetSecret,
+      password: hasPresetSecret ? presetSecret : (activeItem && activeItem.password ? activeItem.password : ""),
       label: "msf",
       disableUpgradeCore: true,
       disableTunMode: false,

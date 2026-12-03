@@ -103,7 +103,10 @@ export class ProxyApiError extends Error {
 
 export type ProxyApi = ReturnType<typeof createProxyApi>;
 
-export function createProxyApi(transport: ProxyApiTransport = api): {
+export function createProxyApi(
+  transport: ProxyApiTransport = api,
+  options: { proxyCore?: "mihomo" | "singbox" } = {},
+): {
   request<T>(path: string, options?: RequestInit): Promise<T>;
   loadRuntime(previous?: ProxyStore, signal?: AbortSignal, onPrimary?: (store: ProxyStore) => void): Promise<ProxyRuntimeLoadResult>;
   getProxies(signal?: AbortSignal): Promise<unknown>;
@@ -118,6 +121,8 @@ export function createProxyApi(transport: ProxyApiTransport = api): {
   healthcheckProvider(providerName: string, policy?: ProxyTestPolicy, signal?: AbortSignal): Promise<unknown>;
   disconnectProxyGroup(groupName: string, signal?: AbortSignal): Promise<ProxyDisconnectResult>;
 } {
+  const isSingBox = options.proxyCore === "singbox";
+  const basePrefix = isSingBox ? "/api/v1/singbox" : "/api/v1/mihomo";
   const request = async <T>(path: string, options: RequestInit = {}): Promise<T> => {
     try {
       return await transport<T>(path, options);
@@ -133,12 +138,19 @@ export function createProxyApi(transport: ProxyApiTransport = api): {
   return {
     request,
     async loadRuntime(previous, signal, onPrimary) {
-      const entries: Array<readonly [keyof ProxyRuntimeRequests, Promise<unknown>]> = [
-        ["proxies", get("/api/v1/mihomo/proxies", signal)],
-        ["overview", get("/api/v1/mihomo/overview", signal)],
-        ["providers", get("/api/v1/mihomo/proxy-providers", signal)],
-        ["authority", get("/api/v1/mihomo/config/mode", signal)],
-      ];
+      const entries: Array<readonly [keyof ProxyRuntimeRequests, Promise<unknown>]> = isSingBox
+        ? [
+          ["proxies", get(`${basePrefix}/proxies`, signal)],
+          ["overview", get(`${basePrefix}/overview`, signal)],
+          ["providers", Promise.resolve({ data: {} })],
+          ["authority", Promise.resolve({ data: { mode: "generated", can_edit_groups: true } })],
+        ]
+        : [
+          ["proxies", get("/api/v1/mihomo/proxies", signal)],
+          ["overview", get("/api/v1/mihomo/overview", signal)],
+          ["providers", get("/api/v1/mihomo/proxy-providers", signal)],
+          ["authority", get("/api/v1/mihomo/config/mode", signal)],
+        ];
       // Canonical proxies include the authority and nodes needed to render.
       // Auxiliary provider/overview endpoints must not hold back this result.
       void entries[0][1].then(primary => {
@@ -163,36 +175,53 @@ export function createProxyApi(transport: ProxyApiTransport = api): {
       };
       return { store: normalizeProxySnapshot(combined, previous), responses, errors };
     },
-    getProxies: (signal) => get("/api/v1/mihomo/proxies", signal),
-    getOverview: (signal) => get("/api/v1/mihomo/overview", signal),
-    getProviders: (signal) => get("/api/v1/mihomo/proxy-providers", signal),
-    getConfigAuthority: (signal) => get("/api/v1/mihomo/config/mode", signal),
+    getProxies: (signal) => get(`${basePrefix}/proxies`, signal),
+    getOverview: (signal) => get(`${basePrefix}/overview`, signal),
+    getProviders: (signal) => (isSingBox ? Promise.resolve({ data: {} }) : get("/api/v1/mihomo/proxy-providers", signal)),
+    getConfigAuthority: (signal) =>
+      isSingBox
+        ? Promise.resolve({ data: { mode: "generated", can_edit_groups: true } })
+        : get("/api/v1/mihomo/config/mode", signal),
     selectProxy: (groupName, proxyName, signal) =>
-      request(`/api/v1/mihomo/proxies/${pathPart(groupName)}`, {
+      request(`${basePrefix}/proxies/${pathPart(groupName)}`, {
         method: "PUT",
         body: JSON.stringify({ name: proxyName }),
         ...(signal ? { signal } : {}),
       }),
     async delayProxy(proxyName, policy, signal) {
-      const payload = await get(`/api/v1/mihomo/proxies/${pathPart(proxyName)}/delay${policyQuery(policy)}`, signal);
+      const extra = isSingBox ? "&mode=auto" : "";
+      const payload = await get(`${basePrefix}/proxies/${pathPart(proxyName)}/delay${policyQuery(policy)}${extra}`, signal);
       return { ...unwrapDelay(payload), name: proxyName, url: policy.url, source: policy.source };
     },
     async delayGroup(groupName, policy, signal) {
-      const payload = await get(`/api/v1/mihomo/proxy-groups/${pathPart(groupName)}/delay${policyQuery(policy)}`, signal);
+      const groupPath = isSingBox
+        ? `${basePrefix}/group/${pathPart(groupName)}/delay${policyQuery(policy)}`
+        : `/api/v1/mihomo/proxy-groups/${pathPart(groupName)}/delay${policyQuery(policy)}`;
+      const payload = await get(groupPath, signal);
       return { ...unwrapGroupDelay(payload, groupName), url: policy.url };
     },
     async delayProviderProxy(providerName, proxyName, policy, signal) {
+      if (isSingBox) {
+        const payload = await get(`${basePrefix}/proxies/${pathPart(proxyName)}/delay${policyQuery(policy)}&mode=auto`, signal);
+        return { ...unwrapDelay(payload), name: proxyName, url: policy.url, source: policy.source };
+      }
       const payload = await get(`/api/v1/mihomo/proxy-providers/${pathPart(providerName)}/proxies/${pathPart(proxyName)}/delay${policyQuery(policy)}`, signal);
       return { ...unwrapDelay(payload), name: proxyName, url: policy.url, source: policy.source };
     },
-    updateProvider: (providerName, signal) => request(`/api/v1/mihomo/proxy-providers/${pathPart(providerName)}/update`, { method: "POST", ...(signal ? { signal } : {}) }),
+    updateProvider: (providerName, signal) =>
+      isSingBox
+        ? Promise.resolve({ success: true })
+        : request(`/api/v1/mihomo/proxy-providers/${pathPart(providerName)}/update`, { method: "POST", ...(signal ? { signal } : {}) }),
     healthcheckProvider: (providerName, policy, signal) =>
-      request(`/api/v1/mihomo/proxy-providers/${pathPart(providerName)}/healthcheck`, {
-        method: "POST",
-        ...(policy ? { body: JSON.stringify({ url: policy.url, timeout: policy.timeoutMs }) } : {}),
-        ...(signal ? { signal } : {}),
-      }),
+      isSingBox
+        ? Promise.resolve({ success: true })
+        : request(`/api/v1/mihomo/proxy-providers/${pathPart(providerName)}/healthcheck`, {
+          method: "POST",
+          ...(policy ? { body: JSON.stringify({ url: policy.url, timeout: policy.timeoutMs }) } : {}),
+          ...(signal ? { signal } : {}),
+        }),
     async disconnectProxyGroup(groupName, signal) {
+      if (isSingBox) return { matched: 0, closed: 0, failedIds: [] };
       const payload = await request<unknown>(`/api/v1/mihomo/proxies/${pathPart(groupName)}/connections`, { method: "DELETE", ...(signal ? { signal } : {}) });
       return unwrapDisconnect(payload);
     },

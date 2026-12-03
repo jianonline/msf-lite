@@ -212,7 +212,7 @@ export function MihomoDashboardProvider({ children, enabledScopes, connectionHis
     const connections = Number(overview.activeConnections ?? overview.active_connections ?? stats.activeConnections ?? stats.active_connections ?? 0) || 0;
     connectionCount.current = connections;
     setSnapshot((current) => ({ ...current, overview, loading: false, error: "" }));
-    if (isSingBox || Date.now() - socketSampleAt.current > 2_500) {
+    if (Date.now() - socketSampleAt.current > 2_500) {
       appendTraffic({
         timestamp: Date.now(),
         downloadSpeed: Number(overview.downloadSpeed ?? overview.download_speed ?? stats.downloadSpeed ?? stats.download_speed ?? 0) || 0,
@@ -328,14 +328,15 @@ export function MihomoDashboardProvider({ children, enabledScopes, connectionHis
   }, [enabled, refreshConnections, refreshOverview, refreshProviders, refreshRules]);
 
   useEffect(() => {
-    if (!enabled.has("traffic") || isSingBox) {
+    if (!enabled.has("traffic")) {
       setSnapshot((current) => current.trafficConnected ? { ...current, trafficConnected: false } : current);
       return;
     }
     const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
+    const trafficEndpoint = isSingBox ? "/api/v1/singbox/controller/traffic" : "/api/v1/mihomo/controller/traffic";
     return startMihomoTrafficStream({
       token: getToken,
-      url: (token) => `${protocol}//${window.location.host}/api/v1/mihomo/controller/traffic?token=${encodeURIComponent(token)}`,
+      url: (token) => `${protocol}//${window.location.host}${trafficEndpoint}?token=${encodeURIComponent(token)}`,
       createSocket: (url) => new WebSocket(url),
       retry: (callback, delay) => window.setTimeout(callback, delay),
       cancelRetry: (timer) => window.clearTimeout(timer),
