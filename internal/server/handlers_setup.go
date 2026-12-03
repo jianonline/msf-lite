@@ -35,7 +35,7 @@ func (a *App) setupNeedsRecovery() bool {
 	}
 	cfg, ok := a.latestSetupConfig()
 	if !ok {
-		return false
+		return true
 	}
 	cfg.defaults()
 	return len(a.setupMissingComponentsForConfig(cfg)) > 0
@@ -160,7 +160,7 @@ func (a *App) handleSetupPreflight(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) handleSetupGetConfig(w http.ResponseWriter, r *http.Request) {
-	row := a.DB.QueryRow(`select username,email,timezone,web_port,amd64v3_enabled,selected_interface,mihomo_core_type,auto_set_dns,dns_on,dns_off,enable_ipv6,fake_ip_range_v4,fake_ip_range_v6,linux_proxy_mode,nft_proxy_policy,proxy_core,mos_dns_enabled,subscription_urls,mihomo_proxies,github_proxy_enabled,github_https_proxy,github_http_proxy,github_socks5_proxy,github_accelerator_enabled,github_accelerator_url,is_initialized from system_setups order by id desc limit 1`)
+	row := a.DB.QueryRow(`select coalesce(username,''),coalesce(email,''),coalesce(timezone,''),coalesce(web_port,''),coalesce(amd64v3_enabled,false),coalesce(selected_interface,''),coalesce(mihomo_core_type,''),coalesce(auto_set_dns,true),coalesce(dns_on,''),coalesce(dns_off,''),coalesce(enable_ipv6,true),coalesce(fake_ip_range_v4,''),coalesce(fake_ip_range_v6,''),coalesce(linux_proxy_mode,''),coalesce(nft_proxy_policy,''),coalesce(proxy_core,''),coalesce(mos_dns_enabled,true),coalesce(subscription_urls,''),coalesce(mihomo_proxies,''),coalesce(github_proxy_enabled,false),coalesce(github_https_proxy,''),coalesce(github_http_proxy,''),coalesce(github_socks5_proxy,''),coalesce(github_accelerator_enabled,false),coalesce(github_accelerator_url,''),coalesce(is_initialized,false) from system_setups order by id desc limit 1`)
 	var cfg SetupConfig
 	var initialized bool
 	err := row.Scan(&cfg.Username, &cfg.Email, &cfg.Timezone, &cfg.WebPort, &cfg.AMD64v3Enabled, &cfg.SelectedInterface, &cfg.MihomoCoreType, &cfg.AutoSetDNS, &cfg.DNSOn, &cfg.DNSOff, &cfg.EnableIPv6, &cfg.FakeIPRangeV4, &cfg.FakeIPRangeV6, &cfg.LinuxProxyMode, &cfg.NFTProxyPolicy, &cfg.ProxyCore, &cfg.MosDNSEnabled, &cfg.SubscriptionURLs, &cfg.MihomoProxies, &cfg.GitHubProxyEnabled, &cfg.GitHubHTTPSProxy, &cfg.GitHubHTTPProxy, &cfg.GitHubSocks5Proxy, &cfg.GitHubAcceleratorEnabled, &cfg.GitHubAcceleratorURL, &initialized)

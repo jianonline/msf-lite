@@ -1,5 +1,15 @@
 # 更新日志
 
+## v0.2.21 - 2026-12-03
+
+### 中文
+
+- 修复 `latestSetupConfig` 与 `handleSetupGetConfig` 查询 `system_setups` 表时未对可空文本列做 `coalesce` 导致的 `Scan` 失败问题，解决部分列为空的历史/测试数据在调用 `/api/v1/setup/activate` 时触发 `401 Unauthorized` 而导致发布单测（`TestSetupActivateReturnsConflictOnRuntimeErrors`）失败的问题。
+
+### English
+
+- Fix `latestSetupConfig` and `handleSetupGetConfig` failing `sql.Row.Scan` on nullable text columns in `system_setups` by applying `coalesce(..., '')`, resolving the `401 Unauthorized` regression on `/api/v1/setup/activate` (`TestSetupActivateReturnsConflictOnRuntimeErrors`) in the release workflow.
+
 ## v0.2.20 - 2026-12-03
 
 ### 中文

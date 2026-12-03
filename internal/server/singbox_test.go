@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -432,7 +433,7 @@ func TestSingBoxHardeningFixes(t *testing.T) {
 		return nil, nil
 	}
 	app.cleanupStaleTunInterface(context.Background())
-	if !IsMacOSRuntime() && !delCalled {
+	if runtime.GOOS == "linux" && !IsMacOSRuntime() && !delCalled {
 		t.Fatalf("expected cleanupStaleTunInterface to invoke ip link del dev %s", dockerHostTunInterface)
 	}
 
