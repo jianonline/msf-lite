@@ -1171,3 +1171,137 @@ func TestSingBoxOverviewAnyTLSLinkAndDelayModes(t *testing.T) {
 		t.Fatalf("expected 2/2 alive nodes in batch test, got %+v", batchRes.Data)
 	}
 }
+
+func TestSingBoxControllerSecretAndZashboardAutoBackend(t *testing.T) {
+	app := newTestApp(t)
+	adminToken := tokenForRole(t, app, "admin")
+	viewerToken := tokenForRole(t, app, "viewer")
+
+	// Switch active proxy core to singbox.
+	cfg := SetupConfig{Username: "root", ProxyCore: "singbox"}
+	cfg.defaults()
+	if _, err := app.insertSetupSnapshot(cfg, true); err != nil {
+		t.Fatalf("insertSetupSnapshot: %v", err)
+	}
+
+	// 1. Admin GET /api/v1/singbox/status includes controller_secret & zashboard_url; viewer does NOT receive controller_secret.
+	recAdmin := requestJSON(t, app, http.MethodGet, "/api/v1/singbox/status", adminToken, nil)
+	if recAdmin.Code != http.StatusOK {
+		t.Fatalf("admin singbox status code=%d body=%s", recAdmin.Code, recAdmin.Body.String())
+	}
+	var adminStatus struct {
+		Success bool           `json:"success"`
+		Data    map[string]any `json:"data"`
+	}
+	if err := json.Unmarshal(recAdmin.Body.Bytes(), &adminStatus); err != nil || !adminStatus.Success {
+		t.Fatalf("decode admin status: %v body=%s", err, recAdmin.Body.String())
+	}
+	if adminStatus.Data["zashboard_url"] != "/ui/" {
+		t.Fatalf("expected zashboard_url=/ui/, got %v", adminStatus.Data["zashboard_url"])
+	}
+	if adminStatus.Data["can_manage_secret"] != true {
+		t.Fatalf("expected can_manage_secret=true for admin, got %v", adminStatus.Data["can_manage_secret"])
+	}
+	initialSecret, _ := adminStatus.Data["controller_secret"].(string)
+	if strings.TrimSpace(initialSecret) == "" {
+		t.Fatalf("expected non-empty initial controller_secret for admin, got %v", adminStatus.Data["controller_secret"])
+	}
+
+	recViewer := requestJSON(t, app, http.MethodGet, "/api/v1/singbox/status", viewerToken, nil)
+	if recViewer.Code != http.StatusOK {
+		t.Fatalf("viewer singbox status code=%d body=%s", recViewer.Code, recViewer.Body.String())
+	}
+	var viewerStatus struct {
+		Success bool           `json:"success"`
+		Data    map[string]any `json:"data"`
+	}
+	if err := json.Unmarshal(recViewer.Body.Bytes(), &viewerStatus); err != nil || !viewerStatus.Success {
+		t.Fatalf("decode viewer status: %v body=%s", err, recViewer.Body.String())
+	}
+	if _, leaked := viewerStatus.Data["controller_secret"]; leaked {
+		t.Fatalf("viewer must not receive controller_secret, got %v", viewerStatus.Data["controller_secret"])
+	}
+
+	// 2. Non-admin cannot update controller secret; invalid secret with newline is rejected.
+	recDenied := requestJSON(t, app, http.MethodPut, "/api/v1/singbox/controller-secret", viewerToken, map[string]any{
+		"secret":  "nope",
+		"restart": false,
+	})
+	if recDenied.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 for viewer PUT controller-secret, got %d body=%s", recDenied.Code, recDenied.Body.String())
+	}
+	recBad := requestJSON(t, app, http.MethodPut, "/api/v1/singbox/controller-secret", adminToken, map[string]any{
+		"secret":  "bad\nsecret",
+		"restart": false,
+	})
+	if recBad.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for newline in secret, got %d body=%s", recBad.Code, recBad.Body.String())
+	}
+
+	// 3. Admin updates controller secret in generated mode; config.json updates and stays generated.
+	recGen := requestJSON(t, app, http.MethodPut, "/api/v1/singbox/controller-secret", adminToken, map[string]any{
+		"secret":  "my-singbox-secret-9090",
+		"restart": false,
+	})
+	if recGen.Code != http.StatusOK {
+		t.Fatalf("PUT controller-secret (generated) code=%d body=%s", recGen.Code, recGen.Body.String())
+	}
+	if got := app.singboxEffectiveSecret(); got != "my-singbox-secret-9090" {
+		t.Fatalf("singboxEffectiveSecret = %q, want my-singbox-secret-9090", got)
+	}
+	if got := app.singboxConfigMode(); got != "generated" {
+		t.Fatalf("expected config_mode to stay generated, got %q", got)
+	}
+
+	// 4. Zashboard setup query & auto-backend script use Sing-Box's active secret & port.
+	reqUI := httptest.NewRequest(http.MethodGet, "http://192.168.1.50:8080/ui", nil)
+	query := app.zashboardSetupQuery(reqUI)
+	if !strings.Contains(query, "hostname=192.168.1.50") || !strings.Contains(query, "port=9090") || !strings.Contains(query, "secret=my-singbox-secret-9090") {
+		t.Fatalf("unexpected zashboardSetupQuery under singbox: %q", query)
+	}
+	script := app.zashboardAutoBackendScript(reqUI)
+	if !strings.Contains(script, "my-singbox-secret-9090") || !strings.Contains(script, `"9090"`) {
+		t.Fatalf("expected singbox secret and port in zashboardAutoBackendScript, got: %s", script)
+	}
+
+	// 5. Custom mode: preserve custom JSON fields + custom port, and allow setting / clearing secret.
+	app.setSingBoxConfigMode("custom")
+	cfgPath := filepath.Join(app.DataDir, filepath.FromSlash(singboxActiveConfigRelPath))
+	customDoc := `{"experimental":{"clash_api":{"external_controller":"0.0.0.0:9095","secret":"old-secret"}},"outbounds":[{"type":"direct","tag":"custom-direct"}]}`
+	if err := os.WriteFile(cfgPath, []byte(customDoc), 0o644); err != nil {
+		t.Fatalf("write custom singbox config: %v", err)
+	}
+
+	recCustom := requestJSON(t, app, http.MethodPut, "/api/v1/singbox/controller-secret", adminToken, map[string]any{
+		"secret":  "custom-pass-9095",
+		"restart": false,
+	})
+	if recCustom.Code != http.StatusOK {
+		t.Fatalf("PUT controller-secret (custom) code=%d body=%s", recCustom.Code, recCustom.Body.String())
+	}
+	if got := app.activeControllerPort(); got != "9095" {
+		t.Fatalf("activeControllerPort = %q, want 9095", got)
+	}
+	if got := app.activeControllerSecret(); got != "custom-pass-9095" {
+		t.Fatalf("activeControllerSecret = %q, want custom-pass-9095", got)
+	}
+	rawCfg, err := os.ReadFile(cfgPath)
+	if err != nil {
+		t.Fatalf("read updated custom config: %v", err)
+	}
+	if !strings.Contains(string(rawCfg), `"custom-direct"`) || !strings.Contains(string(rawCfg), `"custom-pass-9095"`) {
+		t.Fatalf("expected custom outbound preserved and secret updated, got: %s", string(rawCfg))
+	}
+
+	// Clearing secret sets empty string (passwordless controller) without falling back.
+	recClear := requestJSON(t, app, http.MethodPut, "/api/v1/singbox/controller-secret", adminToken, map[string]any{
+		"secret":  "",
+		"restart": false,
+	})
+	if recClear.Code != http.StatusOK {
+		t.Fatalf("PUT controller-secret (clear) code=%d body=%s", recClear.Code, recClear.Body.String())
+	}
+	if got := app.activeControllerSecret(); got != "" {
+		t.Fatalf("expected empty secret after clearing, got %q", got)
+	}
+}

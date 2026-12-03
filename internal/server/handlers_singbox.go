@@ -55,7 +55,18 @@ func (a *App) registerSingBoxRoutes(mux *http.ServeMux) {
 		mux.HandleFunc("PUT "+prefix+"/proxies/{name}", a.handleSingBoxProxySwitch)
 		mux.HandleFunc("GET "+prefix+"/proxies/{name}/delay", a.handleSingBoxProxyDelay)
 		mux.HandleFunc("GET "+prefix+"/group/{name}/delay", a.handleSingBoxGroupDelay)
+		mux.HandleFunc("PUT "+prefix+"/controller-secret", a.handleSingBoxControllerSecretPut)
 	}
+}
+
+func (a *App) canManageControllerSecret(r *http.Request) bool {
+	if !a.requireAdmin(r) {
+		return false
+	}
+	if identity := currentIdentity(r); identity != nil && identity.AuthType == "api_token" {
+		return normalizeTokenScope(identity.TokenScope) == "admin"
+	}
+	return true
 }
 
 func (a *App) handleSingBoxStatus(w http.ResponseWriter, r *http.Request) {
@@ -75,6 +86,11 @@ func (a *App) handleSingBoxStatus(w http.ResponseWriter, r *http.Request) {
 			})
 		}
 	}
+	zashboardInstalled := false
+	if _, err := os.Stat(filepath.Join(a.DataDir, "configs", "mihomo", "ui", "index.html")); err == nil {
+		zashboardInstalled = true
+	}
+	canManageSecret := a.canManageControllerSecret(r)
 	data["active_core"] = a.activeProxyCore()
 	data["is_active"] = a.activeProxyCore() == "singbox"
 	data["config_mode"] = a.singboxConfigMode()
@@ -85,9 +101,124 @@ func (a *App) handleSingBoxStatus(w http.ResponseWriter, r *http.Request) {
 	data["proxy_group_count"] = len(ruleStore.ProxyGroups)
 	data["rule_count"] = len(ruleStore.Rules)
 	data["rule_set_count"] = len(ruleStore.RuleSets)
+	data["zashboard_url"] = "/ui/"
+	data["zashboard_installed"] = zashboardInstalled
+	data["external_controller"] = a.singboxExternalController()
+	data["controller_port"] = a.singboxControllerPort()
+	data["can_manage_secret"] = canManageSecret
+	if canManageSecret {
+		data["controller_secret"] = a.singboxEffectiveSecret()
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"success": true,
 		"data":    data,
+	})
+}
+
+func (a *App) handleSingBoxControllerSecretPut(w http.ResponseWriter, r *http.Request) {
+	if !a.canManageControllerSecret(r) {
+		writeError(w, http.StatusForbidden, "forbidden", "admin privileges required to update controller secret")
+		return
+	}
+	var req struct {
+		Secret  string `json:"secret"`
+		Restart *bool  `json:"restart"`
+	}
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
+		return
+	}
+	secret := strings.TrimSpace(req.Secret)
+	if strings.ContainsAny(secret, "\r\n") {
+		writeError(w, http.StatusBadRequest, "bad_request", "controller secret must not contain line breaks")
+		return
+	}
+	if len(secret) > 256 {
+		writeError(w, http.StatusBadRequest, "bad_request", "controller secret is too long (max 256 characters)")
+		return
+	}
+	restart := true
+	if req.Restart != nil {
+		restart = *req.Restart
+	}
+
+	a.configApplyMu.Lock()
+	defer a.configApplyMu.Unlock()
+
+	a.setSetting(mihomoControllerSecretSettingKey, secret)
+
+	if !a.singboxConfigProtected() {
+		if err := a.applyManagedSingBoxConfig(r.Context(), false); err != nil {
+			writeJSON(w, http.StatusOK, map[string]any{
+				"success": false,
+				"error":   err.Error(),
+			})
+			return
+		}
+	} else {
+		cfg := a.singboxConfigMap()
+		experimental, _ := cfg["experimental"].(map[string]any)
+		if experimental == nil {
+			experimental = map[string]any{}
+			cfg["experimental"] = experimental
+		}
+		clash, _ := experimental["clash_api"].(map[string]any)
+		if clash == nil {
+			clash = map[string]any{
+				"external_controller": "0.0.0.0:9090",
+			}
+			experimental["clash_api"] = clash
+		}
+		clash["secret"] = secret
+		encoded, err := json.MarshalIndent(cfg, "", "  ")
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "encode_failed", err.Error())
+			return
+		}
+		updated := string(encoded) + "\n"
+		if err := a.validateSingBoxConfigContent(r.Context(), updated); err != nil {
+			writeJSON(w, http.StatusOK, map[string]any{
+				"success": false,
+				"error":   err.Error(),
+			})
+			return
+		}
+		if _, err := a.saveConfigFileWithHistory(singboxActiveConfigRelPath, updated, "update sing-box controller secret", currentUsername(r)); err != nil {
+			writeError(w, http.StatusInternalServerError, "save_failed", err.Error())
+			return
+		}
+	}
+
+	restarted := false
+	if restart && a.Services != nil && a.Services.Status("singbox").Running {
+		if _, err := a.Services.Restart(r.Context(), "singbox"); err != nil {
+			writeJSON(w, http.StatusOK, map[string]any{
+				"success":           false,
+				"error":             "密码已写入配置，但重启 Sing-Box 失败: " + err.Error(),
+				"controller_secret": secret,
+			})
+			return
+		}
+		restarted = true
+	}
+
+	if user := currentUser(r); user != nil {
+		detail := "custom"
+		if secret == "" {
+			detail = "empty"
+		}
+		a.audit(user, "singbox.controller_secret.update", "config", singboxActiveConfigRelPath, true, detail)
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"success": true,
+		"data": map[string]any{
+			"controller_secret":   secret,
+			"external_controller": a.singboxExternalController(),
+			"controller_port":     a.singboxControllerPort(),
+			"config_mode":         a.singboxConfigMode(),
+			"restarted":           restarted,
+		},
 	})
 }
 

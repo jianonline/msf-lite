@@ -80,12 +80,44 @@ func (a *App) singboxControllerURL(path string) string {
 	return a.singboxControllerBase() + path
 }
 
+func (a *App) singboxExternalController() string {
+	clash := a.singboxClashAPI()
+	if clash != nil {
+		if ctrl := strings.TrimSpace(stringMapValue(clash, "external_controller")); ctrl != "" {
+			return ctrl
+		}
+	}
+	return "0.0.0.0:9090"
+}
+
+func (a *App) singboxControllerPort() string {
+	if u, err := url.Parse(a.singboxControllerBase()); err == nil {
+		if port := strings.TrimSpace(u.Port()); port != "" {
+			return port
+		}
+	}
+	return "9090"
+}
+
 func (a *App) singboxSecret() string {
 	clash := a.singboxClashAPI()
 	if clash == nil {
 		return ""
 	}
 	return strings.TrimSpace(stringMapValue(clash, "secret"))
+}
+
+// singboxEffectiveSecret returns the active Sing-Box clash_api secret. When
+// config.json explicitly defines experimental.clash_api.secret (including empty
+// string to disable auth), that value wins; otherwise fall back to the shared
+// MSF controller secret setting.
+func (a *App) singboxEffectiveSecret() string {
+	if clash := a.singboxClashAPI(); clash != nil {
+		if _, exists := clash["secret"]; exists {
+			return strings.TrimSpace(stringMapValue(clash, "secret"))
+		}
+	}
+	return strings.TrimSpace(a.mihomoControllerSecret())
 }
 
 type singboxControllerHTTPError struct {

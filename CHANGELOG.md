@@ -1,5 +1,19 @@
 # 更新日志
 
+## v0.2.15 - 2026-12-02
+
+### 中文
+
+- 修复 Sing-Box 模式下打开内置 Zashboard（`/ui`、`/ui/`）时自动填充密码与端口仍读取 Mihomo 配置及硬编码 `9090` 的问题，并在修改控制器密码后自动同步更新浏览器中已保存的 Zashboard 后端凭据。
+- 在 Sing-Box 概览页（`/singbox/overview`）新增 **Zashboard 快捷入口与控制端口密码** 卡片：提供「一键进入 Zashboard」快捷按钮、9090 控制器地址展示、密码明文切换、**复制密码**（兼容局域网 HTTP 剪贴板回退）以及管理员 **自定义密码 / 随机生成 / 保存并应用**（`PUT /api/v1/singbox/controller-secret`，同时支持托管模式与自定义保护模式）。
+- 在 Sing-Box 概览页新增 **当前代理节点与手动选择** 面板：实时解析并展示当前实际出口节点、协议类型、延迟与完整路由链路（如 `Proxies → Auto → HK-01`），支持按策略组切换查看、搜索筛选、一键组测速（含非 ICMP 节点 TCP Ping 自动回退）以及点击节点卡片即时手动切换。
+
+### English
+
+- Fix Zashboard auto-backend injection and `/ui` setup redirect under Sing-Box: read Sing-Box's active `clash_api` secret and port instead of Mihomo's secret / hardcoded `9090`, and automatically sync updated controller secrets into existing browser `localStorage` entries.
+- Add a **Zashboard Quick Access & Controller Secret** card on the Sing-Box Overview page (`/singbox/overview`): one-click Zashboard launch button, controller address display, show/hide secret toggle, copy secret (with HTTP LAN clipboard fallback), and admin custom/random password update (`PUT /api/v1/singbox/controller-secret`, preserving both `generated` and `custom` config modes).
+- Add a **Current Proxy Node & Manual Switcher** panel on the Sing-Box Overview page: resolves and displays the active exit node, protocol, latency, and full routing chain (e.g., `Proxies → Auto → HK-01`), with group tabs, node search, one-click group speedtest (with TCP Ping fallback), and instant click-to-switch for `Selector` groups.
+
 ## v0.2.14 - 2026-12-02
 
 ### 中文

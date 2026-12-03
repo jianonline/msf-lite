@@ -148,14 +148,35 @@ func (a *App) serveZashboardIndex(w http.ResponseWriter, r *http.Request, path s
 	_, _ = w.Write([]byte(html))
 }
 
+func (a *App) activeControllerSecret() string {
+	if a.activeProxyCore() == "singbox" {
+		return a.singboxEffectiveSecret()
+	}
+	return a.mihomoSecret()
+}
+
+func (a *App) activeControllerPort() string {
+	base := a.mihomoControllerBase()
+	if a.activeProxyCore() == "singbox" {
+		base = a.singboxControllerBase()
+	}
+	if u, err := url.Parse(base); err == nil {
+		if port := strings.TrimSpace(u.Port()); port != "" {
+			return port
+		}
+	}
+	return "9090"
+}
+
 func (a *App) zashboardSetupURL(r *http.Request) string {
 	return "/ui/#/setup?" + a.zashboardSetupQuery(r)
 }
 
 func (a *App) zashboardSetupQuery(r *http.Request) string {
 	host := requestHostName(r)
-	q := "hostname=" + urlQueryEscape(host) + "&port=9090&disableUpgradeCore=1"
-	if secret := a.mihomoSecret(); secret != "" {
+	port := a.activeControllerPort()
+	q := "hostname=" + urlQueryEscape(host) + "&port=" + urlQueryEscape(port) + "&disableUpgradeCore=1"
+	if secret := a.activeControllerSecret(); secret != "" {
 		q += "&secret=" + urlQueryEscape(secret)
 	}
 	return q
@@ -183,11 +204,14 @@ func serveJavaScript(w http.ResponseWriter, body string) {
 }
 
 func (a *App) zashboardAutoBackendScript(r *http.Request) string {
-	secret := a.mihomoSecret()
+	secret := a.activeControllerSecret()
 	if secret != "" {
 		secret = urlQueryEscape(secret)
 	}
-	return strings.ReplaceAll(strings.ReplaceAll(zashboardAutoBackendScriptTemplate, "__MSF_HOST__", urlQueryEscape(requestHostName(r))), "__MSF_SECRET__", secret)
+	out := strings.ReplaceAll(zashboardAutoBackendScriptTemplate, "__MSF_HOST__", urlQueryEscape(requestHostName(r)))
+	out = strings.ReplaceAll(out, "__MSF_PORT__", urlQueryEscape(a.activeControllerPort()))
+	out = strings.ReplaceAll(out, "__MSF_SECRET__", secret)
+	return out
 }
 
 func urlQueryEscape(value string) string {
@@ -201,6 +225,7 @@ const zashboardAutoBackendScriptTemplate = `<script id="msf-zashboard-auto-backe
     var listKey = "setup/api-list"
     var activeKey = "setup/active-uuid"
     var presetHost = decodeURIComponent("__MSF_HOST__")
+    var presetPort = decodeURIComponent("__MSF_PORT__") || "9090"
     var presetSecret = decodeURIComponent("__MSF_SECRET__")
     var host = presetHost || window.location.hostname || "127.0.0.1"
     var loopback = function (value) {
@@ -218,22 +243,34 @@ const zashboardAutoBackendScriptTemplate = `<script id="msf-zashboard-auto-backe
     }
     var active = localStorage.getItem(activeKey) || ""
     var activeItem = list.find(function (item) { return item && item.uuid === active })
+    var isCurrentHost = function (item) {
+      return item && item.protocol === "http" && item.host === host && String(item.port) === presetPort && !item.secondaryPath
+    }
+    if (activeItem && isCurrentHost(activeItem)) {
+      if ((activeItem.password || "") !== presetSecret) {
+        activeItem.password = presetSecret
+        localStorage.setItem(listKey, JSON.stringify(list))
+      }
+      return
+    }
     if (activeItem && (!loopback(activeItem.host) || loopback(host))) return
 
-    var matching = list.find(function (item) {
-      return item && item.protocol === "http" && item.host === host && String(item.port) === "9090" && !item.secondaryPath
-    })
+    var matching = list.find(isCurrentHost)
     if (matching) {
+      if ((matching.password || "") !== presetSecret) {
+        matching.password = presetSecret
+        localStorage.setItem(listKey, JSON.stringify(list))
+      }
       localStorage.setItem(activeKey, matching.uuid)
       return
     }
 
-    var id = activeItem && activeItem.uuid ? activeItem.uuid : "msf-" + host.replace(/[^a-zA-Z0-9]/g, "-") + "-9090"
+    var id = activeItem && activeItem.uuid ? activeItem.uuid : "msf-" + host.replace(/[^a-zA-Z0-9]/g, "-") + "-" + presetPort
     var entry = {
       protocol: "http",
       secondaryPath: "",
       host: host,
-      port: "9090",
+      port: presetPort,
       password: presetSecret,
       label: "msf",
       disableUpgradeCore: true,

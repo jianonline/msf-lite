@@ -1,22 +1,31 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
   ArrowDown,
   ArrowRightLeft,
   ArrowUp,
   Box,
+  Check,
   CheckCircle2,
+  Copy,
+  Dices,
   Download,
+  ExternalLink,
+  Eye,
+  EyeOff,
   FileCode,
   Gauge,
+  KeyRound,
   Lock,
   Network,
   Play,
   Plus,
+  Radio,
   RefreshCw,
   RotateCcw,
   Save,
   ScrollText,
+  Search,
   Shield,
   Square,
   Trash2,
@@ -24,6 +33,14 @@ import {
 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { api, apiData, formatBytes, formatPercent } from "@/lib/api";
+import {
+  isSelectorGroup,
+  latestProxyDelay,
+  listSingBoxProxyGroups,
+  normalizeSingBoxProxiesMap,
+  resolveActiveProxyChain,
+  type SingBoxProxyItem,
+} from "@/lib/singbox-proxies";
 import { useApiPath } from "@/lib/use-api";
 
 type SingBoxTab = "overview" | "nodes" | "rules" | "config" | "logs";
@@ -135,12 +152,216 @@ export function SingBoxPage({ tab }: { tab: SingBoxTab }) {
   // Logs tab state
   const [logs, setLogs] = useState<string[]>([]);
 
+  // Overview: Zashboard & controller secret state
+  const [secretVisible, setSecretVisible] = useState(false);
+  const [secretCopied, setSecretCopied] = useState(false);
+  const [editingSecret, setEditingSecret] = useState(false);
+  const [customSecretInput, setCustomSecretInput] = useState("");
+  const [secretDirty, setSecretDirty] = useState(false);
+  const [savingSecret, setSavingSecret] = useState(false);
+
+  // Overview: Active proxy node & manual switcher state
+  const [proxiesMap, setProxiesMap] = useState<Record<string, SingBoxProxyItem>>({});
+  const [proxiesLoaded, setProxiesLoaded] = useState(false);
+  const [proxiesLoading, setProxiesLoading] = useState(false);
+  const [selectedGroup, setSelectedGroup] = useState("");
+  const [switchingTarget, setSwitchingTarget] = useState("");
+  const [groupDelays, setGroupDelays] = useState<Record<string, number>>({});
+  const [testingGroup, setTestingGroup] = useState("");
+  const [nodeSearch, setNodeSearch] = useState("");
+
   const running = Boolean(data.running || data.status === "running");
   const installed = Boolean(data.installed);
   const activeConfigMode = (data.config_mode || configMode) === "custom" ? "custom" : "generated";
   const ports: Array<{ port: number; name: string; listening: boolean }> = Array.isArray(data.health_ports)
     ? data.health_ports
     : [];
+  const zashboardUrl = String(data.zashboard_url || "/ui/");
+  const zashboardInstalled = data.zashboard_installed !== false;
+  const controllerPort = String(data.controller_port || "9090");
+  const externalController = String(data.external_controller || `0.0.0.0:${controllerPort}`);
+  const canManageSecret = Boolean(data.can_manage_secret);
+  const controllerSecret = typeof data.controller_secret === "string" ? data.controller_secret : "";
+  const controllerHostDisplay =
+    typeof window !== "undefined" && window.location?.hostname
+      ? `${window.location.hostname}:${controllerPort}`
+      : `127.0.0.1:${controllerPort}`;
+
+  useEffect(() => {
+    if (!secretDirty) {
+      setCustomSecretInput(controllerSecret);
+    }
+  }, [controllerSecret, secretDirty]);
+
+  const proxyGroups = useMemo(() => listSingBoxProxyGroups(proxiesMap), [proxiesMap]);
+  const activeChain = useMemo(() => resolveActiveProxyChain(proxiesMap), [proxiesMap]);
+  const currentGroupItem = useMemo(() => {
+    if (selectedGroup && proxiesMap[selectedGroup]) return proxiesMap[selectedGroup];
+    return proxyGroups[0] || null;
+  }, [selectedGroup, proxiesMap, proxyGroups]);
+
+  const loadProxies = useCallback(async (silent = false) => {
+    if (!silent) setProxiesLoading(true);
+    try {
+      const res = await api<any>("/api/v1/singbox/proxies");
+      const payload = apiData<any>(res, {});
+      const normalized = normalizeSingBoxProxiesMap(payload);
+      setProxiesMap(normalized);
+      setSelectedGroup((prev) => {
+        if (prev && normalized[prev] && Array.isArray(normalized[prev].all) && normalized[prev].all!.length > 0) {
+          return prev;
+        }
+        const groups = listSingBoxProxyGroups(normalized);
+        return groups[0]?.name || "";
+      });
+    } catch {
+      if (!silent) setProxiesMap({});
+    } finally {
+      setProxiesLoaded(true);
+      if (!silent) setProxiesLoading(false);
+    }
+  }, []);
+
+  const copyControllerSecret = async () => {
+    if (!controllerSecret) {
+      setNotice({ kind: "ok", text: "当前未设置密码（免密连接），Zashboard 密码框留空即可" });
+      return;
+    }
+    try {
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+        await navigator.clipboard.writeText(controllerSecret);
+      } else {
+        const ta = document.createElement("textarea");
+        ta.value = controllerSecret;
+        ta.setAttribute("readonly", "");
+        ta.style.position = "fixed";
+        ta.style.opacity = "0";
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand("copy");
+        document.body.removeChild(ta);
+      }
+      setSecretCopied(true);
+      window.setTimeout(() => setSecretCopied(false), 1800);
+    } catch {
+      setNotice({ kind: "err", text: "复制失败，请点击眼睛图标显示密码后手动复制" });
+    }
+  };
+
+  const generateRandomSecret = () => {
+    const bytes = new Uint8Array(12);
+    if (typeof window !== "undefined" && window.crypto?.getRandomValues) {
+      window.crypto.getRandomValues(bytes);
+    } else {
+      for (let i = 0; i < bytes.length; i++) bytes[i] = Math.floor(Math.random() * 256);
+    }
+    const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+    setCustomSecretInput(hex);
+    setSecretDirty(true);
+    setSecretVisible(true);
+  };
+
+  const saveControllerSecret = async () => {
+    setSavingSecret(true);
+    setNotice(null);
+    try {
+      const res = await api<any>("/api/v1/singbox/controller-secret", {
+        method: "PUT",
+        body: JSON.stringify({ secret: customSecretInput.trim(), restart: running }),
+      });
+      if (res?.success === false) throw new Error(res.error || "保存控制器密码失败");
+      setSecretDirty(false);
+      setEditingSecret(false);
+      const saved = String(res?.data?.controller_secret ?? customSecretInput.trim());
+      setNotice({
+        kind: "ok",
+        text: saved
+          ? `已更新 Sing-Box 控制器密码${res?.data?.restarted ? "并重启服务生效" : "（下次启动生效）"}`
+          : `已清空 Sing-Box 控制器密码（免密模式）${res?.data?.restarted ? "并重启服务生效" : ""}`,
+      });
+      await status.reload();
+      if (tab === "overview") {
+        window.setTimeout(() => void loadProxies(true), 600);
+      }
+    } catch (err) {
+      setNotice({ kind: "err", text: err instanceof Error ? err.message : "保存控制器密码失败" });
+    } finally {
+      setSavingSecret(false);
+    }
+  };
+
+  const switchProxyNode = async (groupName: string, targetName: string) => {
+    if (!groupName || !targetName) return;
+    setSwitchingTarget(`${groupName}::${targetName}`);
+    setNotice(null);
+    try {
+      const res = await api<any>(`/api/v1/singbox/proxies/${encodeURIComponent(groupName)}`, {
+        method: "PUT",
+        body: JSON.stringify({ name: targetName }),
+      });
+      if (res?.success === false) throw new Error(res.error || "切换节点失败");
+      setProxiesMap((prev) => {
+        const grp = prev[groupName];
+        if (!grp) return prev;
+        return { ...prev, [groupName]: { ...grp, now: targetName } };
+      });
+      setNotice({ kind: "ok", text: `已将「${groupName}」切换为「${targetName}」` });
+      void loadProxies(true);
+    } catch (err) {
+      setNotice({ kind: "err", text: err instanceof Error ? err.message : "切换节点失败" });
+    } finally {
+      setSwitchingTarget("");
+    }
+  };
+
+  const testGroupDelay = async (groupName: string) => {
+    if (!groupName) return;
+    setTestingGroup(groupName);
+    setNotice(null);
+    try {
+      const res = await api<any>(`/api/v1/singbox/group/${encodeURIComponent(groupName)}/delay?timeout=5000`);
+      const delaysObj = res?.data?.delays;
+      const merged: Record<string, number> = {};
+      if (delaysObj && typeof delaysObj === "object") {
+        for (const [k, v] of Object.entries(delaysObj)) {
+          const ms = Number(v);
+          if (Number.isFinite(ms) && ms > 0) merged[k] = Math.round(ms);
+        }
+      }
+      // Fallback to URL Test / TCP Ping batch probe for nodes with no URL-test response (e.g. AnyTLS).
+      const candidates = (proxiesMap[groupName]?.all || []).filter((tag) => {
+        if (merged[tag]) return false;
+        const entry = proxiesMap[tag];
+        const t = String(entry?.type || "").toLowerCase();
+        return t !== "selector" && t !== "urltest" && t !== "direct" && t !== "block" && t !== "reject";
+      });
+      if (candidates.length > 0 && Object.keys(merged).length === 0) {
+        const batchRes = await api<any>("/api/v1/singbox/nodes/test", {
+          method: "POST",
+          body: JSON.stringify({ tags: candidates, mode: "auto", timeout: 5000 }),
+        });
+        const items: any[] = Array.isArray(batchRes?.data?.results) ? batchRes.data.results : [];
+        for (const item of items) {
+          const tag = String(item?.tag || item?.name || "");
+          const ms = Number(item?.delay || 0);
+          if (tag && item?.alive && Number.isFinite(ms) && ms > 0) {
+            merged[tag] = Math.round(ms);
+          }
+        }
+      }
+      if (Object.keys(merged).length > 0) {
+        setGroupDelays((prev) => ({ ...prev, ...merged }));
+        setNotice({ kind: "ok", text: `「${groupName}」测速完成，${Object.keys(merged).length} 个节点可用` });
+      } else {
+        setNotice({ kind: "err", text: `「${groupName}」测速未获取到有效延迟，请确认 Sing-Box 运行正常` });
+      }
+      void loadProxies(true);
+    } catch (err) {
+      setNotice({ kind: "err", text: err instanceof Error ? err.message : "测速失败" });
+    } finally {
+      setTestingGroup("");
+    }
+  };
 
   const loadConfig = useCallback(async () => {
     setConfigLoaded(false);
@@ -194,10 +415,19 @@ export function SingBoxPage({ tab }: { tab: SingBoxTab }) {
   }, []);
 
   useEffect(() => {
+    if (tab === "overview") void loadProxies(false);
     if (tab === "config") void loadConfig();
     if (tab === "nodes") void loadNodes();
     if (tab === "rules") void loadRules();
-  }, [tab, loadConfig, loadNodes, loadRules]);
+  }, [tab, loadProxies, loadConfig, loadNodes, loadRules]);
+
+  useEffect(() => {
+    if (tab !== "overview" || !running) return;
+    const timer = window.setInterval(() => {
+      void loadProxies(true);
+    }, 6000);
+    return () => window.clearInterval(timer);
+  }, [tab, running, loadProxies]);
 
   useEffect(() => {
     if (tab !== "logs") return;
@@ -229,6 +459,9 @@ export function SingBoxPage({ tab }: { tab: SingBoxTab }) {
         text: action === "start" ? "Sing-Box 已启动" : action === "stop" ? "Sing-Box 已停止" : "Sing-Box 已重启",
       });
       await status.reload();
+      if (tab === "overview") {
+        window.setTimeout(() => void loadProxies(true), 600);
+      }
     } catch (err) {
       setNotice({ kind: "err", text: err instanceof Error ? err.message : "操作失败" });
     } finally {
@@ -679,6 +912,16 @@ export function SingBoxPage({ tab }: { tab: SingBoxTab }) {
             </div>
 
             <div className="flex flex-wrap gap-2">
+              <a
+                href={zashboardUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-sky-500/40 bg-sky-500/10 px-3 text-sm font-medium text-sky-700 transition hover:bg-sky-500/20 dark:text-sky-300"
+                title={`一键进入 Zashboard（自动填充当前主机与 :${controllerPort} 密码）`}
+              >
+                <ExternalLink className="h-4 w-4" />
+                一键进入 Zashboard
+              </a>
               <button
                 type="button"
                 disabled={!!busy}
@@ -751,6 +994,376 @@ export function SingBoxPage({ tab }: { tab: SingBoxTab }) {
             </div>
           )}
         </section>
+
+        {tab === "overview" && (
+          <div className="space-y-4">
+            <section className="rounded-xl border bg-card p-5 space-y-4">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="space-y-1">
+                  <div className="flex items-center gap-2 font-semibold">
+                    <KeyRound className="h-5 w-5 text-primary" />
+                    Zashboard 快捷入口与控制端口（:{controllerPort}）
+                  </div>
+                  <p className="text-xs text-muted-foreground">
+                    点击「一键进入 Zashboard」将自动填入当前主机与控制密码；如需用外部 Zashboard / Clash 客户端手动连接，可直接复制或自定义密码。
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <a
+                    href={zashboardUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-primary px-3.5 text-sm font-medium text-primary-foreground transition hover:bg-primary/90"
+                  >
+                    <ExternalLink className="h-4 w-4" />
+                    一键进入 Zashboard
+                  </a>
+                  {!zashboardInstalled && (
+                    <Link
+                      href="/settings"
+                      className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 text-xs font-medium text-amber-700 hover:bg-amber-500/20 dark:text-amber-300"
+                    >
+                      去组件更新安装内置 Zashboard
+                    </Link>
+                  )}
+                </div>
+              </div>
+
+              <div className="grid gap-3 rounded-lg border bg-muted/20 p-3.5 lg:grid-cols-[1fr_auto] lg:items-center">
+                <div className="grid gap-2 text-xs sm:grid-cols-2">
+                  <div className="space-y-0.5">
+                    <div className="text-muted-foreground">控制器地址（外部面板填写）</div>
+                    <div className="font-mono text-sm font-medium">
+                      http://{controllerHostDisplay}
+                      <span className="ml-2 text-xs text-muted-foreground">（监听 {externalController}）</span>
+                    </div>
+                  </div>
+                  <div className="space-y-0.5">
+                    <div className="text-muted-foreground">控制器密码（Secret）</div>
+                    {canManageSecret ? (
+                      <div className="flex flex-wrap items-center gap-2">
+                        <code className="rounded bg-background px-2 py-1 font-mono text-xs border">
+                          {controllerSecret
+                            ? secretVisible
+                              ? controllerSecret
+                              : "•".repeat(Math.min(Math.max(controllerSecret.length, 10), 24))
+                            : "未设置（免密）"}
+                        </code>
+                        {controllerSecret && (
+                          <button
+                            type="button"
+                            onClick={() => setSecretVisible((v) => !v)}
+                            className="inline-flex h-7 items-center gap-1 rounded-md border border-input bg-background px-2 text-xs hover:bg-accent"
+                            title={secretVisible ? "隐藏密码" : "显示密码"}
+                          >
+                            {secretVisible ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+                            {secretVisible ? "隐藏" : "显示"}
+                          </button>
+                        )}
+                      </div>
+                    ) : (
+                      <div className="text-xs text-muted-foreground">仅管理员可查看与修改控制密码</div>
+                    )}
+                  </div>
+                </div>
+
+                {canManageSecret && (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => void copyControllerSecret()}
+                      className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-input bg-background px-3 text-xs font-medium hover:bg-accent"
+                    >
+                      {secretCopied ? <Check className="h-3.5 w-3.5 text-green-600" /> : <Copy className="h-3.5 w-3.5" />}
+                      {secretCopied ? "已复制密码" : "复制密码"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingSecret((open) => {
+                          if (!open) {
+                            setCustomSecretInput(controllerSecret);
+                            setSecretDirty(false);
+                          }
+                          return !open;
+                        });
+                      }}
+                      className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-primary/40 bg-primary/10 px-3 text-xs font-medium text-primary hover:bg-primary/20"
+                    >
+                      <KeyRound className="h-3.5 w-3.5" />
+                      {editingSecret ? "收起修改" : "自定义密码"}
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              {canManageSecret && editingSecret && (
+                <div className="flex flex-wrap items-center gap-2 rounded-lg border border-dashed bg-muted/10 p-3">
+                  <input
+                    type={secretVisible ? "text" : "password"}
+                    value={customSecretInput}
+                    onChange={(e) => {
+                      setCustomSecretInput(e.target.value);
+                      setSecretDirty(true);
+                    }}
+                    placeholder="输入自定义密码（留空表示取消密码验证）"
+                    className="h-9 min-w-[240px] flex-1 rounded-lg border border-input bg-background px-3 font-mono text-xs"
+                  />
+                  <button
+                    type="button"
+                    onClick={generateRandomSecret}
+                    className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-input bg-background px-3 text-xs font-medium hover:bg-accent"
+                  >
+                    <Dices className="h-3.5 w-3.5" />
+                    随机生成
+                  </button>
+                  <button
+                    type="button"
+                    disabled={savingSecret}
+                    onClick={() => void saveControllerSecret()}
+                    className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-primary px-3.5 text-xs font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+                  >
+                    <Save className="h-3.5 w-3.5" />
+                    {savingSecret ? "保存中..." : running ? "保存并重启生效" : "保存密码"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingSecret(false);
+                      setSecretDirty(false);
+                      setCustomSecretInput(controllerSecret);
+                    }}
+                    className="inline-flex h-9 items-center rounded-lg border border-input bg-background px-3 text-xs font-medium hover:bg-accent"
+                  >
+                    取消
+                  </button>
+                </div>
+              )}
+            </section>
+
+            <section className="rounded-xl border bg-card p-5 space-y-4">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="space-y-1">
+                  <div className="flex items-center gap-2 font-semibold">
+                    <Radio className="h-5 w-5 text-primary" />
+                    当前代理节点与手动选择
+                  </div>
+                  <p className="text-xs text-muted-foreground">
+                    实时读取 Sing-Box 控制器策略组状态；点击「手动选择」类型策略组内的节点即可立即切换。
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  {currentGroupItem && (
+                    <button
+                      type="button"
+                      disabled={!running || !!testingGroup}
+                      onClick={() => void testGroupDelay(currentGroupItem.name)}
+                      className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-input bg-background px-3 text-xs font-medium hover:bg-accent disabled:opacity-50"
+                    >
+                      <Gauge className={"h-3.5 w-3.5 " + (testingGroup === currentGroupItem.name ? "animate-pulse" : "")} />
+                      {testingGroup === currentGroupItem.name ? "测速中..." : `测速「${currentGroupItem.name}」`}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    disabled={proxiesLoading}
+                    onClick={() => void loadProxies(false)}
+                    className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-input bg-background px-3 text-xs font-medium hover:bg-accent disabled:opacity-50"
+                  >
+                    <RefreshCw className={"h-3.5 w-3.5 " + (proxiesLoading ? "animate-spin" : "")} />
+                    刷新节点
+                  </button>
+                </div>
+              </div>
+
+              {!running ? (
+                <div className="rounded-lg border border-dashed p-5 text-center text-xs text-muted-foreground">
+                  Sing-Box 当前未运行，启动服务后即可在此查看当前连接节点并手动切换。
+                </div>
+              ) : !proxiesLoaded ? (
+                <div className="rounded-lg border border-dashed p-5 text-center text-xs text-muted-foreground">
+                  正在读取 Sing-Box 代理策略组...
+                </div>
+              ) : proxyGroups.length === 0 ? (
+                <div className="rounded-lg border border-dashed p-5 text-center text-xs text-muted-foreground">
+                  暂未从控制器读取到策略组。请确认 Sing-Box 已启用 <code className="font-mono">clash_api</code>（:{controllerPort}）且配置中包含代理节点。
+                </div>
+              ) : (
+                <div className="space-y-4">
+                  {activeChain && (
+                    <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-primary/25 bg-primary/5 px-4 py-3">
+                      <div className="space-y-1">
+                        <div className="text-xs text-muted-foreground">当前实际出口节点</div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="h-2.5 w-2.5 rounded-full bg-green-500" />
+                          <span className="text-base font-semibold">{activeChain.leafName}</span>
+                          {activeChain.leafType && (
+                            <span className="rounded bg-primary/10 px-1.5 py-0.5 font-mono text-[11px] text-primary">
+                              {activeChain.leafType}
+                            </span>
+                          )}
+                          {(groupDelays[activeChain.leafName] || activeChain.leafDelay) > 0 && (
+                            <span
+                              className={
+                                "rounded px-1.5 py-0.5 font-mono text-[11px] font-medium " +
+                                ((groupDelays[activeChain.leafName] || activeChain.leafDelay) < 200
+                                  ? "bg-green-500/15 text-green-700 dark:text-green-300"
+                                  : (groupDelays[activeChain.leafName] || activeChain.leafDelay) < 500
+                                    ? "bg-amber-500/15 text-amber-700 dark:text-amber-300"
+                                    : "bg-destructive/15 text-destructive")
+                              }
+                            >
+                              {groupDelays[activeChain.leafName] || activeChain.leafDelay} ms
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                      <div className="text-xs text-muted-foreground">
+                        路由链路：
+                        <span className="ml-1 font-mono text-foreground">{activeChain.chain.join(" → ")}</span>
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    {proxyGroups.map((group) => {
+                      const active = currentGroupItem?.name === group.name;
+                      const selectable = isSelectorGroup(group);
+                      return (
+                        <button
+                          key={group.name}
+                          type="button"
+                          onClick={() => {
+                            setSelectedGroup(group.name);
+                            setNodeSearch("");
+                          }}
+                          className={
+                            "inline-flex items-center gap-2 rounded-lg border px-3 py-1.5 text-xs font-medium transition " +
+                            (active
+                              ? "border-primary bg-primary/10 text-primary"
+                              : "border-border bg-background text-foreground hover:bg-accent")
+                          }
+                        >
+                          <span>{group.name}</span>
+                          <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">
+                            {selectable ? "手动" : group.type || "自动"}
+                          </span>
+                          {group.now && (
+                            <span className="max-w-[140px] truncate text-[11px] text-muted-foreground">
+                              {group.now}
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {currentGroupItem && (
+                    <div className="space-y-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span>
+                            策略组 <strong className="text-foreground">{currentGroupItem.name}</strong>
+                            （{isSelectorGroup(currentGroupItem) ? "支持手动切换" : `${currentGroupItem.type || "自动"} 策略组，由内核自动选择`}）
+                          </span>
+                          {currentGroupItem.now && (
+                            <span>
+                              当前选中：<strong className="text-foreground">{currentGroupItem.now}</strong>
+                            </span>
+                          )}
+                        </div>
+                        {(currentGroupItem.all?.length || 0) > 8 && (
+                          <div className="relative">
+                            <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-muted-foreground" />
+                            <input
+                              type="text"
+                              value={nodeSearch}
+                              onChange={(e) => setNodeSearch(e.target.value)}
+                              placeholder="筛选节点..."
+                              className="h-7 w-44 rounded-md border border-input bg-background pl-8 pr-2 text-xs text-foreground"
+                            />
+                          </div>
+                        )}
+                      </div>
+
+                      {!isSelectorGroup(currentGroupItem) && (
+                        <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-800 dark:text-amber-200">
+                          当前查看的是自动测速组（{currentGroupItem.type}），Sing-Box 会自动挑选延迟最低的节点。如需固定某个节点，请切换到上方的手动策略组（如 <code className="font-mono">Proxies</code>）直接选择目标节点。
+                        </div>
+                      )}
+
+                      <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                        {(currentGroupItem.all || [])
+                          .filter((name) => !nodeSearch.trim() || name.toLowerCase().includes(nodeSearch.trim().toLowerCase()))
+                          .map((candidateName) => {
+                            const entry = proxiesMap[candidateName];
+                            const isSelected = currentGroupItem.now === candidateName;
+                            const selectable = isSelectorGroup(currentGroupItem);
+                            const isSwitching = switchingTarget === `${currentGroupItem.name}::${candidateName}`;
+                            const delayMs = groupDelays[candidateName] || latestProxyDelay(entry);
+                            const subSelected = entry?.now ? ` → ${entry.now}` : "";
+                            return (
+                              <button
+                                key={candidateName}
+                                type="button"
+                                disabled={!selectable || !!switchingTarget}
+                                onClick={() => {
+                                  if (selectable && !isSelected) {
+                                    void switchProxyNode(currentGroupItem.name, candidateName);
+                                  }
+                                }}
+                                className={
+                                  "flex flex-col items-start gap-1.5 rounded-lg border px-3 py-2.5 text-left transition " +
+                                  (isSelected
+                                    ? "border-primary bg-primary/10 ring-1 ring-primary/30"
+                                    : selectable
+                                      ? "border-border bg-muted/20 hover:border-primary/40 hover:bg-accent/50"
+                                      : "border-border bg-muted/10 opacity-85 cursor-default")
+                                }
+                              >
+                                <div className="flex w-full items-center justify-between gap-2">
+                                  <span className="truncate text-xs font-medium text-foreground" title={candidateName}>
+                                    {candidateName}
+                                  </span>
+                                  {isSwitching ? (
+                                    <RefreshCw className="h-3.5 w-3.5 shrink-0 animate-spin text-primary" />
+                                  ) : isSelected ? (
+                                    <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-primary" />
+                                  ) : null}
+                                </div>
+                                <div className="flex w-full items-center justify-between gap-2 text-[11px] text-muted-foreground">
+                                  <span className="truncate font-mono">
+                                    {entry?.type || "Outbound"}
+                                    {subSelected}
+                                  </span>
+                                  {delayMs > 0 ? (
+                                    <span
+                                      className={
+                                        "shrink-0 font-mono font-medium " +
+                                        (delayMs < 200
+                                          ? "text-green-600 dark:text-green-400"
+                                          : delayMs < 500
+                                            ? "text-amber-600 dark:text-amber-400"
+                                            : "text-destructive")
+                                      }
+                                    >
+                                      {delayMs} ms
+                                    </span>
+                                  ) : (
+                                    <span className="shrink-0 opacity-60">-</span>
+                                  )}
+                                </div>
+                              </button>
+                            );
+                          })}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+            </section>
+          </div>
+        )}
 
         {tab === "nodes" && (
           <div className="space-y-4">
