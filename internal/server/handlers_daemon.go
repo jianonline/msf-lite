@@ -28,7 +28,9 @@ func (a *App) handleDaemonRestart(w http.ResponseWriter, r *http.Request) {
 	if daemonSystemctlUsable() {
 		method = "systemd"
 		go daemonRunAfterResponse(func() {
-			_ = exec.Command("systemctl", "restart", strings.TrimSuffix(daemonSystemdUnit, ".service")).Run()
+			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+			defer cancel()
+			_ = exec.CommandContext(ctx, "systemctl", "restart", strings.TrimSuffix(daemonSystemdUnit, ".service")).Run()
 		})
 	} else {
 		go daemonRunAfterResponse(func() {
@@ -53,7 +55,9 @@ func (a *App) handleDaemonStop(w http.ResponseWriter, r *http.Request) {
 	if daemonSystemctlUsable() {
 		method = "systemd"
 		go daemonRunAfterResponse(func() {
-			_ = exec.Command("systemctl", "stop", strings.TrimSuffix(daemonSystemdUnit, ".service")).Run()
+			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+			defer cancel()
+			_ = exec.CommandContext(ctx, "systemctl", "stop", strings.TrimSuffix(daemonSystemdUnit, ".service")).Run()
 		})
 	} else {
 		go daemonRunAfterResponse(func() {

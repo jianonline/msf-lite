@@ -47,7 +47,6 @@ var (
 	systemdServiceDir                  = "/etc/systemd/system"
 	uninstallStdin           io.Reader = os.Stdin
 	uninstallStdout          io.Writer = os.Stdout
-	menuBarTokenStdout       io.Writer = os.Stdout
 	passwordResetStdout      io.Writer = os.Stdout
 	passwordResetReadSecret            = readPasswordFromTerminal
 	uninstallInputIsTerminal           = defaultInputIsTerminal
@@ -156,8 +155,6 @@ func run(args []string) error {
 			}
 		}
 		return resetAdminPasswordCLI(dataDir, *resetUsername, fs.Args())
-	case "menu-bar-token":
-		return issueMenuBarToken(resolveInstalledDataDirOrDefault(*configDir, configExplicit, *serviceName))
 	case "start":
 		return startRuntime(resolveInstalledDataDirOrDefault(*configDir, configExplicit, *serviceName), *host, *port, *serviceName)
 	case "status":
@@ -236,7 +233,6 @@ func printUsageTo(w io.Writer) {
   msf migrate                   执行数据库迁移并检查数据目录 / Run database migrations and check the data layout
   msf service install|uninstall|status
   msf cloudflare-redirect start|stop|scan|apply|status
-  msf menu-bar-token            配对 macOS 菜单栏 / Pair the macOS menu bar
   msf license status|fingerprint
 
 说明 / Notes:
@@ -326,26 +322,6 @@ func resetAdminPasswordCLI(dataDir, username string, args []string) error {
 	if !selected.IsActive {
 		_, err = fmt.Fprintln(passwordResetStdout, "注意：该账号仍处于禁用状态。 / Note: this account is still disabled.")
 	}
-	return err
-}
-
-func issueMenuBarToken(dataDir string) error {
-	if currentEUID() != 0 {
-		return errors.New("menu-bar-token must run as root")
-	}
-	if runtime.GOOS != "darwin" && !strings.EqualFold(strings.TrimSpace(os.Getenv("MSF_RUNTIME")), "macos") {
-		return errors.New("menu-bar-token is only available for the macOS runtime")
-	}
-	app, err := server.New(serverOptions(dataDir))
-	if err != nil {
-		return err
-	}
-	defer app.Close()
-	token, err := app.IssueLocalMenuBarToken()
-	if err != nil {
-		return err
-	}
-	_, err = fmt.Fprintln(menuBarTokenStdout, "menu-bar-token:"+token)
 	return err
 }
 
@@ -1352,8 +1328,8 @@ func serviceCommand(action string, opts serviceOptions) error {
 // crash).  The nft redirects point at ports that only exist while msf runs;
 // leftovers would blackhole gateway traffic until msf comes back.  The fwmark
 // loops mirror policyRouteRuleDeleteCommands in internal/server.
-const systemdNFTCleanupExec = "# delete msf nft rules on every stop path so traffic falls back to direct\n" +
-	"ExecStopPost=-/bin/sh -c '/usr/sbin/nft delete table inet msf 2>/dev/null; for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16; do /usr/sbin/ip rule del fwmark 1 table 100 2>/dev/null || break; done; for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16; do /usr/sbin/ip -6 rule del fwmark 1 table 100 2>/dev/null || break; done; /usr/sbin/ip route del local 0.0.0.0/0 dev lo table 100 2>/dev/null; /usr/sbin/ip -6 route del local ::/0 dev lo table 100 2>/dev/null; true'\n"
+const systemdNFTCleanupExec = "# delete msf nft rules and stale TUN interface on every stop path so traffic falls back to direct\n" +
+	"ExecStopPost=-/bin/sh -c '/usr/sbin/nft delete table inet msf 2>/dev/null; for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16; do /usr/sbin/ip rule del fwmark 1 table 100 2>/dev/null || break; done; for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16; do /usr/sbin/ip -6 rule del fwmark 1 table 100 2>/dev/null || break; done; /usr/sbin/ip route del local 0.0.0.0/0 dev lo table 100 2>/dev/null; /usr/sbin/ip -6 route del local ::/0 dev lo table 100 2>/dev/null; /usr/sbin/ip link del dev mihomo 2>/dev/null; true'\n"
 
 func installSystemdService(opts serviceOptions) error {
 	if currentEUID() != 0 {

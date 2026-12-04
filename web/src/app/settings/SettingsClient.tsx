@@ -906,13 +906,11 @@ function ProfileTab({ showToast }: { showToast: (message: string) => void }) {
 
 function InitConfigSummary({
   config,
-  macOSRuntime,
   visibleSecrets,
   onReveal,
   onEdit,
 }: {
   config: InitConfigState;
-  macOSRuntime: boolean;
   visibleSecrets: Record<string, boolean>;
   onReveal: (id: string) => void;
   onEdit: () => void;
@@ -929,9 +927,9 @@ function InitConfigSummary({
           value={config.proxyCore === "Mihomo" ? `${config.proxyCore} (${config.mihomoType.toLowerCase()})` : config.proxyCore}
         />
         <PlainInfo label="透明代理模式" value={config.proxyMode === "tun" ? "TUN" : "nftables"} />
-        <PlainInfo label="自动设置 DNS" value={macOSRuntime ? "由 TUN 强制启用" : config.autoDns ? "已启用" : "已禁用"} />
-        <PlainInfo label="DNS 启用地址" value={macOSRuntime ? "127.0.0.1" : config.dnsEnable} />
-        <PlainInfo label="DNS 停用恢复" value={macOSRuntime ? "按启动前系统快照恢复" : config.dnsDisable} />
+        <PlainInfo label="自动设置 DNS" value={config.autoDns ? "已启用" : "已禁用"} />
+        <PlainInfo label="DNS 启用地址" value={config.dnsEnable} />
+        <PlainInfo label="DNS 禁用地址" value={config.dnsDisable} />
         <PlainInfo label="启用 IPv6 数据面" value={config.ipv6 ? "已启用" : "已禁用"} />
         <PlainInfo label="代理服务器" value={config.githubProxyEnabled ? "已启用" : "已禁用"} />
         <PlainInfo label="GitHub 加速源" value={config.githubAcceleratorEnabled ? "已启用" : "已禁用"} />
@@ -968,7 +966,6 @@ function InitConfigEditor({
   onSave,
   networkInterfaces,
   dockerRuntime,
-  macOSRuntime,
 }: {
   draft: InitConfigState;
   setDraft: (updater: (current: InitConfigState) => InitConfigState) => void;
@@ -976,9 +973,8 @@ function InitConfigEditor({
   onSave: () => void;
   networkInterfaces: NetworkInterfaceInfo[];
   dockerRuntime: boolean;
-  macOSRuntime: boolean;
 }) {
-  const tunOnlyRuntime = dockerRuntime || macOSRuntime;
+  const tunOnlyRuntime = dockerRuntime;
   const updateSub = (id: string, patch: Partial<SubscriptionRow>) => {
     setDraft((current) => ({
       ...current,
@@ -1021,7 +1017,7 @@ function InitConfigEditor({
         >
           <option>请选择网卡接口</option>
           {networkInterfaces.map((iface) => (
-            <option key={iface.name} value={iface.name} disabled={macOSRuntime && iface.is_usable === false}>
+            <option key={iface.name} value={iface.name}>
               {iface.name}{iface.primary_ip || iface.ip ? ` (${iface.primary_ip || iface.ip})` : "（无可用 IP）"}{iface.recommended ? " · 默认出口" : ""}
             </option>
           ))}
@@ -1031,11 +1027,9 @@ function InitConfigEditor({
       <SectionBox>
         <h3 className="text-lg font-semibold text-foreground">透明代理模式</h3>
         <p className="mt-1 text-sm text-muted-foreground">
-          {macOSRuntime
-            ? "macOS 仅支持 TUN；由 LaunchDaemon 管理 utun、本机 DNS 与 LAN IPv4 转发。"
-            : dockerRuntime
-              ? "Docker 仅支持 TUN，需提供 /dev/net/tun、CAP_NET_ADMIN 与 CAP_NET_RAW。"
-              : "generated 配置会随模式切换原子重建；自定义配置冲突时后端会拒绝切换。"}
+          {dockerRuntime
+            ? "Docker 仅支持 TUN，需提供 /dev/net/tun、CAP_NET_ADMIN 与 CAP_NET_RAW。"
+            : "generated 配置会随模式切换原子重建；自定义配置冲突时后端会拒绝切换。"}
         </p>
         <select
           value={tunOnlyRuntime ? "tun" : draft.proxyMode}
@@ -1079,38 +1073,30 @@ function InitConfigEditor({
         <label className="flex items-center gap-3 text-lg font-semibold text-foreground">
           <input
             type="checkbox"
-            checked={macOSRuntime ? true : draft.autoDns}
-            disabled={macOSRuntime}
+            checked={draft.autoDns}
             onChange={(event) => setDraft((current) => ({ ...current, autoDns: event.target.checked }))}
-            className="h-5 w-5 accent-primary disabled:cursor-not-allowed disabled:opacity-70"
+            className="h-5 w-5 accent-primary"
           />
-          {macOSRuntime ? "macOS DNS 自动接管" : "自动设置 DNS"}
+          自动设置 DNS
         </label>
-        {macOSRuntime ? (
-          <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
-            TUN 启动时固定使用本机 MosDNS（127.0.0.1）；完全停止时自动恢复启动前捕获的各网络服务 DNS 快照。
-          </p>
-        ) : null}
         <div className="mt-4 grid gap-4 md:grid-cols-2">
           <Field label="DNS 启用地址">
             <input
-              value={macOSRuntime ? "127.0.0.1" : draft.dnsEnable}
-              disabled={macOSRuntime}
+              value={draft.dnsEnable}
               onChange={(event) => setDraft((current) => ({ ...current, dnsEnable: event.target.value }))}
               placeholder="例如: 127.0.0.1"
               className={`${inputClass} h-12 text-base`}
             />
-            <p className="mt-1 text-xs text-muted-foreground">{macOSRuntime ? "macOS TUN 固定值" : "例如: 127.0.0.1"}</p>
+            <p className="mt-1 text-xs text-muted-foreground">例如: 127.0.0.1</p>
           </Field>
-          <Field label={macOSRuntime ? "DNS 停用恢复" : "DNS 禁用地址"}>
+          <Field label="DNS 禁用地址">
             <input
-              value={macOSRuntime ? "按启动前系统快照恢复" : draft.dnsDisable}
-              disabled={macOSRuntime}
+              value={draft.dnsDisable}
               onChange={(event) => setDraft((current) => ({ ...current, dnsDisable: event.target.value }))}
               placeholder="例如: 8.8.8.8"
               className={`${inputClass} h-12 text-base`}
             />
-            <p className="mt-1 text-xs text-muted-foreground">{macOSRuntime ? "不会写死公共 DNS" : "例如: 8.8.8.8"}</p>
+            <p className="mt-1 text-xs text-muted-foreground">例如: 8.8.8.8</p>
           </Field>
         </div>
       </SectionBox>
@@ -1390,7 +1376,6 @@ function SystemTab({ showToast, isAdmin }: { showToast: (message: string) => voi
   const [networkInterfaces, setNetworkInterfaces] = useState<NetworkInterfaceInfo[]>([]);
   const [saving, setSaving] = useState(false);
   const [dockerRuntime, setDockerRuntime] = useState(false);
-  const [macOSRuntime, setMacOSRuntime] = useState(false);
 
   useEffect(() => {
     Promise.allSettled([
@@ -1400,9 +1385,7 @@ function SystemTab({ showToast, isAdmin }: { showToast: (message: string) => voi
       api("/api/v1/setup/privilege"),
     ]).then(([settingsResult, configResult, interfacesResult, privilegeResult]) => {
       const docker = privilegeResult.status === "fulfilled" && Boolean((privilegeResult.value as any)?.runtime?.docker);
-      const macos = privilegeResult.status === "fulfilled" && Boolean((privilegeResult.value as any)?.runtime?.macos);
       setDockerRuntime(docker);
-      setMacOSRuntime(macos);
       if (settingsResult.status === "fulfilled") {
         const data = apiData<Record<string, string>>(settingsResult.value, {});
         const hours = Number(data.token_retention_hours || data.jwt_expire_hours || data.jwt_expiry_hours || data.token_ttl_hours || 24);
@@ -1414,7 +1397,7 @@ function SystemTab({ showToast, isAdmin }: { showToast: (message: string) => voi
         setNetworkInterfaces(apiList<NetworkInterfaceInfo>(interfacesResult.value, ["data", "interfaces", "items"]));
       }
       if (configResult.status === "fulfilled") {
-        const config = setupToInitConfig(apiData<any>(configResult.value, configResult.value), docker || macos, macos);
+        const config = setupToInitConfig(apiData<any>(configResult.value, configResult.value), docker, false);
         setInitConfig(config);
         setDraftConfig(config);
       } else {
@@ -1445,8 +1428,8 @@ function SystemTab({ showToast, isAdmin }: { showToast: (message: string) => voi
   const saveInitConfig = async () => {
     setSaving(true);
     try {
-      const nextConfig = dockerRuntime || macOSRuntime
-        ? { ...draftConfig, proxyMode: "tun" as const, ...(macOSRuntime ? { autoDns: true, dnsEnable: "127.0.0.1" } : {}) }
+      const nextConfig = dockerRuntime
+        ? { ...draftConfig, proxyMode: "tun" as const }
         : draftConfig;
       await api("/api/v1/setup/config", {
         method: "PUT",
@@ -1470,8 +1453,8 @@ function SystemTab({ showToast, isAdmin }: { showToast: (message: string) => voi
     const prevCore = prevConfig.proxyCore === "Sing-Box" ? "singbox" : "mihomo";
     setSaving(true);
     try {
-      const nextConfig: InitConfigState = dockerRuntime || macOSRuntime
-        ? { ...initConfig, proxyCore: target, proxyMode: "tun" as const, ...(macOSRuntime ? { autoDns: true, dnsEnable: "127.0.0.1" } : {}) }
+      const nextConfig: InitConfigState = dockerRuntime
+        ? { ...initConfig, proxyCore: target, proxyMode: "tun" as const }
         : { ...initConfig, proxyCore: target };
       await api("/api/v1/setup/config", {
         method: "PUT",
@@ -1607,7 +1590,6 @@ function SystemTab({ showToast, isAdmin }: { showToast: (message: string) => voi
             setDraft={setDraftConfig}
             networkInterfaces={networkInterfaces}
             dockerRuntime={dockerRuntime}
-            macOSRuntime={macOSRuntime}
             onCancel={() => {
               setDraftConfig(initConfig);
               setEditingInit(false);
@@ -1617,7 +1599,6 @@ function SystemTab({ showToast, isAdmin }: { showToast: (message: string) => voi
         ) : (
           <InitConfigSummary
             config={initConfig}
-            macOSRuntime={macOSRuntime}
             visibleSecrets={visibleSecrets}
             onReveal={(id) => setVisibleSecrets((current) => ({ ...current, [id]: !current[id] }))}
             onEdit={() => {

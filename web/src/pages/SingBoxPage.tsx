@@ -33,6 +33,7 @@ import {
 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { api, apiData, formatBytes, formatPercent } from "@/lib/api";
+import { copyText } from "@/lib/clipboard";
 import {
   isSelectorGroup,
   latestProxyDelay,
@@ -231,19 +232,7 @@ export function SingBoxPage({ tab }: { tab: SingBoxTab }) {
       return;
     }
     try {
-      if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
-        await navigator.clipboard.writeText(controllerSecret);
-      } else {
-        const ta = document.createElement("textarea");
-        ta.value = controllerSecret;
-        ta.setAttribute("readonly", "");
-        ta.style.position = "fixed";
-        ta.style.opacity = "0";
-        document.body.appendChild(ta);
-        ta.select();
-        document.execCommand("copy");
-        document.body.removeChild(ta);
-      }
+      await copyText(controllerSecret);
       setSecretCopied(true);
       window.setTimeout(() => setSecretCopied(false), 1800);
     } catch {

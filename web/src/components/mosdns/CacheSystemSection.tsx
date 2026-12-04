@@ -14,6 +14,7 @@ import { ModalViewport } from "@/components/liquid-glass/ModalViewport";
 import { GlassButton } from "@/components/liquid-glass/GlassButton";
 import { GlassSurface } from "@/components/liquid-glass/GlassSurface";
 import { SolidPlate } from "@/components/liquid-glass/SolidPlate";
+import { copyText } from "@/lib/clipboard";
 import { cn } from "@/lib/utils";
 
 type CacheStatKey = Exclude<keyof CacheStats, "totalDomains">;
@@ -100,7 +101,7 @@ function CacheDomainModal({
 
   const copyDomain = async (domain: string) => {
     try {
-      await navigator.clipboard.writeText(normalizeDomainForOpen(domain));
+      await copyText(normalizeDomainForOpen(domain));
     } catch {
       window.prompt("复制域名", normalizeDomainForOpen(domain));
     }

@@ -7,6 +7,7 @@ import { WorkbenchHeader } from "@/components/layout/WorkbenchHeader";
 import { cn } from "@/lib/utils";
 import { ToastStack, type ToastItem } from "@/components/rules/RuleDialogs";
 import { api, apiData, apiList } from "@/lib/api";
+import { copyText } from "@/lib/clipboard";
 
 interface QueryRow {
   id: string;
@@ -182,9 +183,13 @@ export default function QueryLogPage() {
       return { ...f, [key]: next };
     });
 
-  const copy = (val: string) => {
-    navigator.clipboard?.writeText(val);
-    showToast("已复制");
+  const copy = async (val: string) => {
+    try {
+      await copyText(val);
+      showToast("已复制");
+    } catch {
+      showToast("复制失败，请手动复制");
+    }
   };
 
   const visible = useMemo(() => {

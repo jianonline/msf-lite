@@ -14,6 +14,7 @@ import {
   X,
 } from "lucide-react";
 import { api, apiData, apiList } from "@/lib/api";
+import { copyText } from "@/lib/clipboard";
 import { cn } from "@/lib/utils";
 import { GlassDialog } from "@/components/liquid-glass/GlassDialog";
 import { ModalViewport } from "@/components/liquid-glass/ModalViewport";
@@ -255,18 +256,7 @@ function RawTab({ connection, showToast }: { connection: ConnectionRecord; showT
 
   const copy = async () => {
     try {
-      if (navigator.clipboard?.writeText) {
-        await navigator.clipboard.writeText(rawJson);
-      } else {
-        const textarea = document.createElement("textarea");
-        textarea.value = rawJson;
-        textarea.style.position = "fixed";
-        textarea.style.opacity = "0";
-        document.body.appendChild(textarea);
-        textarea.select();
-        document.execCommand("copy");
-        textarea.remove();
-      }
+      await copyText(rawJson);
       setCopied(true);
       showToast("原始数据已复制");
       window.setTimeout(() => setCopied(false), 1500);

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { AlertTriangle, Copy, Download, ExternalLink, Loader2, RefreshCw, Wrench, X } from "lucide-react";
 import { api, apiData } from "@/lib/api";
+import { copyText } from "@/lib/clipboard";
 import { GlassSurface } from "@/components/liquid-glass/GlassSurface";
 import { ModalViewport } from "@/components/liquid-glass/ModalViewport";
 import { cn } from "@/lib/utils";
@@ -99,7 +100,7 @@ function StartupIssuesDialog({ issues, onClose, onRefresh }: { issues: StartupIs
             <h2 id="startup-issues-title" className="text-base font-semibold text-foreground">
               启动问题与修复指引
             </h2>
-            <p className="text-xs text-muted-foreground">面板保持可用；mihomo 可能未运行。按步骤修复后点击「重新检测」。</p>
+            <p className="text-xs text-muted-foreground">面板保持可用；代理核心可能未运行。按步骤修复后点击「重新检测」。</p>
           </div>
           <button
             type="button"
@@ -175,7 +176,7 @@ function CommandBox({ command }: { command: string }) {
         type="button"
         onClick={async () => {
           try {
-            await navigator.clipboard.writeText(command);
+            await copyText(command);
             setCopied(true);
             window.setTimeout(() => setCopied(false), 1500);
           } catch {

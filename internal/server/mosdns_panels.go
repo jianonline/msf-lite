@@ -53,9 +53,29 @@ func (a *App) mosDNSSnapshot(limit int) map[string]any {
 	entries := a.mosDNSQueryDataset(limit)
 	audit := a.mosDNSAuditStats(entries)
 	cache := mosDNSCacheSummary(entries)
-	metrics, metricsOK := a.mosDNSProxyMetrics()
-	remoteCache, remoteCacheOK := a.mosDNSProxyCache()
-	remoteStats, remoteOK := a.mosDNSProxyStats()
+	var (
+		metrics       map[string]any
+		metricsOK     bool
+		remoteCache   map[string]any
+		remoteCacheOK bool
+		remoteStats   map[string]any
+		remoteOK      bool
+	)
+	var probeWG sync.WaitGroup
+	probeWG.Add(3)
+	go func() {
+		defer probeWG.Done()
+		metrics, metricsOK = a.mosDNSProxyMetrics()
+	}()
+	go func() {
+		defer probeWG.Done()
+		remoteCache, remoteCacheOK = a.mosDNSProxyCache()
+	}()
+	go func() {
+		defer probeWG.Done()
+		remoteStats, remoteOK = a.mosDNSProxyStats()
+	}()
+	probeWG.Wait()
 	cacheCounters := mosDNSMetricCacheCounters(metrics)
 	overviewRows := a.mosDNSCacheOverviewRows(cacheCounters, entries)
 	if metricsOK && len(cacheCounters) > 0 {
@@ -201,7 +221,7 @@ func numericAny(value any) float64 {
 }
 
 func (a *App) mosDNSProxyStats() (map[string]any, bool) {
-	for _, path := range []string{"/api/stats", "/stats", "/webinfo", "/plugins/webinfo/get", "/metrics"} {
+	for _, path := range []string{"/api/stats", "/stats", "/webinfo", "/plugins/webinfo/get"} {
 		var raw any
 		if proxyJSON(a.mosDNSAPIURL(path), &raw) {
 			if normalized := normalizeMapPayload(raw); len(normalized) > 0 {

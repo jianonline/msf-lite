@@ -272,7 +272,7 @@ func (a *App) authenticateRequest(r *http.Request) (*AuthIdentity, error) {
 	if identity, err := a.authenticateAPIToken(tokenStr); err == nil {
 		return identity, nil
 	}
-	return a.authenticateLocalMenuBarToken(tokenStr, r.RemoteAddr)
+	return nil, errors.New("invalid token")
 }
 
 func (a *App) authenticateJWT(tokenStr string) (*AuthIdentity, error) {
@@ -715,9 +715,6 @@ func (a *App) requireAdmin(r *http.Request) bool {
 func (a *App) authorizeRequest(identity *AuthIdentity, r *http.Request) bool {
 	if identity == nil || identity.User == nil || !identity.User.IsActive {
 		return false
-	}
-	if identity.AuthType == "local_menubar" {
-		return localMenuBarAllows(r.Method, r.URL.Path)
 	}
 	u := identity.User
 	if !roleAllows(u.Role, r.Method, r.URL.Path) {

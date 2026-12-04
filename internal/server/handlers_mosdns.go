@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"mime"
 	"net"
 	"net/http"
 	"net/netip"
@@ -724,12 +725,17 @@ func (a *App) handleMosDNSRuleExport(w http.ResponseWriter, r *http.Request) {
 	content, _ := a.readTextFile(mosDNSRuleCategoryFile(category))
 	filename := fmt.Sprintf("mosdns-%s-rules.txt", filepath.Base(firstNonEmpty(category, "whitelist")))
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-	w.Header().Set("Content-Disposition", `attachment; filename="`+filename+`"`)
+	if cd := mime.FormatMediaType("attachment", map[string]string{"filename": filename}); cd != "" {
+		w.Header().Set("Content-Disposition", cd)
+	} else {
+		w.Header().Set("Content-Disposition", "attachment")
+	}
 	_, _ = w.Write([]byte(content))
 }
 
 func (a *App) handleMosDNSRuleImport(w http.ResponseWriter, r *http.Request) {
 	category := strings.TrimSpace(r.PathValue("type"))
+	r.Body = http.MaxBytesReader(w, r.Body, (16<<20)+(1<<20))
 	content, appendMode, err := readMosDNSRuleImportRequest(r)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
@@ -1118,14 +1124,9 @@ func (a *App) handleMosDNSConfigDownload(w http.ResponseWriter, r *http.Request)
 		writeError(w, http.StatusBadRequest, "path_error", err.Error())
 		return
 	}
-	b, err := zipDir(root)
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "zip_failed", err.Error())
-		return
-	}
 	w.Header().Set("Content-Type", "application/zip")
 	w.Header().Set("Content-Disposition", "attachment; filename=mosdns-configs.zip")
-	_, _ = w.Write(b)
+	_ = streamZipDir(w, root)
 }
 
 func (a *App) handleMosDNSConfigUpload(w http.ResponseWriter, r *http.Request) {
@@ -1900,9 +1901,10 @@ func (a *App) writeServiceResult(w http.ResponseWriter, st ServiceStatus, err er
 	writeJSON(w, http.StatusOK, map[string]any{"success": true, "data": st})
 }
 
+var mosDNSProxyHTTPClient = &http.Client{Timeout: 1500 * time.Millisecond}
+
 func proxyJSON(url string, dst any) bool {
-	client := &http.Client{Timeout: 1500 * time.Millisecond}
-	resp, err := client.Get(url)
+	resp, err := mosDNSProxyHTTPClient.Get(url)
 	if err != nil {
 		return false
 	}
@@ -1914,8 +1916,7 @@ func proxyJSON(url string, dst any) bool {
 }
 
 func proxyText(url string) (string, bool) {
-	client := &http.Client{Timeout: 1500 * time.Millisecond}
-	resp, err := client.Get(url)
+	resp, err := mosDNSProxyHTTPClient.Get(url)
 	if err != nil {
 		return "", false
 	}
@@ -1931,8 +1932,7 @@ func proxyText(url string) (string, bool) {
 }
 
 func httpPostNoBody(url string) error {
-	client := &http.Client{Timeout: 1500 * time.Millisecond}
-	resp, err := client.Post(url, "application/json", nil)
+	resp, err := mosDNSProxyHTTPClient.Post(url, "application/json", nil)
 	if err != nil {
 		return err
 	}
@@ -1944,8 +1944,7 @@ func httpPostNoBody(url string) error {
 }
 
 func httpPostJSONText(url, body string) error {
-	client := &http.Client{Timeout: 1500 * time.Millisecond}
-	resp, err := client.Post(url, "application/json", strings.NewReader(body))
+	resp, err := mosDNSProxyHTTPClient.Post(url, "application/json", strings.NewReader(body))
 	if err != nil {
 		return err
 	}

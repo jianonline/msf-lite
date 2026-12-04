@@ -1,5 +1,31 @@
 # 更新日志
 
+## v0.2.32 - 2026-12-04
+
+### 中文
+
+- **MosDNS 性能与接口安全加固**：
+  - 优化 `mosDNSSnapshot` 9099 API 探测：并发执行指标、缓存与统计探测，复用共享短超时 `http.Client`，并移除 `mosDNSProxyStats` 中重复且非 JSON 的 `/metrics` 路径。
+  - 将 `handleMosDNSConfigDownload` 改为流式打包写入 HTTP 响应（`streamZipDir`），避免小内存主机导出大规则/缓存目录时 OOM；为 `handleMosDNSRuleImport` 补充 `http.MaxBytesReader` 上限，并将 `handleMosDNSRuleExport` 的 `Content-Disposition` 规范为 `mime.FormatMediaType`。
+- **前端剪贴板兼容与死代码清理**：
+  - 修复局域网 HTTP 环境下 MosDNS 查询日志与启动异常横幅复制失效的问题，并将全站多处剪贴板复制（查询日志、缓存域名、启动修复命令、连接原始 JSON、Sing-Box 控制密码）统一收口至 `@/lib/clipboard` 的 `copyText()`；启动异常弹窗文案中性化为「代理核心可能未运行」。
+  - 清理 `SettingsClient.tsx` 中已不可达的 `macOSRuntime` 前端分支，并移除 CLI 与后端中已废弃的 `msf menu-bar-token` 及 `local_menubar_auth`。
+- **服务控制与 systemd 清理优化**：
+  - 为 `handlers_daemon.go` 中异步 `systemctl restart/stop` 调用补充 15 秒超时上下文。
+  - 在 `packaging/install.sh`、`packaging/systemd/msf.service` 与 `cmd/msf/main.go` 的 systemd `ExecStopPost` 中追加 `/usr/sbin/ip link del dev mihomo 2>/dev/null`，防止 TUN 模式下异常退出残留网卡。
+
+### English
+
+- **MosDNS Performance & Endpoint Hardening**:
+  - Run `mosDNSProxyMetrics`, `mosDNSProxyCache`, and `mosDNSProxyStats` concurrently in `mosDNSSnapshot`, share a pooled 1.5s-timeout `http.Client`, and remove the redundant non-JSON `/metrics` probe from `mosDNSProxyStats`.
+  - Stream `handleMosDNSConfigDownload` directly to the HTTP response via `streamZipDir` to avoid buffering large MosDNS directories in memory, enforce `http.MaxBytesReader` in `handleMosDNSRuleImport`, and format `Content-Disposition` with `mime.FormatMediaType` in `handleMosDNSRuleExport`.
+- **Frontend Clipboard Fallback & Dead-Code Cleanup**:
+  - Fix broken clipboard copy over LAN HTTP in MosDNS query logs and `StartupIssuesBanner`, and standardize copy actions across query logs, cache domains, startup commands, connection raw JSON, and Sing-Box controller secrets onto `copyText()` (`@/lib/clipboard`); make startup-issue copy core-agnostic.
+  - Remove unreachable `macOSRuntime` UI branches in `SettingsClient.tsx` and delete the obsolete `msf menu-bar-token` CLI command and `local_menubar_auth` backend code.
+- **Daemon & systemd Reliability**:
+  - Add 15-second `context.WithTimeout` + `exec.CommandContext` guards to async `systemctl restart/stop` calls in `handlers_daemon.go`.
+  - Append `/usr/sbin/ip link del dev mihomo 2>/dev/null` to `ExecStopPost` in `packaging/install.sh`, `packaging/systemd/msf.service`, and `cmd/msf/main.go` to clean up stale TUN interfaces on crash/stop.
+
 ## v0.2.31 - 2026-12-04
 
 ### 中文

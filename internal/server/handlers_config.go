@@ -728,9 +728,8 @@ func zipDirToFile(root, destPath string) (int64, error) {
 	return info.Size(), nil
 }
 
-func zipDir(root string) ([]byte, error) {
-	var buf bytes.Buffer
-	zw := zip.NewWriter(&buf)
+func streamZipDir(dst io.Writer, root string) error {
+	zw := zip.NewWriter(dst)
 	err := filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
 		if err != nil || d.IsDir() {
 			return err
@@ -756,9 +755,14 @@ func zipDir(root string) ([]byte, error) {
 	})
 	if err != nil {
 		_ = zw.Close()
-		return nil, err
+		return err
 	}
-	if err := zw.Close(); err != nil {
+	return zw.Close()
+}
+
+func zipDir(root string) ([]byte, error) {
+	var buf bytes.Buffer
+	if err := streamZipDir(&buf, root); err != nil {
 		return nil, err
 	}
 	return buf.Bytes(), nil
