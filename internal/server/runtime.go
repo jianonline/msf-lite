@@ -130,31 +130,16 @@ func (a *App) migrateSetupProxyModeForRuntime(cfg *SetupConfig) (bool, error) {
 		return false, nil
 	}
 	storedMode := strings.TrimSpace(cfg.LinuxProxyMode)
-	storedAutoSetDNS := cfg.AutoSetDNS
-	storedInterface := strings.TrimSpace(cfg.SelectedInterface)
 	cfg.defaults()
-	isDocker := IsDockerRuntime()
-	isMacOS := IsMacOSRuntime()
-	if !isDocker && !isMacOS {
+	if !IsDockerRuntime() {
 		return false, nil
 	}
 	cfg.LinuxProxyMode = "tun"
-	if isMacOS {
-		cfg.AutoSetDNS = true
-		normalizeSetupInterfaceForRuntime(cfg)
-	}
-	modeChanged := !isTUNProxyMode(storedMode)
-	dnsChanged := isMacOS && !storedAutoSetDNS
-	interfaceChanged := isMacOS && strings.TrimSpace(cfg.SelectedInterface) != storedInterface
-	if !modeChanged && !dnsChanged && !interfaceChanged {
+	if isTUNProxyMode(storedMode) {
 		return false, nil
 	}
 	if _, err := a.DB.Exec(`update system_setups set linux_proxy_mode='tun',auto_set_dns=?,selected_interface=?,updated_at=? where id=(select id from system_setups order by id desc limit 1)`, cfg.AutoSetDNS, cfg.SelectedInterface, nowString()); err != nil {
-		platform := "Docker"
-		if isMacOS {
-			platform = "macOS"
-		}
-		return false, fmt.Errorf("failed to migrate %s network settings to TUN: %w", platform, err)
+		return false, fmt.Errorf("failed to migrate Docker network settings to TUN: %w", err)
 	}
 	return true, nil
 }
@@ -188,7 +173,7 @@ func (a *App) latestSetupConfig() (SetupConfig, bool) {
 }
 
 func shouldRestoreNFT(cfg SetupConfig) bool {
-	return !IsDockerRuntime() && !IsMacOSRuntime() && isNFTProxyMode(cfg.LinuxProxyMode)
+	return !IsDockerRuntime() && isNFTProxyMode(cfg.LinuxProxyMode)
 }
 
 func (a *App) currentLinuxProxyMode() string {

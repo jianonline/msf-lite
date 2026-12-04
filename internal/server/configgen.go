@@ -82,7 +82,7 @@ func (c *SetupConfig) defaults() {
 		c.FakeIPRangeV6 = defaultFakeIPv6Prefix
 	}
 	if c.LinuxProxyMode == "" {
-		if IsDockerRuntime() || IsMacOSRuntime() {
+		if IsDockerRuntime() {
 			c.LinuxProxyMode = "tun"
 		} else {
 			c.LinuxProxyMode = "nft"
@@ -93,11 +93,6 @@ func (c *SetupConfig) defaults() {
 	}
 	c.ProxyCore = normalizeProxyCore(c.ProxyCore)
 	c.MosDNSEnabled = true
-	if IsMacOSRuntime() {
-		// The macOS daemon owns DNS while TUN is active and restores the
-		// captured system configuration on a full stop.
-		c.AutoSetDNS = true
-	}
 }
 
 func isTUNProxyMode(mode string) bool {
@@ -124,7 +119,7 @@ func (a *App) ensureDefaultConfigs() error {
 		SelectedInterface: selectedInterface,
 		MihomoCoreType:    "meta",
 		AutoSetDNS:        true,
-		EnableIPv6:        !IsMacOSRuntime(),
+		EnableIPv6:        true,
 		ProxyCore:         "mihomo",
 		MosDNSEnabled:     true,
 	}
@@ -178,7 +173,6 @@ func (a *App) ensureDefaultConfigs() error {
 
 func (a *App) writeGeneratedConfigs(cfg SetupConfig) error {
 	cfg.defaults()
-	normalizeSetupInterfaceForRuntime(&cfg)
 	if err := a.ensureRuntimeTemplateDefaults(true); err != nil {
 		return err
 	}
@@ -532,9 +526,7 @@ func (a *App) renderSingBoxJSON(cfg SetupConfig) string {
 		}
 		// Keep Linux TUN interface name aligned with Mihomo and docker_host_tun_route.go
 		// since only one proxy core runs at a time.
-		if !IsMacOSRuntime() {
-			tunInbound["interface_name"] = dockerHostTunInterface
-		}
+		tunInbound["interface_name"] = dockerHostTunInterface
 		inbounds = append(inbounds, tunInbound)
 	} else {
 		inbounds = append(inbounds,
@@ -847,9 +839,7 @@ func renderMihomoTunYAML(cfg SetupConfig) string {
   enable: true
   stack: system
 `)
-	if !IsMacOSRuntime() {
-		b.WriteString("  device: mihomo\n")
-	}
+	b.WriteString("  device: mihomo\n")
 	b.WriteString(`  auto-route: true
   auto-detect-interface: true
   strict-route: false

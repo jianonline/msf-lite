@@ -81,12 +81,15 @@ export default function ServiceConfigPage() {
   const [selectedPath, setSelectedPath] = useState("");
   const [content, setContent] = useState("");
   const [loading, setLoading] = useState(true);
+  const [loadingFile, setLoadingFile] = useState(false);
   const [saving, setSaving] = useState(false);
   const [mobilePane, setMobilePane] = useState<"tree" | "editor">("tree");
   const [service, setService] = useState<ServiceInfo | undefined>();
   const [serviceBusy, setServiceBusy] = useState(false);
   const uploadRef = useRef<HTMLInputElement | null>(null);
   const treeInitialized = useRef(false);
+  const loadFileSeqRef = useRef(0);
+  const loadFileAbortRef = useRef<AbortController | null>(null);
   const { toasts, showToast } = useToaster();
 
   const fileCount = useMemo(() => countConfigFiles(tree), [tree]);
@@ -108,11 +111,27 @@ export default function ServiceConfigPage() {
   }, []);
 
   const loadFile = useCallback(async (path?: string) => {
-    const query = path ? `?path=${encodeURIComponent(path)}` : "";
-    const payload = await api(`/api/v1/mosdns/config/file${query}`);
-    const data = apiData<{ content?: string; path?: string }>(payload, payload as { content?: string; path?: string });
-    setSelectedPath(data?.path || path || "config.yaml");
-    setContent(String(data?.content || ""));
+    loadFileAbortRef.current?.abort();
+    const controller = new AbortController();
+    loadFileAbortRef.current = controller;
+    const seq = ++loadFileSeqRef.current;
+    setLoadingFile(true);
+    try {
+      const query = path ? `?path=${encodeURIComponent(path)}` : "";
+      const payload = await api(`/api/v1/mosdns/config/file${query}`, { signal: controller.signal });
+      if (seq !== loadFileSeqRef.current || controller.signal.aborted) return;
+      const data = apiData<{ content?: string; path?: string }>(payload, payload as { content?: string; path?: string });
+      setSelectedPath(data?.path || path || "config.yaml");
+      setContent(String(data?.content || ""));
+    } finally {
+      if (seq === loadFileSeqRef.current) {
+        setLoadingFile(false);
+      }
+    }
+  }, []);
+
+  useEffect(() => () => {
+    loadFileAbortRef.current?.abort();
   }, []);
 
   const loadAll = useCallback(async () => {
@@ -267,7 +286,7 @@ export default function ServiceConfigPage() {
               </GlassButton>
               <GlassButton
                 onClick={saveFile}
-                disabled={saving || !selectedPath}
+                disabled={saving || loading || loadingFile || !selectedPath}
                 variant="primary"
                 className="h-8 px-2.5 text-xs"
               >
@@ -310,9 +329,11 @@ export default function ServiceConfigPage() {
                       })}
                       onSelect={(node) => {
                         const path = node.path || node.name || "";
-                        setSelectedPath(path);
                         setMobilePane("editor");
-                        void loadFile(path).catch((error) => showToast(error instanceof Error ? error.message : "文件读取失败"));
+                        void loadFile(path).catch((error) => {
+                          if (error instanceof DOMException && error.name === "AbortError") return;
+                          showToast(error instanceof Error ? error.message : "文件读取失败");
+                        });
                       }}
                     />
                   ) : (

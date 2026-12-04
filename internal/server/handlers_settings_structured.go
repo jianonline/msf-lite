@@ -291,11 +291,6 @@ func applySetupStringDefaults(cfg *SetupConfig) {
 		cfg.NFTProxyPolicy = "direct_default"
 	}
 	cfg.ProxyCore = normalizeProxyCore(cfg.ProxyCore)
-	if IsMacOSRuntime() {
-		cfg.LinuxProxyMode = "tun"
-		cfg.AutoSetDNS = true
-		normalizeSetupInterfaceForRuntime(cfg)
-	}
 }
 
 func (a *App) applyStructuredAppearance(raw map[string]any) error {

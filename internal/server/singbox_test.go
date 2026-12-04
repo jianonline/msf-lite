@@ -295,18 +295,16 @@ func TestSingBoxCustomModeProtectionAndConversion(t *testing.T) {
 		t.Fatalf("expected route.default_domain_resolver=mosdns-local, got %v", routeCfg["default_domain_resolver"])
 	}
 	// Check Linux TUN interface_name unified to dockerHostTunInterface ("mihomo")
-	if !IsMacOSRuntime() {
-		foundUnifiedTUN := false
-		if inbs, ok := doc["inbounds"].([]any); ok {
-			for _, item := range inbs {
-				if m, ok := item.(map[string]any); ok && m["type"] == "tun" && m["interface_name"] == dockerHostTunInterface {
-					foundUnifiedTUN = true
-				}
+	foundUnifiedTUN := false
+	if inbs, ok := doc["inbounds"].([]any); ok {
+		for _, item := range inbs {
+			if m, ok := item.(map[string]any); ok && m["type"] == "tun" && m["interface_name"] == dockerHostTunInterface {
+				foundUnifiedTUN = true
 			}
 		}
-		if !foundUnifiedTUN {
-			t.Fatalf("expected tun inbound interface_name=%q, got inbounds=%v", dockerHostTunInterface, doc["inbounds"])
-		}
+	}
+	if !foundUnifiedTUN {
+		t.Fatalf("expected tun inbound interface_name=%q, got inbounds=%v", dockerHostTunInterface, doc["inbounds"])
 	}
 }
 
@@ -433,7 +431,7 @@ func TestSingBoxHardeningFixes(t *testing.T) {
 		return nil, nil
 	}
 	app.cleanupStaleTunInterface(context.Background())
-	if runtime.GOOS == "linux" && !IsMacOSRuntime() && !delCalled {
+	if runtime.GOOS == "linux" && !delCalled {
 		t.Fatalf("expected cleanupStaleTunInterface to invoke ip link del dev %s", dockerHostTunInterface)
 	}
 

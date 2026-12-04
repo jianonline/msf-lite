@@ -70,6 +70,11 @@ func (a *App) handleMosDNSRuleSourceCreate(w http.ResponseWriter, r *http.Reques
 		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
 		return
 	}
+	req.ID = strings.TrimSpace(req.ID)
+	if req.ID != "" && !validMosDNSRuleSourceID(req.ID) {
+		writeError(w, http.StatusBadRequest, "bad_request", "invalid rule source id")
+		return
+	}
 	req.normalizeForCreate(r.URL.Query().Get("source_type"))
 	if req.Name == "" || req.URL == "" {
 		writeError(w, http.StatusBadRequest, "bad_request", "name and url are required")
@@ -294,22 +299,28 @@ func (a *App) downloadMosDNSRuleSourceArtifact(source mosDNSRuleSource) (mosDNSR
 	if err != nil {
 		return source, err
 	}
-	tmp := filepath.Join(a.DataDir, "data", "rule-source-downloads", source.ID+".download")
+	downloadDir := filepath.Join(a.DataDir, "data", "rule-source-downloads")
+	if err := os.MkdirAll(downloadDir, 0755); err != nil {
+		return source, err
+	}
+	tmpFile, err := os.CreateTemp(downloadDir, "rule-*.download")
+	if err != nil {
+		return source, err
+	}
+	tmp := tmpFile.Name()
+	_ = tmpFile.Close()
+	defer os.Remove(tmp)
 	if err := a.downloadFile(source.URL, tmp, nil); err != nil {
-		_ = os.Remove(tmp)
 		return source, err
 	}
 	ruleCount, err := prepareMosDNSRuleSourceArtifact(tmp, source.SourceType, source.Type)
 	if err != nil {
-		_ = os.Remove(tmp)
 		return source, err
 	}
 	if err := os.MkdirAll(filepath.Dir(dst), 0755); err != nil {
-		_ = os.Remove(tmp)
 		return source, err
 	}
 	if err := moveFile(tmp, dst); err != nil {
-		_ = os.Remove(tmp)
 		return source, err
 	}
 	source.LocalPath = localRel
@@ -769,6 +780,21 @@ func mosDNSRuleSourceLocalRel(s mosDNSRuleSource) string {
 		return "configs/" + files
 	}
 	return filepath.ToSlash(filepath.Join("configs/mosdns", files))
+}
+
+func validMosDNSRuleSourceID(id string) bool {
+	if id == "" || id == "." || id == ".." || len(id) > 128 {
+		return false
+	}
+	if strings.Contains(id, "..") || strings.ContainsAny(id, "/\\\r\n\t\x00") {
+		return false
+	}
+	for _, r := range id {
+		if r < 0x20 || r == 0x7f {
+			return false
+		}
+	}
+	return true
 }
 
 func safeRuleFileName(value string) string {

@@ -165,6 +165,10 @@ func mosDNSRuleSourceCompatMap(source mosDNSRuleSource, geosite bool) map[string
 }
 
 func (a *App) createCompatRuleSource(req mosDNSRuleSource) (mosDNSRuleSource, int, error) {
+	req.ID = strings.TrimSpace(req.ID)
+	if req.ID != "" && !validMosDNSRuleSourceID(req.ID) {
+		return req, http.StatusBadRequest, fmt.Errorf("invalid rule source id")
+	}
 	req.normalizeForCreate(req.SourceType)
 	if req.Name == "" || req.URL == "" {
 		return req, http.StatusBadRequest, fmt.Errorf("name and url are required")

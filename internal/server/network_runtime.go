@@ -86,9 +86,6 @@ func (a *App) performNetworkRuntimeAction(ctx context.Context, action string) er
 	if err := validateSetupProxyMode(cfg); err != nil {
 		return err
 	}
-	if IsMacOSRuntime() && !isTUNProxyMode(cfg.LinuxProxyMode) {
-		return errors.New("macOS 仅支持 TUN 模式")
-	}
 
 	switch action {
 	case "enable":
@@ -150,9 +147,17 @@ func (a *App) enableNetworkRuntimeLocked(ctx context.Context, cfg SetupConfig, d
 	return nil
 }
 
+func (a *App) mosDNSRequiredForRuntime() bool {
+	if cfg, ok := a.latestSetupConfig(); ok {
+		return cfg.MosDNSEnabled
+	}
+	return true
+}
+
 func (a *App) disableNetworkRuntimeLocked(ctx context.Context) error {
 	core := a.activeProxyCore()
-	if !a.Services.Status(core).Running || !a.Services.Status("mosdns").Running {
+	mosdnsOK := !a.mosDNSRequiredForRuntime() || a.Services.Status("mosdns").Running
+	if !a.Services.Status(core).Running || !mosdnsOK {
 		return errors.New("数据面尚未完整运行，无法切换到 LAN 直连保活")
 	}
 	if core == "mihomo" || core == "singbox" {
@@ -257,15 +262,18 @@ func (a *App) networkRuntimeSnapshot(ctx context.Context) map[string]any {
 	}
 	desired := a.networkRuntimeDesired()
 	transition, lastError := a.networkRuntimeState()
+	mosdnsRequired := a.mosDNSRequiredForRuntime()
+	dataPlaneReady := proxyStatus.Running && (!mosdnsRequired || mosdns.Running)
+	dataPlanePartial := proxyStatus.Running || (mosdnsRequired && mosdns.Running)
 	effective := runtimeStateStopped
 	switch {
 	case transition != "":
 		effective = transition
-	case mosdns.Running && proxyStatus.Running && desired == runtimeStateDirect:
+	case dataPlaneReady && desired == runtimeStateDirect:
 		effective = runtimeStateDirect
-	case mosdns.Running && proxyStatus.Running:
+	case dataPlaneReady:
 		effective = runtimeStateEnabled
-	case mosdns.Running || proxyStatus.Running:
+	case dataPlanePartial:
 		effective = "degraded"
 	}
 	trafficRaw := a.mihomoTrafficCachedPayload()

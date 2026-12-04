@@ -105,6 +105,7 @@ jobs:
       - name: Build and verify Linux and Unraid assets
         run: |
           make release-assets \
+            SKIP_NPM_CI=1 \
             VERSION=${{ needs.source.outputs.version }} \
             RELEASE_TAG=${{ needs.source.outputs.tag }} \
             GITHUB_REPO=${{ github.repository }} \

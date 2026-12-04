@@ -26,6 +26,7 @@ import { ModalViewport } from "@/components/liquid-glass/ModalViewport";
 import { useToaster, ToastStack } from "@/components/Toaster";
 const YamlEditor = lazy(() => import("@/components/mihomo/YamlEditor").then((module) => ({ default: module.YamlEditor })));
 import { api, apiList, formatBytes, formatPercent } from "@/lib/api";
+import { copyText } from "@/lib/clipboard";
 import { cn } from "@/lib/utils";
 
 const DEFAULT_PATH = "configs/mihomo/config.yaml";
@@ -182,6 +183,8 @@ export default function MihomoConfigPage() {
   const [suggestedName, setSuggestedName] = useState("user_config_0.yaml");
   const [saveDialog, setSaveDialog] = useState<SaveDialogState | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+  const loadConfigSeqRef = useRef(0);
+  const loadConfigAbortRef = useRef<AbortController | null>(null);
 
   const running = isRunning(status);
   const activeUserPath = useMemo(() => {
@@ -245,20 +248,33 @@ export default function MihomoConfigPage() {
   }, [showToast]);
 
   const loadConfig = useCallback(async (nextPath = DEFAULT_PATH) => {
+    loadConfigAbortRef.current?.abort();
+    const controller = new AbortController();
+    loadConfigAbortRef.current = controller;
+    const seq = ++loadConfigSeqRef.current;
     setLoading(true);
     try {
-      const payload = await api<any>(`/api/v1/mihomo/config?path=${encodeURIComponent(nextPath)}`);
+      const payload = await api<any>(`/api/v1/mihomo/config?path=${encodeURIComponent(nextPath)}`, { signal: controller.signal });
+      if (seq !== loadConfigSeqRef.current || controller.signal.aborted) return;
       const raw = String(payload.content ?? "");
       setPath(String(payload.path || nextPath || DEFAULT_PATH));
       setContent(raw);
       setDirty(false);
       setWarnings([]);
     } catch (err) {
+      if (err instanceof DOMException && err.name === "AbortError") return;
+      if (seq !== loadConfigSeqRef.current) return;
       showToast(err instanceof Error ? err.message : String(err));
     } finally {
-      setLoading(false);
+      if (seq === loadConfigSeqRef.current) {
+        setLoading(false);
+      }
     }
   }, [showToast]);
+
+  useEffect(() => () => {
+    loadConfigAbortRef.current?.abort();
+  }, []);
 
   const reloadAll = useCallback(async (preferredPath?: string) => {
     const [filesResult, modeResult] = await Promise.all([loadFiles(), loadMode()]);
@@ -418,8 +434,12 @@ export default function MihomoConfigPage() {
   }, [content, path, showToast]);
 
   const copy = useCallback(async () => {
-    await navigator.clipboard.writeText(content);
-    showToast("配置已复制");
+    try {
+      await copyText(content);
+      showToast("配置已复制");
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "复制失败");
+    }
   }, [content, showToast]);
 
   const download = useCallback(() => {

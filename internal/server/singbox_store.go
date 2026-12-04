@@ -693,7 +693,11 @@ func (a *App) syncSingBoxFromMihomoIfEmpty(ctx context.Context) {
 // applyManagedSingBoxConfig regenerates configs/singbox/config.json from the
 // current SetupConfig + independent node/rule stores when not protected.
 func (a *App) applyManagedSingBoxConfig(ctx context.Context, restart bool) error {
-	if a.singboxConfigProtected() {
+	return a.applyManagedSingBoxConfigWithForce(ctx, restart, false)
+}
+
+func (a *App) applyManagedSingBoxConfigWithForce(ctx context.Context, restart, force bool) error {
+	if !force && a.singboxConfigProtected() {
 		return nil
 	}
 	cfg, ok := a.latestSetupConfig()

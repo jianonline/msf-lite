@@ -34,18 +34,6 @@ func IsDockerRuntime() bool {
 	return false
 }
 
-func IsMacOSRuntime() bool {
-	if runtime.GOOS != "darwin" {
-		return false
-	}
-	switch strings.ToLower(strings.TrimSpace(os.Getenv("MSF_RUNTIME"))) {
-	case "macos", "darwin", "macos-daemon":
-		return true
-	default:
-		return false
-	}
-}
-
 func DockerCleanupNetworkOnExit() bool {
 	value := strings.ToLower(strings.TrimSpace(os.Getenv("MSF_DOCKER_CLEANUP_NETWORK_ON_EXIT")))
 	return value == "" || value == "1" || value == "true" || value == "yes" || value == "on"

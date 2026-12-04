@@ -14,20 +14,55 @@ $defaults = [
 
 function msf_load_cfg($path, $defaults) {
   $cfg = $defaults;
+  $allowedKeys = ["ENABLED", "HOST", "PORT", "DATA_DIR"];
   if (!is_file($path)) {
     return $cfg;
   }
   foreach (file($path, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) as $line) {
-    if (!preg_match('/^([A-Z_]+)="(.*)"$/', trim($line), $m)) {
+    $trimmed = trim($line);
+    if ($trimmed === "" || $trimmed[0] === "#") {
       continue;
     }
-    $cfg[$m[1]] = stripcslashes($m[2]);
+    if (preg_match("/^([A-Z_]+)='(.*)'$/", $trimmed, $m)) {
+      if (in_array($m[1], $allowedKeys, true)) {
+        $cfg[$m[1]] = str_replace("'\\''", "'", $m[2]);
+      }
+      continue;
+    }
+    if (preg_match('/^([A-Z_]+)="(.*)"$/', $trimmed, $m)) {
+      if (in_array($m[1], $allowedKeys, true)) {
+        $cfg[$m[1]] = stripcslashes($m[2]);
+      }
+    }
   }
   return $cfg;
 }
 
 function msf_quote($value) {
-  return '"' . addcslashes($value, "\\\"") . '"';
+  return "'" . str_replace("'", "'\\''", (string)$value) . "'";
+}
+
+function msf_valid_host($host) {
+  if ($host === "" || strlen($host) > 253 || preg_match('/[\x00-\x1f\x7f\s]/', $host)) {
+    return false;
+  }
+  if (filter_var($host, FILTER_VALIDATE_IP) !== false) {
+    return true;
+  }
+  return preg_match('/^[A-Za-z0-9](?:[A-Za-z0-9.-]{0,251}[A-Za-z0-9])?$/', $host) === 1;
+}
+
+function msf_valid_data_dir($dir) {
+  if ($dir === "" || strlen($dir) > 512 || preg_match('/[\x00-\x1f\x7f]/', $dir)) {
+    return false;
+  }
+  if (preg_match('#^/[A-Za-z0-9._/\-]+$#', $dir) !== 1) {
+    return false;
+  }
+  if (preg_match('#(^|/)\.\.(/|$)#', $dir) === 1) {
+    return false;
+  }
+  return true;
 }
 
 function msf_save_cfg($path, $cfg) {
@@ -56,19 +91,40 @@ $cfg = msf_load_cfg($cfgPath, $defaults);
 $message = "";
 
 if ($_SERVER["REQUEST_METHOD"] === "POST") {
-  $cfg["ENABLED"] = isset($_POST["enabled"]) && $_POST["enabled"] === "yes" ? "yes" : "no";
-  $cfg["HOST"] = preg_replace('/[^0-9A-Za-z\.\:\-]/', '', $_POST["host"] ?? $defaults["HOST"]);
-  $port = (int)($_POST["port"] ?? $defaults["PORT"]);
-  $cfg["PORT"] = (string)max(1, min(65535, $port));
-  $dataDir = trim($_POST["data_dir"] ?? $defaults["DATA_DIR"]);
-  $cfg["DATA_DIR"] = $dataDir !== "" ? $dataDir : $defaults["DATA_DIR"];
-  msf_save_cfg($cfgPath, $cfg);
+  $enabled = isset($_POST["enabled"]) && $_POST["enabled"] === "yes" ? "yes" : "no";
+  $host = trim((string)($_POST["host"] ?? $defaults["HOST"]));
+  $portRaw = trim((string)($_POST["port"] ?? $defaults["PORT"]));
+  $dataDir = trim((string)($_POST["data_dir"] ?? $defaults["DATA_DIR"]));
+  $action = (string)($_POST["action"] ?? "save");
 
-  $action = $_POST["action"] ?? "save";
-  if (in_array($action, ["start", "stop", "restart"], true)) {
-    $message = msf_rc($rcPath, $action);
+  $errors = [];
+  if (!msf_valid_host($host)) {
+    $errors[] = "Invalid listen host";
+  }
+  if (!preg_match('/^[0-9]+$/', $portRaw) || (int)$portRaw < 1 || (int)$portRaw > 65535) {
+    $errors[] = "Invalid listen port (must be 1-65535)";
+  }
+  if (!msf_valid_data_dir($dataDir)) {
+    $errors[] = "Invalid data directory (must be an absolute path using only letters, digits, ., _, -, / without '..')";
+  }
+  if (!in_array($action, ["save", "start", "stop", "restart"], true)) {
+    $errors[] = "Invalid action";
+  }
+
+  if (count($errors) > 0) {
+    $message = "Error: " . implode("; ", $errors);
   } else {
-    $message = "Settings saved";
+    $cfg["ENABLED"] = $enabled;
+    $cfg["HOST"] = $host;
+    $cfg["PORT"] = (string)(int)$portRaw;
+    $cfg["DATA_DIR"] = $dataDir;
+    msf_save_cfg($cfgPath, $cfg);
+
+    if (in_array($action, ["start", "stop", "restart"], true)) {
+      $message = msf_rc($rcPath, $action);
+    } else {
+      $message = "Settings saved";
+    }
   }
 }
 

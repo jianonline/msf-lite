@@ -1,4 +1,4 @@
-.PHONY: dev build frontend import-web package release-package release-assets checksums verify-release-source verify-release-assets unraid test test-dns-fixture test-e2e-ipv6 audit-compliance clean
+.PHONY: dev build frontend import-web package package-bin release-package release-package-bin release-assets checksums verify-release-source verify-release-assets unraid unraid-pkg test test-dns-fixture test-e2e-ipv6 audit-compliance clean
 
 APP_NAME := msf
 DIST := dist
@@ -28,7 +28,7 @@ LDFLAGS := -s -w \
 	-X main.buildTime=$(BUILD_TIME)
 
 frontend:
-	cd web && npm ci && npm run build
+	cd web && $(if $(filter 1 true yes,$(SKIP_NPM_CI)),,npm ci && )npm run build
 
 import-web:
 	@tmp=$$(mktemp -d); \
@@ -47,7 +47,9 @@ import-web:
 
 build: package
 
-package: frontend
+package: frontend package-bin
+
+package-bin:
 	mkdir -p $(DIST)
 	CGO_ENABLED=0 GOOS=$(GOOS) GOARCH=$(GOARCH) go build -buildvcs=true -trimpath -ldflags '$(LDFLAGS)' -o $(BIN) ./cmd/msf
 	rm -rf $(PACKAGE_DIR)
@@ -67,17 +69,21 @@ verify-release-source:
 	@test "$(BUILD_DIRTY)" = "false" || { echo "release builds require a clean worktree" >&2; git status --short >&2; exit 1; }
 	@test "$$(git rev-parse --verify '$(RELEASE_TAG)^{commit}' 2>/dev/null)" = "$(GIT_COMMIT)" || { echo "$(RELEASE_TAG) must exist and point at HEAD $(GIT_COMMIT)" >&2; exit 1; }
 
-release-package: verify-release-source package
+release-package: verify-release-source frontend release-package-bin
+
+release-package-bin: verify-release-source package-bin
 	@go version -m $(BIN) | grep -q 'vcs.modified=false' || { echo "$(BIN) was built with vcs.modified=true" >&2; exit 1; }
 
-release-assets: verify-release-source
-	$(MAKE) release-package VERSION=$(VERSION) RELEASE_TAG=$(RELEASE_TAG) GOOS=linux GOARCH=amd64 BUILD_TIME=$(BUILD_TIME)
-	$(MAKE) release-package VERSION=$(VERSION) RELEASE_TAG=$(RELEASE_TAG) GOOS=linux GOARCH=arm64 BUILD_TIME=$(BUILD_TIME)
-	$(MAKE) unraid VERSION=$(VERSION) UNRAID_VERSION=$(VERSION) RELEASE_TAG=$(RELEASE_TAG) BUILD_TIME=$(BUILD_TIME)
+release-assets: verify-release-source frontend
+	$(MAKE) release-package-bin VERSION=$(VERSION) RELEASE_TAG=$(RELEASE_TAG) GOOS=linux GOARCH=amd64 BUILD_TIME=$(BUILD_TIME)
+	$(MAKE) release-package-bin VERSION=$(VERSION) RELEASE_TAG=$(RELEASE_TAG) GOOS=linux GOARCH=arm64 BUILD_TIME=$(BUILD_TIME)
+	$(MAKE) unraid-pkg VERSION=$(VERSION) UNRAID_VERSION=$(VERSION) RELEASE_TAG=$(RELEASE_TAG) BUILD_TIME=$(BUILD_TIME)
 	$(MAKE) checksums VERSION=$(VERSION)
 	$(MAKE) verify-release-assets VERSION=$(VERSION) RELEASE_TAG=$(RELEASE_TAG)
 
-unraid: package
+unraid: package unraid-pkg
+
+unraid-pkg:
 	APP_NAME=$(APP_NAME) VERSION=$(VERSION) UNRAID_VERSION=$(UNRAID_VERSION) GITHUB_REPO=$(GITHUB_REPO) RELEASE_TAG=$(RELEASE_TAG) DIST=$(DIST) packaging/unraid/build-unraid.sh
 
 checksums:

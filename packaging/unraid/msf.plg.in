@@ -39,8 +39,8 @@ fi
 chmod 0755 /etc/rc.d/rc.msf 2>/dev/null || true
 chmod 0755 /usr/local/emhttp/plugins/msf/event/started 2>/dev/null || true
 chmod 0755 /usr/local/emhttp/plugins/msf/event/stopping_svcs 2>/dev/null || true
-if grep -q '^ENABLED="yes"' "$cfg" && [ -x /etc/rc.d/rc.msf ]; then
-  nohup /etc/rc.d/rc.msf start >/dev/null 2>&1 &
+if grep -Eq "^ENABLED=['\"]?yes['\"]?$" "$cfg" && [ -x /etc/rc.d/rc.msf ]; then
+  nohup /etc/rc.d/rc.msf restart >/dev/null 2>&1 &
 fi
       ]]>
     </INLINE>

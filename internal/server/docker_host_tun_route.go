@@ -197,7 +197,7 @@ func fakeIPRouteSource(cidr string) (string, bool) {
 // shared by Mihomo and Sing-Box) when no proxy core is running, preventing
 // EBUSY / device-exists failures after SIGKILL or core crashes.
 func (a *App) cleanupStaleTunInterface(ctx context.Context) {
-	if runtime.GOOS != "linux" || IsMacOSRuntime() {
+	if runtime.GOOS != "linux" {
 		return
 	}
 	if ctx == nil {

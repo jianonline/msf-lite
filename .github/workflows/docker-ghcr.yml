@@ -10,6 +10,11 @@ on:
         description: "Release tag to build and push to GHCR (e.g. v0.2.1)"
         required: true
         type: string
+      push_latest:
+        description: "Also update the :latest tag (only allowed for stable vX.Y.Z tags)"
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -53,11 +58,25 @@ jobs:
           }
           version="${target_tag#v}"
           build_time="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          is_latest="false"
+          if [[ "$target_tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            if [[ "${GITHUB_EVENT_NAME}" == "workflow_dispatch" ]]; then
+              if [[ "${{ inputs.push_latest }}" == "true" ]]; then
+                is_latest="true"
+              fi
+            else
+              latest_stable="$(git tag -l 'v*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1)"
+              if [[ -z "$latest_stable" || "$target_tag" == "$latest_stable" ]]; then
+                is_latest="true"
+              fi
+            fi
+          fi
           {
             echo "commit=${commit}"
             echo "version=${version}"
             echo "tag=${target_tag}"
             echo "build_time=${build_time}"
+            echo "is_latest=${is_latest}"
           } >> "$GITHUB_OUTPUT"
 
       - name: Set up QEMU
@@ -80,7 +99,7 @@ jobs:
           images: ghcr.io/${{ github.repository }}
           tags: |
             type=raw,value=${{ steps.source.outputs.tag }}
-            type=raw,value=latest
+            type=raw,value=latest,enable=${{ steps.source.outputs.is_latest }}
           labels: |
             org.opencontainers.image.version=${{ steps.source.outputs.version }}
             org.opencontainers.image.revision=${{ steps.source.outputs.commit }}

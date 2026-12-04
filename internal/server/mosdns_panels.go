@@ -53,12 +53,25 @@ func (a *App) mosDNSSnapshot(limit int) map[string]any {
 	entries := a.mosDNSQueryDataset(limit)
 	audit := a.mosDNSAuditStats(entries)
 	cache := mosDNSCacheSummary(entries)
-	metrics, metricsOK := a.mosDNSProxyMetrics()
-	cacheCounters := mosDNSMetricCacheCounters(metrics)
-	if metricsOK && len(cacheCounters) > 0 {
-		cache = mosDNSCacheSummaryFromRows(a.mosDNSCacheOverviewRows(cacheCounters, entries))
+	var (
+		metrics       map[string]any
+		metricsOK     bool
+		remoteCache   map[string]any
+		remoteCacheOK bool
+		remoteStats   map[string]any
+		remoteOK      bool
+	)
+	if st.Running {
+		metrics, metricsOK = a.mosDNSProxyMetrics()
+		remoteCache, remoteCacheOK = a.mosDNSProxyCache()
+		remoteStats, remoteOK = a.mosDNSProxyStats()
 	}
-	if remoteCache, ok := a.mosDNSProxyCache(); ok {
+	cacheCounters := mosDNSMetricCacheCounters(metrics)
+	overviewRows := a.mosDNSCacheOverviewRows(cacheCounters, entries)
+	if metricsOK && len(cacheCounters) > 0 {
+		cache = mosDNSCacheSummaryFromRows(overviewRows)
+	}
+	if remoteCacheOK {
 		if summary, ok := remoteCache["summary"].(map[string]any); ok {
 			cache = summary
 		} else {
@@ -67,7 +80,6 @@ func (a *App) mosDNSSnapshot(limit int) map[string]any {
 	}
 	upstreamSummary := a.mosDNSUpstreamStats(entries)
 	upstreamRows := anyMapSlice(upstreamSummary["upstreams"])
-	remoteStats, remoteOK := a.mosDNSProxyStats()
 	queryCount := len(entries)
 	if remoteOK {
 		if v, ok := firstNumeric(remoteStats, "query_count", "total_queries", "queries", "total"); ok {
@@ -82,19 +94,22 @@ func (a *App) mosDNSSnapshot(limit int) map[string]any {
 	if cacheEntries == nil {
 		cacheEntries = cache["size"]
 	}
-	detailedCache := map[string]any{
-		"summary": cache,
-		"entries": mosDNSCacheRows(entries),
-		"items":   mosDNSCacheRows(entries),
-		"caches":  a.mosDNSCacheOverviewRows(cacheCounters, entries),
-	}
-	if remoteCache, ok := a.mosDNSProxyCache(); ok {
+	var detailedCache map[string]any
+	if remoteCacheOK {
 		detailedCache = remoteCache
 		if _, ok := detailedCache["summary"]; !ok {
 			detailedCache["summary"] = cache
 		}
 		if _, ok := detailedCache["caches"]; !ok {
-			detailedCache["caches"] = a.mosDNSCacheOverviewRows(cacheCounters, entries)
+			detailedCache["caches"] = overviewRows
+		}
+	} else {
+		cacheRows := mosDNSCacheRows(entries)
+		detailedCache = map[string]any{
+			"summary": cache,
+			"entries": cacheRows,
+			"items":   cacheRows,
+			"caches":  overviewRows,
 		}
 	}
 	stats := map[string]any{

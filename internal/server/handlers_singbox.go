@@ -687,7 +687,7 @@ func (a *App) handleSingBoxConfigModeSet(w http.ResponseWriter, r *http.Request)
 	}
 	a.setSingBoxConfigMode(mode)
 	if mode == "generated" {
-		if err := a.applyManagedSingBoxConfig(r.Context(), req.Restart); err != nil {
+		if err := a.applyManagedSingBoxConfigWithForce(r.Context(), req.Restart, true); err != nil {
 			writeJSON(w, http.StatusOK, map[string]any{
 				"success": false,
 				"error":   err.Error(),

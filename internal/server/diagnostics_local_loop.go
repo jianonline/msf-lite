@@ -86,8 +86,6 @@ func (a *App) runLocalLoopDiagnostics(ctx context.Context, emit localLoopEmitter
 	}
 	if IsDockerRuntime() {
 		topology.Runtime = "docker"
-	} else if IsMacOSRuntime() {
-		topology.Runtime = "macos"
 	}
 
 	result := localLoopResult{
@@ -566,7 +564,7 @@ func (a *App) checkTUNInterface(cfg SetupConfig) localLoopCheck {
 	interfaces, _ := net.Interfaces()
 	for _, iface := range interfaces {
 		name := strings.ToLower(iface.Name)
-		if name == "mihomo" || (IsMacOSRuntime() && strings.HasPrefix(name, "utun")) {
+		if name == "mihomo" {
 			candidates = append(candidates, iface)
 		}
 	}

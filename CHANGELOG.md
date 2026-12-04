@@ -1,5 +1,39 @@
 # 更新日志
 
+## v0.2.28 - 2026-12-03
+
+### 中文
+
+- **Unraid 插件与 MosDNS 规则源安全加固**：
+  - 修复 Unraid 插件配置写入与加载的 Shell 注入风险：`packaging/unraid/root/usr/local/emhttp/plugins/msf/msf.page` 对 `ENABLED`/`HOST`/`PORT`/`DATA_DIR`/`action` 增加严格白名单校验并改用单引号安全转义写入；`packaging/unraid/root/etc/rc.d/rc.msf` 移除 `. "$CFG"` 直接 source，改为 POSIX `sh` 白名单逐行解析；`packaging/unraid/msf.plg.in` 安装后改为 `rc.msf restart` 使升级自动平滑重启并兼容单/双引号配置值。
+  - 修复 MosDNS 规则源创建接口（`handleMosDNSRuleSourceCreate` 与 `createCompatRuleSource`）未校验 `id` 导致的路径穿越风险：新增 `validMosDNSRuleSourceID()` 拒绝 `/`、`\`、`..`、控制字符及超长 ID，并将规则下载临时文件改用 `os.CreateTemp` 配合 `defer os.Remove` 防止固定文件名竞态与残留。
+- **Sing-Box、网络运行态与 MosDNS 性能修复**：
+  - 修复 Sing-Box 在 `custom` 保护模式下点击切回 `generated` 托管模式时被 `singboxConfigProtected()` 自动回弹覆盖回 `custom` 的 Bug：新增 `applyManagedSingBoxConfigWithForce(..., force)`，在显式切回托管模式时强制重新生成并刷新哈希。
+  - 修复禁用 MosDNS（`mosdns_enabled = false`）时网络运行态（`networkRuntimeSnapshot` / `disableNetworkRuntimeLocked`）仍强制检查 `mosdns.Running` 导致状态持续降级的问题。
+  - 优化 `mosDNSSnapshot`：MosDNS 未运行时跳过本地 HTTP 指标/缓存/统计探测，并复用同一次探测与统计行结果，消除重复请求与重复计算。
+- **移除 macOS / Darwin 运行时支持代码**：
+  - 彻底清理 `internal/server/` 中残留的 `IsMacOSRuntime()`、Darwin `networksetup`/`utun` 路由与网卡辅助函数及仅限 macOS 的单元测试，聚焦 Linux、Docker 与 Unraid 运行时。
+- **前端并发竞态修复与 CI/CD 构建优化**：
+  - 为 `/mosdns/service-config` 与 `/mihomo/config` 文件加载补充 `AbortController` 与请求序号校验，避免快速切换文件时旧响应覆盖新内容；`/mihomo/config` 改用支持 HTTP 局域网回退的 `copyText()` 复制配置。
+  - 优化 `.github/workflows/docker-ghcr.yml`：`latest` 标签仅在推送最新稳定语义版本（`vX.Y.Z`）或手动触发显式勾选 `push_latest=true` 时发布，避免预发布版或补发历史版本覆写 `latest`。
+  - 优化 `Makefile` 与 `.github/workflows/release.yml`：`release-assets` 复用单次构建的前端产物与 `dist/msf-linux-amd64` 二进制打包 Unraid 插件，避免重复执行 `npm ci` / `npm run build` / `go build`。
+
+### English
+
+- **Unraid Plugin & MosDNS Rule-Source Security Hardening**:
+  - Fix shell injection risk in Unraid plugin config handling: strictly validate `ENABLED`, `HOST`, `PORT`, `DATA_DIR`, and `action` with single-quoted writes in `msf.page`; replace `. "$CFG"` sourcing in `rc.msf` with a POSIX `sh` allowlisted line parser; switch post-install in `msf.plg.in` to `rc.msf restart` for seamless upgrades with single/double-quoted `ENABLED` matching.
+  - Reject path-traversal and invalid IDs (`/`, `\`, `..`, control chars, >128 chars) in `handleMosDNSRuleSourceCreate` and `createCompatRuleSource` via `validMosDNSRuleSourceID()`, and use `os.CreateTemp` with `defer os.Remove` for rule-source artifact downloads.
+- **Sing-Box, Network Runtime & MosDNS Efficiency Fixes**:
+  - Fix switching Sing-Box from `custom` back to `generated` config mode silently bouncing back to `custom` due to `singboxConfigProtected()` hash checks by adding `applyManagedSingBoxConfigWithForce(..., force=true)`.
+  - Respect `mosdns_enabled` in `networkRuntimeSnapshot` and `disableNetworkRuntimeLocked` so disabling MosDNS no longer keeps network runtime degraded.
+  - Skip HTTP probes in `mosDNSSnapshot` when MosDNS is stopped and reuse single-pass `remoteCache`, `overviewRows`, and `cacheRows` results.
+- **Remove macOS / Darwin Runtime Support**:
+  - Remove `IsMacOSRuntime()`, Darwin `networksetup`/`utun` runtime helpers, and macOS-only unit tests from `internal/server/`, focusing cleanly on Linux, Docker, and Unraid.
+- **Frontend Race-Condition Fixes & CI/CD Optimizations**:
+  - Guard `/mosdns/service-config` and `/mihomo/config` file loading with `AbortController` and request-sequence checks; switch `/mihomo/config` copy to `copyText()` for HTTP LAN clipboard fallback.
+  - Gate GHCR `latest` Docker tag publication in `.github/workflows/docker-ghcr.yml` to the newest stable semver tag (`vX.Y.Z`) or explicit `push_latest=true` on manual dispatch.
+  - Deduplicate frontend and `linux/amd64` builds across `release-assets` / `unraid-pkg` in `Makefile` and `.github/workflows/release.yml` via `SKIP_NPM_CI` and reused `dist/msf-linux-amd64`.
+
 ## v0.2.27 - 2026-12-03
 
 ### 中文
