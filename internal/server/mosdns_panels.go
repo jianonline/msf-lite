@@ -53,19 +53,9 @@ func (a *App) mosDNSSnapshot(limit int) map[string]any {
 	entries := a.mosDNSQueryDataset(limit)
 	audit := a.mosDNSAuditStats(entries)
 	cache := mosDNSCacheSummary(entries)
-	var (
-		metrics       map[string]any
-		metricsOK     bool
-		remoteCache   map[string]any
-		remoteCacheOK bool
-		remoteStats   map[string]any
-		remoteOK      bool
-	)
-	if st.Running {
-		metrics, metricsOK = a.mosDNSProxyMetrics()
-		remoteCache, remoteCacheOK = a.mosDNSProxyCache()
-		remoteStats, remoteOK = a.mosDNSProxyStats()
-	}
+	metrics, metricsOK := a.mosDNSProxyMetrics()
+	remoteCache, remoteCacheOK := a.mosDNSProxyCache()
+	remoteStats, remoteOK := a.mosDNSProxyStats()
 	cacheCounters := mosDNSMetricCacheCounters(metrics)
 	overviewRows := a.mosDNSCacheOverviewRows(cacheCounters, entries)
 	if metricsOK && len(cacheCounters) > 0 {
@@ -96,7 +86,10 @@ func (a *App) mosDNSSnapshot(limit int) map[string]any {
 	}
 	var detailedCache map[string]any
 	if remoteCacheOK {
-		detailedCache = remoteCache
+		detailedCache = make(map[string]any, len(remoteCache)+2)
+		for key, value := range remoteCache {
+			detailedCache[key] = value
+		}
 		if _, ok := detailedCache["summary"]; !ok {
 			detailedCache["summary"] = cache
 		}

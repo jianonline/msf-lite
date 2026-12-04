@@ -237,11 +237,13 @@ func sampleCandidateIPs(lines []string, family string, perCIDR int) []string {
 			if family == "ipv6" && !prefix.Addr().Is6() {
 				continue
 			}
-			for i := 0; i < perCIDR; i++ {
+			collected := 0
+			for attempts := 0; collected < perCIDR && attempts < perCIDR*8; attempts++ {
 				ip, err := randomIPInPrefix(prefix)
 				if err == nil && !seen[ip] {
 					seen[ip] = true
 					out = append(out, ip)
+					collected++
 				}
 			}
 			continue

@@ -1,5 +1,19 @@
 # 更新日志
 
+## v0.2.31 - 2026-12-04
+
+### 中文
+
+- 修复 `internal/cloudflareredirect/scanner.go` 中 `sampleCandidateIPs` 随机采样去重后不补抽的问题：加密随机抽到重复 IP 时样本数会不足（如期望 3 个 IPv4 只得到 2 个），导致 `TestSampleCandidateIPsIPv4AndIPv6` 偶发失败。现在按每条 CIDR 独立计数，在达到重试上限前持续补抽直到收满目标数量。
+- 修复 `internal/server/mosdns_panels.go` 中 `mosDNSSnapshot` 在本地 MosDNS 服务未运行时（`st.Running=false`）跳过 9099 API 探测的问题：v0.2.28 加入的这个门槛会让远端 API 明明可达却回退到本地日志数据（source=fallback、query_count 取本地日志条数），导致 `TestMosDNS9099TakesPriorityForQueryLogsAndOverview` 失败。现在恢复无条件探测 9099 API（API 可达即用），同时保留 v0.2.28 的单次探测与统计行复用优化。
+- 修复 `mosDNSSnapshot` 中 `detailedCache` 直接复用 `remoteCache` 引用、在缺少 `summary` 键时又把 `cache`（此时与 `remoteCache` 为同一 map）写入 `summary` 导致的 JSON 自引用循环：远端缓存响应不含 `summary` 时，overview 接口报 `json: unsupported value: encountered a cycle via map[string]interface {}` 并返回空 body。现在改为浅拷贝 `remoteCache` 后再补字段，避免成环。
+
+### English
+
+- Fix `sampleCandidateIPs` in `internal/cloudflareredirect/scanner.go` not backfilling when duplicate random IPs were deduplicated: a collision could yield fewer samples than requested (e.g. 2 IPv4 instead of 3) and make `TestSampleCandidateIPsIPv4AndIPv6` fail intermittently. It now retries per CIDR up to a cap until the requested count is collected.
+- Fix `mosDNSSnapshot` in `internal/server/mosdns_panels.go` skipping 9099 API probes when the local MosDNS service was not running (`st.Running=false`): the gate added in v0.2.28 made overview fall back to local logs (`source=fallback`, query count from local log lines) even when the remote API was reachable, breaking `TestMosDNS9099TakesPriorityForQueryLogsAndOverview`. Probes are unconditional again (use the API whenever reachable), while keeping the single-pass probe/statistics reuse from v0.2.28.
+- Fix a JSON self-reference cycle in `mosDNSSnapshot` where `detailedCache` reused the `remoteCache` map and, when `summary` was absent, wrote `cache` (the same map) into `summary`; a remote cache response without `summary` made the overview endpoint fail with `json: unsupported value: encountered a cycle via map[string]interface {}` and an empty body. It now shallow-copies `remoteCache` before adding fields.
+
 ## v0.2.30 - 2026-12-03
 
 ### 中文
