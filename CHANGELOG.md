@@ -1,5 +1,23 @@
 # 更新日志
 
+## v0.2.34 - 2026-12-04
+
+### 中文
+
+- **仪表盘 SSE 轮询与监控采集优化**：
+  - 优化 `DashboardDataProvider`：当 `/api/v1/events/monitor` SSE 实时流正常连接时，跳过 3 秒定时轮询，仅在 SSE 断开时自动降级回退，消除每分钟约 80 次冗余 HTTP 请求。
+  - 优化 `internal/server/monitor_payload.go` 的 `monitorPayload()`：单次每秒快照内复用同一份内存、磁盘、CPU 型号与本机 IP 采集结果，减少重复系统调用与 `/proc` 读取开销。
+- **Unraid 停机可靠性加固**：
+  - 为 `packaging/unraid/root/etc/rc.d/rc.msf` 的 `kill -9` 强杀兜底路径补充 `table inet msf`、fwmark 策略路由及残留 `mihomo` TUN 网卡清理，与 systemd `ExecStopPost` 保持一致。
+
+### English
+
+- **Dashboard Polling & Monitor Snapshot Efficiency**:
+  - Skip the 3-second fallback poll in `DashboardDataProvider` while the `/api/v1/events/monitor` SSE stream is connected, avoiding ~80 redundant HTTP requests per minute.
+  - Reuse a single pass of memory, disk, CPU model, and local IP collection inside `monitorPayload()` in `internal/server/monitor_payload.go` to reduce per-second syscall and `/proc` overhead.
+- **Unraid Forced-Stop Network Cleanup**:
+  - Clean up `table inet msf`, fwmark policy routes, and any leftover `mihomo` TUN interface in `packaging/unraid/root/etc/rc.d/rc.msf` when `stop_service` falls back to `kill -9`, matching systemd `ExecStopPost`.
+
 ## v0.2.33 - 2026-12-04
 
 ### 中文

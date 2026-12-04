@@ -99,7 +99,29 @@ start_service() {
   return 1
 }
 
+cleanup_network_fallback() {
+  if command -v nft >/dev/null 2>&1; then
+    nft delete table inet msf 2>/dev/null || true
+  fi
+  if command -v ip >/dev/null 2>&1; then
+    i=0
+    while [ "$i" -lt 16 ]; do
+      ip rule del fwmark 1 table 100 2>/dev/null || break
+      i=$((i + 1))
+    done
+    i=0
+    while [ "$i" -lt 16 ]; do
+      ip -6 rule del fwmark 1 table 100 2>/dev/null || break
+      i=$((i + 1))
+    done
+    ip route del local 0.0.0.0/0 dev lo table 100 2>/dev/null || true
+    ip -6 route del local ::/0 dev lo table 100 2>/dev/null || true
+    ip link del dev mihomo 2>/dev/null || true
+  fi
+}
+
 stop_service() {
+  forced_stop="0"
   if is_running; then
     "$APP" stop --config "$DATA_DIR" >/dev/null 2>&1 || true
     sleep 2
@@ -110,6 +132,10 @@ stop_service() {
   fi
   if is_running; then
     kill -9 "$(pid_value)" 2>/dev/null || true
+    forced_stop="1"
+  fi
+  if [ "$forced_stop" = "1" ]; then
+    cleanup_network_fallback
   fi
   rm -f "$PID_FILE"
   echo "msf stopped"

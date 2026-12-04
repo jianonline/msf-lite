@@ -107,7 +107,9 @@ export function DashboardDataProvider({ children }: { children: ReactNode }) {
     mountedRef.current = true;
     void refresh();
     const pollTimer = window.setInterval(() => {
-      if (document.visibilityState === "visible") void Promise.all([refreshCore(), refreshServices()]);
+      if (document.visibilityState === "visible" && !streamConnectedRef.current) {
+        void Promise.all([refreshCore(), refreshServices()]);
+      }
     }, POLL_INTERVAL_MS);
     const historyTimer = window.setInterval(() => {
       if (document.visibilityState === "visible") void refreshHistory();

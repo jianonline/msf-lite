@@ -16,10 +16,14 @@ type monitorNetworkSample struct {
 
 func (a *App) monitorPayload() map[string]any {
 	now := time.Now()
-	system := a.monitorSystemSnapshot()
-	hardware := a.monitorHardwareSnapshot()
-	resource := a.monitorResourceSnapshot()
-	network := a.monitorNetworkSnapshot(now)
+	ips := localIPs()
+	mem := readMemInfo()
+	disk := diskUsage(a.DataDir)
+	cpuModelName := cpuModel()
+	system := a.monitorSystemSnapshotWithIPs(ips)
+	hardware := a.monitorHardwareSnapshotFrom(mem, disk, cpuModelName)
+	resource := a.monitorResourceSnapshotFrom(mem, disk, cpuModelName)
+	network := a.monitorNetworkSnapshotWithIPs(now, ips)
 	services := a.enhancedServiceList()
 
 	return map[string]any{
@@ -65,6 +69,10 @@ func (a *App) monitorPayload() map[string]any {
 }
 
 func (a *App) monitorSystemSnapshot() map[string]any {
+	return a.monitorSystemSnapshotWithIPs(localIPs())
+}
+
+func (a *App) monitorSystemSnapshotWithIPs(ips []string) map[string]any {
 	uptime := readSystemUptimeSeconds()
 	platform := runtime.GOOS + "/" + runtime.GOARCH
 	return map[string]any{
@@ -73,8 +81,8 @@ func (a *App) monitorSystemSnapshot() map[string]any {
 		"os":             runtime.GOOS,
 		"arch":           runtime.GOARCH,
 		"go_version":     runtime.Version(),
-		"local_ips":      localIPs(),
-		"ips":            localIPs(),
+		"local_ips":      ips,
+		"ips":            ips,
 		"data_dir":       a.DataDir,
 		"version":        a.Version,
 		"pid":            os.Getpid(),
@@ -85,22 +93,25 @@ func (a *App) monitorSystemSnapshot() map[string]any {
 }
 
 func (a *App) monitorHardwareSnapshot() map[string]any {
-	mem := readMemInfo()
+	return a.monitorHardwareSnapshotFrom(readMemInfo(), diskUsage(a.DataDir), cpuModel())
+}
+
+func (a *App) monitorHardwareSnapshotFrom(mem map[string]uint64, disk map[string]any, cpuModelName string) map[string]any {
 	memTotal := mem["MemTotal"]
 	memAvailable := mem["MemAvailable"]
 	memUsed := uint64(0)
 	if memTotal >= memAvailable {
 		memUsed = memTotal - memAvailable
 	}
-	disk := diskUsage(a.DataDir)
 	diskTotal := uint64FromAny(disk["total"])
 	diskUsed := uint64FromAny(disk["used"])
+	v3 := supportsAMD64v3()
 	cpu := map[string]any{
-		"model":             cpuModel(),
+		"model":             cpuModelName,
 		"cores":             runtime.NumCPU(),
-		"supports_amd64v3":  supportsAMD64v3(),
-		"supportsAMD64v3":   supportsAMD64v3(),
-		"amd64v3_supported": supportsAMD64v3(),
+		"supports_amd64v3":  v3,
+		"supportsAMD64v3":   v3,
+		"amd64v3_supported": v3,
 	}
 	return map[string]any{
 		"cpu":              cpu,
@@ -130,20 +141,21 @@ func (a *App) monitorHardwareSnapshot() map[string]any {
 }
 
 func (a *App) monitorResourceSnapshot() map[string]any {
-	mem := readMemInfo()
+	return a.monitorResourceSnapshotFrom(readMemInfo(), diskUsage(a.DataDir), cpuModel())
+}
+
+func (a *App) monitorResourceSnapshotFrom(mem map[string]uint64, disk map[string]any, cpuModelName string) map[string]any {
 	memTotal := mem["MemTotal"]
 	memAvailable := mem["MemAvailable"]
 	memUsed := uint64(0)
 	if memTotal >= memAvailable {
 		memUsed = memTotal - memAvailable
 	}
-	disk := diskUsage(a.DataDir)
 	diskTotal := uint64FromAny(disk["total"])
 	diskUsed := uint64FromAny(disk["used"])
 	cpuPercent := sampleCPUPercent()
 	memPercent := percent(memUsed, memTotal)
 	diskPercent := numericAny(disk["percent"])
-	cpuModelName := cpuModel()
 	cpuCores := runtime.NumCPU()
 	hardware := map[string]any{
 		"cpu_model":    cpuModelName,
@@ -178,6 +190,10 @@ func (a *App) monitorResourceSnapshot() map[string]any {
 const monitorNetworkMinSampleInterval = 750 * time.Millisecond
 
 func (a *App) monitorNetworkSnapshot(now time.Time) map[string]any {
+	return a.monitorNetworkSnapshotWithIPs(now, localIPs())
+}
+
+func (a *App) monitorNetworkSnapshotWithIPs(now time.Time, ips []string) map[string]any {
 	interfaces := readNetworkCounters()
 	var rxTotal, txTotal uint64
 	for _, item := range interfaces {
@@ -190,7 +206,7 @@ func (a *App) monitorNetworkSnapshot(now time.Time) map[string]any {
 
 	connectionCount, mihomoDownloadTotal, mihomoUploadTotal := a.monitorMihomoConnectionSummary()
 	payload := map[string]any{
-		"local_ips":             localIPs(),
+		"local_ips":             ips,
 		"interfaces":            interfaces,
 		"rx_bytes":              rxTotal,
 		"tx_bytes":              txTotal,
