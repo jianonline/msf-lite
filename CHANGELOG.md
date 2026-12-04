@@ -1,5 +1,17 @@
 # 更新日志
 
+## v0.2.29 - 2026-12-03
+
+### 中文
+
+- 为 Docker 镜像新增 `HEALTHCHECK` 健康检查，每 30 秒通过 `http://127.0.0.1:7777/api/v1/version` 探测服务存活状态。
+- 更新 `msf` 命令行帮助输出中的中英文完整指南链接为 `jianonline/msf-lite`。
+
+### English
+
+- Add a Docker `HEALTHCHECK` instruction probing `http://127.0.0.1:7777/api/v1/version` every 30 seconds.
+- Update the bilingual CLI guide URLs in `msf` usage output to `jianonline/msf-lite`.
+
 ## v0.2.28 - 2026-12-03
 
 ### 中文

@@ -61,6 +61,8 @@ VOLUME ["/opt/msf"]
 
 EXPOSE 7777 53/tcp 53/udp 7890 7891 7892 9090 9099
 STOPSIGNAL SIGTERM
+HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
+  CMD curl -fsS http://127.0.0.1:7777/api/v1/version >/dev/null || exit 1
 
 ENTRYPOINT ["/usr/local/bin/msf"]
 CMD ["serve", "--config", "/opt/msf", "--host", "0.0.0.0", "--port", "7777"]

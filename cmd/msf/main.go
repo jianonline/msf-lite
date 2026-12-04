@@ -248,8 +248,8 @@ func printUsageTo(w io.Writer) {
   update, uninstall, and service target Linux tarball/systemd installs; use the platform manager elsewhere.
 
 完整指南 / Full guide:
-  https://github.com/scoltzero/msf/blob/main/docs/cli.md (中文)
-  https://github.com/scoltzero/msf/blob/main/docs/cli.en.md (English)
+  https://github.com/jianonline/msf-lite/blob/main/docs/cli.md (中文)
+  https://github.com/jianonline/msf-lite/blob/main/docs/cli.en.md (English)
 `)
 }
 
