@@ -523,9 +523,10 @@ func (a *App) syncSingBoxFromMihomo(ctx context.Context, fetchRemoteSubs bool) (
 							nodeStore.Subscriptions = append(nodeStore.Subscriptions, sub)
 							existingSubByURL[u] = len(nodeStore.Subscriptions) - 1
 							report.ImportedSubscriptions++
-						} else if len(cachedNodes) > 0 && len(nodeStore.Subscriptions[idx].Nodes) == 0 {
+						} else if len(cachedNodes) > 0 {
 							nodeStore.Subscriptions[idx].Nodes = cachedNodes
 							nodeStore.Subscriptions[idx].NodeCount = len(cachedNodes)
+							nodeStore.Subscriptions[idx].LastError = ""
 							nodeStore.Subscriptions[idx].UpdatedAt = nowString()
 						}
 					} else if len(cachedNodes) > 0 {
@@ -688,6 +689,148 @@ func (a *App) syncSingBoxFromMihomoIfEmpty(ctx context.Context) {
 		return
 	}
 	_, _ = a.syncSingBoxFromMihomo(ctx, false)
+}
+
+type MihomoSyncFromSingBoxReport struct {
+	ImportedSubscriptions int `json:"imported_subscriptions"`
+	ImportedManualLinks   int `json:"imported_manual_links"`
+	TotalSubscriptions    int `json:"total_subscriptions"`
+	TotalManualLinks      int `json:"total_manual_links"`
+}
+
+// syncMihomoFromSingBox merges Sing-Box subscriptions and manual share links
+// into cfg (preserving existing Mihomo entries and deduplicating by URL/line).
+func (a *App) syncMihomoFromSingBox(cfg *SetupConfig) (MihomoSyncFromSingBoxReport, error) {
+	var report MihomoSyncFromSingBoxReport
+	if a == nil || cfg == nil {
+		return report, nil
+	}
+	nodeStore := a.readSingBoxNodeStore()
+
+	// 1. Merge subscriptions
+	existingProviders := parseSubscriptionProviders(cfg.SubscriptionURLs)
+	existingURLs := make(map[string]bool, len(existingProviders))
+	usedNames := make(map[string]bool, len(existingProviders))
+	for name, rawURL := range existingProviders {
+		usedNames[strings.TrimSpace(name)] = true
+		if u := strings.TrimSpace(rawURL); u != "" {
+			existingURLs[u] = true
+		}
+	}
+	subRows := make([]string, 0, len(existingProviders)+len(nodeStore.Subscriptions))
+	for _, line := range strings.Split(cfg.SubscriptionURLs, "\n") {
+		if trimmed := strings.TrimSpace(line); trimmed != "" {
+			subRows = append(subRows, trimmed)
+		}
+	}
+	for _, sub := range nodeStore.Subscriptions {
+		u := strings.TrimSpace(sub.URL)
+		if u == "" || existingURLs[u] {
+			continue
+		}
+		baseName := strings.TrimSpace(firstNonEmpty(sub.Name, sub.ID, fmt.Sprintf("sub_%d", len(subRows)+1)))
+		baseName = strings.NewReplacer("|", "_", "\r", "", "\n", "").Replace(baseName)
+		if baseName == "" {
+			baseName = fmt.Sprintf("sub_%d", len(subRows)+1)
+		}
+		name := baseName
+		for seq := 2; usedNames[name]; seq++ {
+			name = fmt.Sprintf("%s_%d", baseName, seq)
+		}
+		row, err := formatSubscriptionURLRow(name, u)
+		if err != nil || row == "" {
+			continue
+		}
+		subRows = append(subRows, row)
+		existingURLs[u] = true
+		usedNames[name] = true
+		report.ImportedSubscriptions++
+	}
+	cfg.SubscriptionURLs = strings.Join(subRows, "\n")
+	report.TotalSubscriptions = len(subRows)
+
+	// 2. Merge manual share links
+	existingManual := map[string]bool{}
+	manualLines := make([]string, 0, len(nodeStore.ManualLinks))
+	for _, line := range strings.Split(cfg.MihomoProxies, "\n") {
+		if trimmed := strings.TrimSpace(line); trimmed != "" {
+			manualLines = append(manualLines, trimmed)
+			existingManual[trimmed] = true
+		}
+	}
+	for _, link := range nodeStore.ManualLinks {
+		trimmed := strings.TrimSpace(link)
+		if trimmed == "" || existingManual[trimmed] {
+			continue
+		}
+		manualLines = append(manualLines, trimmed)
+		existingManual[trimmed] = true
+		report.ImportedManualLinks++
+	}
+	cfg.MihomoProxies = strings.Join(manualLines, "\n")
+	report.TotalManualLinks = len(manualLines)
+
+	return report, nil
+}
+
+// syncProxyCoreOnSwitch synchronizes nodes, subscriptions, and routing config
+// from the outgoing proxy engine into the target proxy engine whenever the user
+// switches between Mihomo and Sing-Box. It returns true when Mihomo providers
+// or manual proxies in cfg were updated and need to be synced into Mihomo's
+// effective config.
+func (a *App) syncProxyCoreOnSwitch(ctx context.Context, fromCore, toCore string, cfg *SetupConfig) bool {
+	if a == nil {
+		return false
+	}
+	from := normalizeProxyCore(fromCore)
+	to := normalizeProxyCore(toCore)
+	if from == to {
+		return false
+	}
+	if from == "mihomo" && to == "singbox" {
+		if a.singboxConfigProtected() {
+			a.LogInfo("server/singbox_store.go", "切换至 Sing-Box 时处于自定义保护模式，跳过自动覆盖同步", map[string]any{
+				"from": from, "to": to,
+			})
+			return false
+		}
+		report, err := a.syncSingBoxFromMihomo(ctx, false)
+		if err != nil {
+			a.LogError("server/singbox_store.go", "切换至 Sing-Box 时从 Mihomo 同步节点与配置失败", map[string]any{
+				"from": from, "to": to, "error": err.Error(),
+			})
+			return false
+		}
+		a.LogInfo("server/singbox_store.go", "切换至 Sing-Box 时已自动从 Mihomo 同步节点与配置", map[string]any{
+			"from":                   from,
+			"to":                     to,
+			"imported_subscriptions": report.ImportedSubscriptions,
+			"imported_nodes":         report.ImportedNodes,
+			"imported_rules":         report.ImportedRules,
+			"imported_rule_sets":     report.ImportedRuleSets,
+			"warnings":               len(report.Warnings),
+		})
+		return false
+	}
+	if from == "singbox" && to == "mihomo" && cfg != nil {
+		report, err := a.syncMihomoFromSingBox(cfg)
+		if err != nil {
+			a.LogError("server/singbox_store.go", "切换至 Mihomo 时从 Sing-Box 同步节点与配置失败", map[string]any{
+				"from": from, "to": to, "error": err.Error(),
+			})
+			return false
+		}
+		a.LogInfo("server/singbox_store.go", "切换至 Mihomo 时已自动从 Sing-Box 同步节点与配置", map[string]any{
+			"from":                   from,
+			"to":                     to,
+			"imported_subscriptions": report.ImportedSubscriptions,
+			"imported_manual_links":  report.ImportedManualLinks,
+			"total_subscriptions":    report.TotalSubscriptions,
+			"total_manual_links":     report.TotalManualLinks,
+		})
+		return report.ImportedSubscriptions > 0 || report.ImportedManualLinks > 0
+	}
+	return false
 }
 
 // applyManagedSingBoxConfig regenerates configs/singbox/config.json from the

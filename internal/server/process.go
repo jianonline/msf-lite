@@ -45,6 +45,14 @@ const (
 	autoRestartInitialBackoff = time.Second
 	autoRestartMaxBackoff     = time.Minute
 	autoRestartStableUptime   = 2 * time.Minute
+
+	// Proxy core startup watchdog: allow 10s stabilization window, probe every
+	// 1s, and require 3 consecutive failed probes before rolling back to the
+	// previous proxy core so a single slow health check never triggers a
+	// false-positive rollback.
+	proxyCoreStartupWatchWindow   = 10 * time.Second
+	proxyCoreStartupProbeInterval = time.Second
+	proxyCoreStartupMaxFailures   = 3
 )
 
 // serviceStartProbeWindow returns how long Start waits for an early-exit
@@ -161,12 +169,28 @@ func (sm *ServiceManager) Start(ctx context.Context, name string) (ServiceStatus
 		sm.app.cleanupStaleTunInterface(ctx)
 	}
 	if name == "mihomo" {
+		if peerCore == "singbox" {
+			if cfg, initialized, ok := sm.app.latestSetupConfigForSettingsRaw(); ok {
+				if sm.app.syncProxyCoreOnSwitch(ctx, "singbox", "mihomo", &cfg) {
+					_, _ = sm.app.insertSetupSnapshot(cfg, initialized)
+					if sm.app.mihomoConfigMode() == "custom" {
+						_ = sm.app.syncMihomoProxyProvidersFromSetupConfig(cfg, "system")
+					} else {
+						_ = sm.app.writeGeneratedConfigs(cfg)
+					}
+				}
+			}
+		}
 		if err := sm.app.prepareMihomoRuntimeConfig(); err != nil {
 			return sm.Status(name), fmt.Errorf("prepare Mihomo runtime policy: %w", err)
 		}
 	}
 	if name == "singbox" && !sm.app.singboxConfigProtected() {
-		sm.app.syncSingBoxFromMihomoIfEmpty(ctx)
+		if peerCore == "mihomo" {
+			sm.app.syncProxyCoreOnSwitch(ctx, "mihomo", "singbox", nil)
+		} else {
+			sm.app.syncSingBoxFromMihomoIfEmpty(ctx)
+		}
 		if err := sm.app.applyManagedSingBoxConfig(ctx, false); err != nil {
 			log.Printf("warning: failed to refresh managed sing-box config before start: %v", err)
 		}
@@ -269,7 +293,7 @@ func (sm *ServiceManager) Start(ctx context.Context, name string) (ServiceStatus
 		sm.app.afterServiceStart(name)
 		if peerCore != "" {
 			sm.stabilizing[name] = true
-			go sm.watchProxyCoreStartup(name, peerCore, st.PID, 5*time.Second)
+			go sm.watchProxyCoreStartup(name, peerCore, st.PID, proxyCoreStartupWatchWindow)
 		}
 		return st, nil
 	}
@@ -295,30 +319,122 @@ func (sm *ServiceManager) Start(ctx context.Context, name string) (ServiceStatus
 }
 
 // watchProxyCoreStartup monitors a newly launched proxy core (singbox/mihomo)
-// for a 5-second stabilization window. If it crashes within the window (e.g.
-// fatal rule-set 404 or TUN error), it automatically rolls back to peerCore.
+// over a stabilization window (default 10s, probing every 1s). It logs every
+// probe result and only rolls back to peerCore after consecutive failures reach
+// proxyCoreStartupMaxFailures (3), avoiding false-positive rollbacks on a
+// single slow probe or transient PID-file read.
 func (sm *ServiceManager) watchProxyCoreStartup(name, peerCore string, pid int, window time.Duration) {
+	sm.watchProxyCoreStartupWithConfig(name, peerCore, pid, window, proxyCoreStartupProbeInterval, proxyCoreStartupMaxFailures)
+}
+
+func (sm *ServiceManager) watchProxyCoreStartupWithConfig(name, peerCore string, pid int, window, interval time.Duration, maxFailures int) {
 	defer func() {
 		sm.mu.Lock()
 		delete(sm.stabilizing, name)
 		sm.mu.Unlock()
 	}()
-	deadline := time.Now().Add(window)
+	if window <= 0 {
+		window = proxyCoreStartupWatchWindow
+	}
+	if interval <= 0 {
+		interval = proxyCoreStartupProbeInterval
+	}
+	if maxFailures <= 0 {
+		maxFailures = proxyCoreStartupMaxFailures
+	}
+	startedAt := time.Now()
+	deadline := startedAt.Add(window)
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+
+	probeIndex := 0
+	consecutiveFailures := 0
 	for time.Now().Before(deadline) {
-		time.Sleep(500 * time.Millisecond)
+		<-ticker.C
 		sm.mu.Lock()
 		shuttingDown := sm.shuttingDown
 		deliberate := sm.deliberateStop[name]
+		proc := sm.procs[name]
 		sm.mu.Unlock()
 		if shuttingDown || deliberate {
 			return
 		}
+		if pid > 0 && proc != nil && proc.Process != nil && proc.Process.Pid != pid {
+			if sm.app != nil {
+				sm.app.LogInfo("server/process.go", "代理核心已由新实例接管，结束旧看门狗观察", map[string]any{
+					"service": name, "peer": peerCore, "watched_pid": pid, "active_pid": proc.Process.Pid,
+				})
+			}
+			return
+		}
+
+		probeIndex++
 		st := sm.Status(name)
-		if !st.Running || (pid > 0 && st.PID != pid) {
-			log.Printf("warning: %s exited within %s after startup; rolling back to %s to prevent outage", name, window, peerCore)
+		directAlive := pid > 0 && processAliveCross(pid)
+		statusMatch := st.Running && (pid <= 0 || st.PID == pid)
+		healthy := statusMatch || directAlive
+
+		fields := map[string]any{
+			"service":        name,
+			"peer":           peerCore,
+			"probe":          probeIndex,
+			"elapsed_ms":     time.Since(startedAt).Milliseconds(),
+			"pid":            pid,
+			"status_pid":     st.PID,
+			"status_running": st.Running,
+			"proc_alive":     directAlive,
+			"healthy":        healthy,
+			"max_failures":   maxFailures,
+		}
+		if healthy {
+			recovered := consecutiveFailures > 0
+			consecutiveFailures = 0
+			fields["consecutive_failures"] = 0
+			if sm.app != nil {
+				msg := "代理核心启动看门狗探测正常"
+				if recovered {
+					msg = "代理核心启动看门狗探测恢复正常"
+				}
+				sm.app.LogInfo("server/process.go", msg, fields)
+			}
+			continue
+		}
+
+		consecutiveFailures++
+		fields["consecutive_failures"] = consecutiveFailures
+		log.Printf("warning: proxy core startup watchdog probe #%d failed for %s (pid=%d status_running=%v status_pid=%d proc_alive=%v consecutive_failures=%d/%d)",
+			probeIndex, name, pid, st.Running, st.PID, directAlive, consecutiveFailures, maxFailures)
+		if sm.app != nil {
+			sm.app.LogError("server/process.go", "代理核心启动看门狗探测失败", fields)
+		}
+		if consecutiveFailures >= maxFailures {
+			var tailLines []string
+			if spec, err := sm.spec(name); err == nil {
+				if lines, err := tailFile(spec.Stderr, 6); err == nil && len(lines) > 0 {
+					tailLines = append(tailLines, lines...)
+				}
+				if len(tailLines) == 0 {
+					if lines, err := tailFile(spec.Stdout, 6); err == nil && len(lines) > 0 {
+						tailLines = append(tailLines, lines...)
+					}
+				}
+			}
+			if len(tailLines) > 0 {
+				fields["tail"] = strings.Join(tailLines, "\n")
+			}
+			log.Printf("warning: %s failed %d consecutive startup watchdog probes within %s; rolling back to %s to prevent outage",
+				name, consecutiveFailures, window, peerCore)
+			if sm.app != nil {
+				sm.app.LogError("server/process.go", "代理核心连续探测失败，触发自动回滚", fields)
+			}
 			sm.rollbackToPeerCore(name, peerCore)
 			return
 		}
+	}
+	if sm.app != nil {
+		sm.app.LogInfo("server/process.go", "代理核心启动看门狗观察期通过", map[string]any{
+			"service": name, "peer": peerCore, "pid": pid, "probes": probeIndex, "window": window.String(),
+		})
 	}
 }
 

@@ -88,6 +88,14 @@ func (a *App) handleSettingsStructuredPut(w http.ResponseWriter, r *http.Request
 			writeError(w, http.StatusBadRequest, "unsupported_proxy_mode", err.Error())
 			return
 		}
+		targetProxyCore := normalizeProxyCore(cfg.ProxyCore)
+		previousProxyCore := normalizeProxyCore(previous.ProxyCore)
+		proxyCoreSwitched := setupExists && previousProxyCore != targetProxyCore
+		if proxyCoreSwitched {
+			if a.syncProxyCoreOnSwitch(r.Context(), previousProxyCore, targetProxyCore, &cfg) {
+				providerSyncRequired = true
+			}
+		}
 		if err := a.writeGeneratedConfigs(cfg); err != nil {
 			writeError(w, http.StatusInternalServerError, "config_error", err.Error())
 			return
@@ -141,9 +149,6 @@ func (a *App) handleSettingsStructuredPut(w http.ResponseWriter, r *http.Request
 				return
 			}
 			if restartRequired || regenerateRequired {
-				targetProxyCore := normalizeProxyCore(cfg.ProxyCore)
-				previousProxyCore := normalizeProxyCore(previous.ProxyCore)
-				proxyCoreSwitched := setupExists && previousProxyCore != targetProxyCore
 				previousProxyRunning := proxyCoreSwitched && a.Services.Status(previousProxyCore).Running
 				for _, name := range managedServiceNames() {
 					if proxyCoreSwitched && (name == "mihomo" || name == "singbox") && name != targetProxyCore {

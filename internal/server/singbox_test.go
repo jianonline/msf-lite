@@ -1831,3 +1831,134 @@ func TestAuditFixesAndOptimizationsV0219(t *testing.T) {
 		t.Fatalf("extractTarGzPreserve kept setuid/setgid bits: %v", tInfo.Mode())
 	}
 }
+
+func TestWatchdogAndEngineSwitchSyncV0235(t *testing.T) {
+	app := newTestApp(t)
+	adminToken := tokenForRole(t, app, "admin")
+
+	// 1. Watchdog constants: 8-10s stabilization window and >=3 consecutive failures required.
+	if proxyCoreStartupWatchWindow < 8*time.Second || proxyCoreStartupWatchWindow > 10*time.Second {
+		t.Fatalf("proxyCoreStartupWatchWindow = %v, want within 8s..10s", proxyCoreStartupWatchWindow)
+	}
+	if proxyCoreStartupMaxFailures < 3 {
+		t.Fatalf("proxyCoreStartupMaxFailures = %d, want >= 3", proxyCoreStartupMaxFailures)
+	}
+
+	// Watchdog must not roll back when the watched PID is alive (even if PID file is absent).
+	cfg := SetupConfig{Username: "root", ProxyCore: "singbox", LinuxProxyMode: "tun"}
+	cfg.defaults()
+	if _, err := app.insertSetupSnapshot(cfg, true); err != nil {
+		t.Fatalf("insertSetupSnapshot: %v", err)
+	}
+	app.Services.setDesired("singbox", true)
+	app.Services.mu.Lock()
+	app.Services.stabilizing["singbox"] = true
+	app.Services.mu.Unlock()
+	app.Services.watchProxyCoreStartupWithConfig("singbox", "mihomo", os.Getpid(), 90*time.Millisecond, 25*time.Millisecond, 3)
+	if got := app.activeProxyCore(); got != "singbox" {
+		t.Fatalf("watchdog rolled back healthy process: activeProxyCore = %q, want singbox", got)
+	}
+
+	// Watchdog requires maxFailures consecutive failures before attempting rollback:
+	// with maxFailures=3 and a window allowing only 2 probes on a non-existent PID, rollback must NOT trigger.
+	app.Services.mu.Lock()
+	app.Services.stabilizing["singbox"] = true
+	app.Services.mu.Unlock()
+	app.Services.watchProxyCoreStartupWithConfig("singbox", "mihomo", 99999999, 55*time.Millisecond, 25*time.Millisecond, 3)
+	if app.setting(serviceDesiredKey("singbox"), "") != "true" || app.activeProxyCore() != "singbox" {
+		t.Fatalf("watchdog rolled back before reaching consecutive failure threshold")
+	}
+
+	// 2. Switching Mihomo -> Sing-Box refreshes cached nodes & imports new subscriptions even when Sing-Box store is non-empty.
+	if err := app.writeSingBoxNodeStore(SingBoxNodeStore{
+		Subscriptions: []SingBoxSubscription{
+			{
+				ID:        "airport_a",
+				Name:      "AirportA",
+				URL:       "https://sub.example.invalid/a",
+				NodeCount: 1,
+				Nodes: []map[string]any{
+					{"type": "trojan", "tag": "Old-Node", "server": "old.example.invalid", "server_port": 443, "password": "pw"},
+				},
+			},
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := app.writeSingBoxRuleStore(SingBoxRuleStore{
+		Rules: []SingBoxRuleItem{
+			{ID: "keep-user-rule", Enabled: true, Type: "domain", Value: "keep.example.invalid", Outbound: "direct"},
+		},
+		Final: "Proxies",
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	provCachePath := filepath.Join(app.DataDir, "configs", "mihomo", "proxy_providers", "airport_a.yaml")
+	if err := os.MkdirAll(filepath.Dir(provCachePath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(provCachePath, []byte("proxies:\n  - {name: Fresh-HK-01, type: trojan, server: hk.example.invalid, port: 443, password: pw}\n  - {name: Fresh-JP-01, type: trojan, server: jp.example.invalid, port: 443, password: pw}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	mihomoYAML := `proxy-providers:
+  AirportA:
+    type: http
+    url: https://sub.example.invalid/a
+    path: ./proxy_providers/airport_a.yaml
+rules:
+  - DOMAIN-SUFFIX,claude.ai,Proxies
+  - MATCH,Proxies
+`
+	mihomoPath := filepath.Join(app.DataDir, mihomoActiveConfigRelPath)
+	if err := os.WriteFile(mihomoPath, []byte(mihomoYAML), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	app.syncProxyCoreOnSwitch(context.Background(), "mihomo", "singbox", nil)
+	sbNodes := app.readSingBoxNodeStore()
+	if len(sbNodes.Subscriptions) != 1 || sbNodes.Subscriptions[0].NodeCount != 2 {
+		t.Fatalf("expected Mihomo -> Sing-Box switch sync to refresh cached nodes to 2, got %+v", sbNodes.Subscriptions)
+	}
+	sbRules := app.readSingBoxRuleStore()
+	if len(sbRules.Rules) < 2 || sbRules.Rules[0].Value != "keep.example.invalid" {
+		t.Fatalf("expected user Sing-Box rule preserved and Mihomo rule merged, got %+v", sbRules.Rules)
+	}
+
+	// 3. Switching Sing-Box -> Mihomo via structured settings syncs Sing-Box subscriptions & manual links into Mihomo setup & config.
+	if err := app.writeSingBoxNodeStore(SingBoxNodeStore{
+		Subscriptions: []SingBoxSubscription{
+			{ID: "sb_sub_1", Name: "SBSub", URL: "https://sub.example.invalid/from-singbox"},
+		},
+		ManualLinks: []string{
+			"trojan://secret@sb-manual.example.invalid:443#SB-Manual-1",
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	rec := requestJSON(t, app, http.MethodPut, "/api/v1/settings/structured", adminToken, map[string]any{
+		"setup": map[string]any{
+			"proxy_core": "mihomo",
+		},
+	})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("PUT /api/v1/settings/structured (singbox -> mihomo) failed: %d %s", rec.Code, rec.Body.String())
+	}
+	latestCfg, ok := app.latestSetupConfig()
+	if !ok {
+		t.Fatal("expected latestSetupConfig after switching to mihomo")
+	}
+	if !strings.Contains(latestCfg.SubscriptionURLs, "https://sub.example.invalid/from-singbox") {
+		t.Fatalf("expected Sing-Box subscription synced into SetupConfig.SubscriptionURLs, got %q", latestCfg.SubscriptionURLs)
+	}
+	if !strings.Contains(latestCfg.MihomoProxies, "trojan://secret@sb-manual.example.invalid:443#SB-Manual-1") {
+		t.Fatalf("expected Sing-Box manual link synced into SetupConfig.MihomoProxies, got %q", latestCfg.MihomoProxies)
+	}
+	updatedMihomoRaw, err := os.ReadFile(mihomoPath)
+	if err != nil {
+		t.Fatalf("read mihomo config after switch: %v", err)
+	}
+	if !strings.Contains(string(updatedMihomoRaw), "https://sub.example.invalid/from-singbox") {
+		t.Fatalf("expected synced subscription in regenerated Mihomo config.yaml, got:\n%s", string(updatedMihomoRaw))
+	}
+}

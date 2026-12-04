@@ -1,5 +1,27 @@
 # 更新日志
 
+## v0.2.35 - 2026-12-04
+
+### 中文
+
+- **代理核心启动看门狗防误切加固**：
+  - 将 `watchProxyCoreStartup` 的启动观察窗口由 5 秒放宽至 10 秒（每 1 秒探测一次），并引入连续失败阈值（需连续 3 次探测失败才触发回滚），同时结合 PID 存活直接校验与实例替换检测，避免单次健康检查超时或 PID 文件读取抖动导致 Sing-Box 被误判退出并切回 Mihomo。
+  - 为每次探测与回滚触发补充结构化系统日志（记录探测序号、耗时、PID、存活状态、连续失败次数及回滚时的 stderr/stdout 尾行），便于事后排查。
+- **切换代理引擎自动双向同步节点与配置**：
+  - 新增统一 `syncProxyCoreOnSwitch` 引擎切换同步机制，接入 `/api/v1/setup/config`、`/api/v1/settings/structured` 以及 `ServiceManager.Start` 切核路径。
+  - **Mihomo → Sing-Box**：切换时自动从当前 Mihomo 同步最新订阅缓存节点（即使已有旧缓存也刷新为最新）、手动节点、策略组、规则与规则集，同时保留用户自建的 Sing-Box 规则（自定义保护模式下不覆盖 `config.json`）。
+  - **Sing-Box → Mihomo**：切换时自动将 Sing-Box 的订阅与手动分享链接按 URL/条目去重合并回 `SetupConfig` 与 Mihomo 的 `proxy-providers` / `msf_manual.yaml`。
+
+### English
+
+- **Proxy-Core Startup Watchdog Hardening**:
+  - Extend `watchProxyCoreStartup` from a 5s single-failure window to a 10s stabilization window (probing every 1s) requiring 3 consecutive failed probes before rolling back, cross-checking direct process liveness (`processAliveCross`) and active process replacement so a single slow health check never falsely rolls Sing-Box back to Mihomo.
+  - Record structured logs for every probe result (probe index, elapsed time, PID, liveness, consecutive failure count) plus recent stderr/stdout lines when a rollback is triggered.
+- **Automatic Bidirectional Sync on Proxy-Engine Switch**:
+  - Add unified `syncProxyCoreOnSwitch` across `/api/v1/setup/config`, `/api/v1/settings/structured`, and `ServiceManager.Start` peer-core transitions.
+  - **Mihomo → Sing-Box**: Always refresh cached provider nodes (even when previous nodes exist) and merge Mihomo subscriptions, manual proxies, proxy groups, rules, and rule-sets into Sing-Box stores while preserving user-defined Sing-Box rules (respecting `custom` config protection).
+  - **Sing-Box → Mihomo**: Automatically merge Sing-Box subscriptions and manual share links (deduplicated) back into `SetupConfig` and Mihomo's `proxy-providers` / `msf_manual.yaml`.
+
 ## v0.2.34 - 2026-12-04
 
 ### 中文

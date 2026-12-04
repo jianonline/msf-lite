@@ -229,6 +229,13 @@ func (a *App) handleSetupPutConfig(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusConflict, "timezone_error", err.Error())
 		return
 	}
+	targetProxyCore := normalizeProxyCore(cfg.ProxyCore)
+	previousProxyCore := normalizeProxyCore(existing.ProxyCore)
+	proxyCoreSwitched := hasExisting && previousProxyCore != targetProxyCore
+	mihomoSyncedOnSwitch := false
+	if proxyCoreSwitched {
+		mihomoSyncedOnSwitch = a.syncProxyCoreOnSwitch(r.Context(), previousProxyCore, targetProxyCore, &cfg)
+	}
 	if err := a.writeGeneratedConfigs(cfg); err != nil {
 		writeError(w, http.StatusInternalServerError, "config_error", err.Error())
 		return
@@ -244,6 +251,11 @@ func (a *App) handleSetupPutConfig(w http.ResponseWriter, r *http.Request) {
 		}
 		writeError(w, http.StatusInternalServerError, "setup_error", err.Error())
 		return
+	}
+	if mihomoSyncedOnSwitch && a.mihomoConfigMode() == "custom" {
+		if err := a.syncMihomoProxyProvidersFromSetupConfig(cfg, currentUsername(r)); err != nil {
+			log.Printf("warning: failed to sync Mihomo providers after switching from singbox: %v", err)
+		}
 	}
 	a.SetConfiguredRuntimeDesired(cfg)
 	var cacheTx *fakeIPCacheInvalidation
@@ -280,9 +292,6 @@ func (a *App) handleSetupPutConfig(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	restarted := []string{}
-	targetProxyCore := normalizeProxyCore(cfg.ProxyCore)
-	previousProxyCore := normalizeProxyCore(existing.ProxyCore)
-	proxyCoreSwitched := hasExisting && previousProxyCore != targetProxyCore
 	previousProxyRunning := proxyCoreSwitched && a.Services.Status(previousProxyCore).Running
 	for _, name := range managedServiceNames() {
 		if proxyCoreSwitched && (name == "mihomo" || name == "singbox") && name != targetProxyCore {
