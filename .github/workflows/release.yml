@@ -130,10 +130,10 @@ jobs:
           tmp="$(mktemp -d)"
           trap 'rm -rf "$tmp"' EXIT
           mkdir -p "$tmp/unraid"
-          tar -xJf "dist/unraid/msf-${version}-x86_64-1.txz" -C "$tmp/unraid"
+          tar -xJf "dist/unraid/msf-lite-${version}-x86_64-1.txz" -C "$tmp/unraid"
           binaries=(
-            "dist/msf-linux-amd64"
-            "dist/msf-linux-arm64"
+            "dist/msf-lite-linux-amd64"
+            "dist/msf-lite-linux-arm64"
             "$tmp/unraid/usr/local/emhttp/plugins/msf/bin/msf"
           )
           for binary in "${binaries[@]}"; do
@@ -147,14 +147,14 @@ jobs:
           if-no-files-found: error
           retention-days: 7
           path: |
-            dist/msf-linux-amd64.tar.gz
-            dist/msf-linux-amd64.tar.gz.sha256
-            dist/msf-linux-arm64.tar.gz
-            dist/msf-linux-arm64.tar.gz.sha256
-            dist/unraid/msf-${{ needs.source.outputs.version }}-x86_64-1.txz
-            dist/unraid/msf-${{ needs.source.outputs.version }}-x86_64-1.txz.sha256
-            dist/unraid/msf.plg
-            dist/unraid/msf.plg.sha256
+            dist/msf-lite-linux-amd64.tar.gz
+            dist/msf-lite-linux-amd64.tar.gz.sha256
+            dist/msf-lite-linux-arm64.tar.gz
+            dist/msf-lite-linux-arm64.tar.gz.sha256
+            dist/unraid/msf-lite-${{ needs.source.outputs.version }}-x86_64-1.txz
+            dist/unraid/msf-lite-${{ needs.source.outputs.version }}-x86_64-1.txz.sha256
+            dist/unraid/msf-lite.plg
+            dist/unraid/msf-lite.plg.sha256
 
   publish:
     needs:
@@ -189,23 +189,23 @@ jobs:
           ' CHANGELOG.md > "$notes_file"
           test -s "$notes_file"
           assets=(
-            "dist/msf-linux-amd64.tar.gz"
-            "dist/msf-linux-amd64.tar.gz.sha256"
-            "dist/msf-linux-arm64.tar.gz"
-            "dist/msf-linux-arm64.tar.gz.sha256"
-            "dist/unraid/msf-${version}-x86_64-1.txz"
-            "dist/unraid/msf-${version}-x86_64-1.txz.sha256"
-            "dist/unraid/msf.plg"
-            "dist/unraid/msf.plg.sha256"
+            "dist/msf-lite-linux-amd64.tar.gz"
+            "dist/msf-lite-linux-amd64.tar.gz.sha256"
+            "dist/msf-lite-linux-arm64.tar.gz"
+            "dist/msf-lite-linux-arm64.tar.gz.sha256"
+            "dist/unraid/msf-lite-${version}-x86_64-1.txz"
+            "dist/unraid/msf-lite-${version}-x86_64-1.txz.sha256"
+            "dist/unraid/msf-lite.plg"
+            "dist/unraid/msf-lite.plg.sha256"
           )
           for asset in "${assets[@]}"; do
             test -f "$asset" || { echo "Missing release asset: $asset" >&2; exit 1; }
           done
           sha256sum -c \
-            dist/msf-linux-amd64.tar.gz.sha256 \
-            dist/msf-linux-arm64.tar.gz.sha256 \
-            "dist/unraid/msf-${version}-x86_64-1.txz.sha256" \
-            dist/unraid/msf.plg.sha256
+            dist/msf-lite-linux-amd64.tar.gz.sha256 \
+            dist/msf-lite-linux-arm64.tar.gz.sha256 \
+            "dist/unraid/msf-lite-${version}-x86_64-1.txz.sha256" \
+            dist/unraid/msf-lite.plg.sha256
           gh release create "${{ needs.source.outputs.tag }}" \
             --verify-tag \
             --title "${{ needs.source.outputs.tag }}" \

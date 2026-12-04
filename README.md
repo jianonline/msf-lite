@@ -65,9 +65,9 @@
 
 | 平台 | 发布资产 |
 |---|---|
-| Linux x86_64 | `msf-linux-amd64.tar.gz` |
-| Linux ARM64 | `msf-linux-arm64.tar.gz` |
-| Unraid | `msf.plg` 与 `msf-*-x86_64-1.txz` |
+| Linux x86_64 | `msf-lite-linux-amd64.tar.gz` |
+| Linux ARM64 | `msf-lite-linux-arm64.tar.gz` |
+| Unraid | `msf-lite.plg` 与 `msf-lite-*-x86_64-1.txz` |
 
 所有正式资产均应与同一 Git tag 对应，并附带 SHA-256 校验文件。
 

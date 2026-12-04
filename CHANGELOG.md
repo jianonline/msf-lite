@@ -1,5 +1,27 @@
 # 更新日志
 
+## v0.2.33 - 2026-12-04
+
+### 中文
+
+- **发布产物命名统一为 `msf-lite`**：
+  - 将全部 GitHub Release 产物统一以 `msf-lite` 开头：`msf-lite-linux-amd64.tar.gz`、`msf-lite-linux-arm64.tar.gz`、`msf-lite-<version>-x86_64-1.txz` 与 `msf-lite.plg`（及对应 `.sha256` 校验文件），同时保持系统内二进制 `msf`、systemd 服务 `msf.service` 与数据目录路径不变。
+  - 同步更新 `Makefile`、`.github/workflows/release.yml`、Unraid 打包与 CA 模板、发布校验脚本、合规审计脚本、CLI/服务端自更新资产匹配（服务端优先匹配 `msf-lite-*` 并兼容旧版 `msf-*` 回退）以及中英文安装文档；移除仓库根目录过时的 `msf.plg` 并修正 `packaging/unraid/msf.plg.in` 作者元数据为 `jianonline`。
+- **卸载清理、流式导出与本地控制面优化**：
+  - 修复 `cmd/msf/main.go` 中 `msf uninstall` 停止托管组件进程时遗漏 `singbox`（`data/singbox.pid` 与 `data/binaries/singbox`）的问题，并清理残留的 macOS 数据目录探测路径。
+  - 将 Mihomo 配置导出（`downloadConfigDir`）由全量内存 `zipDir` 改为流式 `streamZipDir`，并用 `mime.FormatMediaType` 规范 `Content-Disposition` 响应头。
+  - 统一本地控制面请求（Mihomo、Sing-Box 控制器及 MosDNS 运行时同步）复用共享 `localControllerHTTPClient` 并通过 `context.WithTimeout` 透传超时与取消信号。
+
+### English
+
+- **Rename Release Products to `msf-lite-*`**:
+  - Rename all published GitHub Release assets to the `msf-lite` prefix (`msf-lite-linux-amd64.tar.gz`, `msf-lite-linux-arm64.tar.gz`, `msf-lite-<version>-x86_64-1.txz`, `msf-lite.plg`, and their `.sha256` files) while keeping the installed `msf` binary, `msf.service` unit, and data directories unchanged.
+  - Update `Makefile`, `.github/workflows/release.yml`, Unraid packaging and CA templates, release verification and compliance scripts, CLI/server self-update asset matching (preferring `msf-lite-*` with legacy `msf-*` fallback on the server), and bilingual docs; remove the stale root `msf.plg` and set `packaging/unraid/msf.plg.in` author metadata to `jianonline`.
+- **Uninstall Cleanup, Streaming Config Export & Local Client Reuse**:
+  - Include `singbox` (`data/singbox.pid` and `data/binaries/singbox`) in `cmd/msf/main.go` uninstall process cleanup (`ownedRuntimeSpecs` / `ownedComponentProcesses`) and remove the leftover macOS data-dir probe path.
+  - Stream Mihomo config archives via `streamZipDir` in `downloadConfigDir` with `mime.FormatMediaType` for `Content-Disposition` instead of buffering the full ZIP in memory.
+  - Reuse a shared `localControllerHTTPClient` with `context.WithTimeout` across Mihomo controller, Sing-Box controller, and MosDNS runtime sync requests.
+
 ## v0.2.32 - 2026-12-04
 
 ### 中文

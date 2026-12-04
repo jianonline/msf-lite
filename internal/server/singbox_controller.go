@@ -144,8 +144,9 @@ func (a *App) singboxControllerJSONContext(ctx context.Context, method, path str
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	client := &http.Client{Timeout: timeout}
-	req, err := http.NewRequestWithContext(ctx, method, a.singboxControllerURL(path), bytes.NewReader(body))
+	reqCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	req, err := http.NewRequestWithContext(reqCtx, method, a.singboxControllerURL(path), bytes.NewReader(body))
 	if err != nil {
 		return nil, false, err
 	}
@@ -155,7 +156,7 @@ func (a *App) singboxControllerJSONContext(ctx context.Context, method, path str
 	if secret := a.singboxSecret(); secret != "" {
 		req.Header.Set("Authorization", "Bearer "+secret)
 	}
-	resp, err := client.Do(req)
+	resp, err := localControllerHTTPClient.Do(req)
 	if err != nil {
 		return nil, false, err
 	}
@@ -194,15 +195,16 @@ func (a *App) singboxControllerMap(path string) (map[string]any, bool) {
 // streaming NDJSON Clash API endpoint (such as /traffic) and closes the
 // response immediately instead of blocking until timeout on io.ReadAll.
 func (a *App) singboxControllerFirstLineMap(path string, timeout time.Duration) (map[string]any, bool) {
-	client := &http.Client{Timeout: timeout}
-	req, err := http.NewRequest(http.MethodGet, a.singboxControllerURL(path), nil)
+	reqCtx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, a.singboxControllerURL(path), nil)
 	if err != nil {
 		return nil, false
 	}
 	if secret := a.singboxSecret(); secret != "" {
 		req.Header.Set("Authorization", "Bearer "+secret)
 	}
-	resp, err := client.Do(req)
+	resp, err := localControllerHTTPClient.Do(req)
 	if err != nil {
 		return nil, false
 	}

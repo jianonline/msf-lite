@@ -65,9 +65,9 @@
 
 | Platform | Release asset |
 |---|---|
-| Linux x86_64 | `msf-linux-amd64.tar.gz` |
-| Linux ARM64 | `msf-linux-arm64.tar.gz` |
-| Unraid | `msf.plg` and `msf-*-x86_64-1.txz` |
+| Linux x86_64 | `msf-lite-linux-amd64.tar.gz` |
+| Linux ARM64 | `msf-lite-linux-arm64.tar.gz` |
+| Unraid | `msf-lite.plg` and `msf-lite-*-x86_64-1.txz` |
 
 Every formal asset should correspond to the same Git tag and include a SHA-256 checksum file.
 

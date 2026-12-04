@@ -2,6 +2,7 @@ package server
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -247,14 +248,16 @@ func (a *App) mosDNSRuntimeJSONRequest(method, path string, payload any, dst any
 		}
 		body = bytes.NewReader(encoded)
 	}
-	req, err := http.NewRequest(method, a.mosDNSAPIURL(path), body)
+	reqCtx, cancel := context.WithTimeout(context.Background(), mosDNSRuntimeSyncTimeout)
+	defer cancel()
+	req, err := http.NewRequestWithContext(reqCtx, method, a.mosDNSAPIURL(path), body)
 	if err != nil {
 		return err
 	}
 	if payload != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
-	resp, err := (&http.Client{Timeout: mosDNSRuntimeSyncTimeout}).Do(req)
+	resp, err := localControllerHTTPClient.Do(req)
 	if err != nil {
 		return err
 	}

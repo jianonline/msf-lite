@@ -5,8 +5,8 @@
 ## 安装
 
 ```sh
-tar -xzf msf-linux-<arch>.tar.gz
-cd msf-*-linux-<arch>
+tar -xzf msf-lite-linux-<arch>.tar.gz
+cd msf-lite-*-linux-<arch>
 sudo ./install.sh
 ```
 

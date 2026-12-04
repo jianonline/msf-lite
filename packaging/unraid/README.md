@@ -4,13 +4,13 @@ This directory builds the Unraid plugin artifacts for `msf`.
 
 Generated files:
 
-- `dist/unraid/msf.plg`
-- `dist/unraid/msf-<version>-x86_64-1.txz`
+- `dist/unraid/msf-lite.plg`
+- `dist/unraid/msf-lite-<version>-x86_64-1.txz`
 
 Build:
 
 ```bash
-make unraid VERSION=0.2.19 UNRAID_VERSION=0.2.19 GITHUB_REPO=jianonline/msf-lite RELEASE_TAG=v0.2.19
+make unraid VERSION=0.2.33 UNRAID_VERSION=0.2.33 GITHUB_REPO=jianonline/msf-lite RELEASE_TAG=v0.2.33
 ```
 
 Publish the generated `.txz` package and `.plg` file to the GitHub release named by `RELEASE_TAG`. The immutable Release asset is the only supported plugin manifest source.
@@ -18,21 +18,21 @@ Publish the generated `.txz` package and `.plg` file to the GitHub release named
 Example:
 
 ```bash
-gh release create v0.2.19 \
-  dist/unraid/msf-0.2.19-x86_64-1.txz \
-  dist/unraid/msf.plg \
-  dist/msf-linux-amd64.tar.gz \
-  dist/msf-linux-amd64.tar.gz.sha256 \
-  dist/msf-linux-arm64.tar.gz \
-  dist/msf-linux-arm64.tar.gz.sha256 \
-  --title "v0.2.19" \
-  --notes-file /tmp/msf-v0.2.19-release-notes.md
+gh release create v0.2.33 \
+  dist/unraid/msf-lite-0.2.33-x86_64-1.txz \
+  dist/unraid/msf-lite.plg \
+  dist/msf-lite-linux-amd64.tar.gz \
+  dist/msf-lite-linux-amd64.tar.gz.sha256 \
+  dist/msf-lite-linux-arm64.tar.gz \
+  dist/msf-lite-linux-arm64.tar.gz.sha256 \
+  --title "v0.2.33" \
+  --notes-file /tmp/msf-v0.2.33-release-notes.md
 ```
 
 Recommended stable install and update URL:
 
 ```text
-https://github.com/jianonline/msf-lite/releases/latest/download/msf.plg
+https://github.com/jianonline/msf-lite/releases/latest/download/msf-lite.plg
 ```
 
 ## Runtime Behavior

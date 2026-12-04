@@ -278,10 +278,10 @@ func TestResolveUninstallPurgeTTYConfirm(t *testing.T) {
 }
 
 func TestSelfUpdateArchiveNameUsesRuntimeArch(t *testing.T) {
-	if got := selfUpdateArchiveName("linux", "arm64"); got != "msf-linux-arm64.tar.gz" {
+	if got := selfUpdateArchiveName("linux", "arm64"); got != "msf-lite-linux-arm64.tar.gz" {
 		t.Fatalf("selfUpdateArchiveName(linux, arm64) = %q", got)
 	}
-	if got := selfUpdateArchiveName("linux", "amd64"); got != "msf-linux-amd64.tar.gz" {
+	if got := selfUpdateArchiveName("linux", "amd64"); got != "msf-lite-linux-amd64.tar.gz" {
 		t.Fatalf("selfUpdateArchiveName(linux, amd64) = %q", got)
 	}
 }

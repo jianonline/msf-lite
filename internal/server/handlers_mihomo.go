@@ -793,13 +793,15 @@ func (a *App) proxyMihomoRequestOrJSON(w http.ResponseWriter, r *http.Request, m
 	if r.Body != nil {
 		body, _ = io.ReadAll(io.LimitReader(r.Body, 4<<20))
 	}
-	req, err := http.NewRequestWithContext(r.Context(), method, a.mihomoControllerURL(path), bytes.NewReader(body))
+	ctx, cancel := context.WithTimeout(r.Context(), 1500*time.Millisecond)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, method, a.mihomoControllerURL(path), bytes.NewReader(body))
 	if err == nil {
 		req.Header.Set("Content-Type", r.Header.Get("Content-Type"))
 		if secret := a.mihomoSecret(); secret != "" {
 			req.Header.Set("Authorization", "Bearer "+secret)
 		}
-		resp, err := (&http.Client{Timeout: 1500 * time.Millisecond}).Do(req)
+		resp, err := localControllerHTTPClient.Do(req)
 		if err == nil && resp.StatusCode < 300 {
 			defer resp.Body.Close()
 			w.Header().Set("Content-Type", resp.Header.Get("Content-Type"))

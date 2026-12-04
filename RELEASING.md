@@ -45,11 +45,11 @@ tag push 会自动触发两个工作流（无需重复手动触发 `workflow_dis
 GitHub Release 包含 8 个资产：
 
 - Linux amd64/arm64 tarball 及 SHA-256（4 个）：
-  - `msf-linux-amd64.tar.gz` / `msf-linux-amd64.tar.gz.sha256`
-  - `msf-linux-arm64.tar.gz` / `msf-linux-arm64.tar.gz.sha256`
+  - `msf-lite-linux-amd64.tar.gz` / `msf-lite-linux-amd64.tar.gz.sha256`
+  - `msf-lite-linux-arm64.tar.gz` / `msf-lite-linux-arm64.tar.gz.sha256`
 - Unraid `.txz`、`.plg` 及 SHA-256（4 个）：
-  - `msf-<version>-x86_64-1.txz` / `msf-<version>-x86_64-1.txz.sha256`
-  - `msf.plg` / `msf.plg.sha256`
+  - `msf-lite-<version>-x86_64-1.txz` / `msf-lite-<version>-x86_64-1.txz.sha256`
+  - `msf-lite.plg` / `msf-lite.plg.sha256`
 
 ## 4. 本地发布构建
 

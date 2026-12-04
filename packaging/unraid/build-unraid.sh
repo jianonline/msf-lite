@@ -2,6 +2,7 @@
 set -eu
 
 APP_NAME="${APP_NAME:-msf}"
+RELEASE_NAME="${RELEASE_NAME:-msf-lite}"
 VERSION="${VERSION:-0.1.0-dev}"
 UNRAID_VERSION="${UNRAID_VERSION:-$VERSION}"
 GITHUB_REPO="${GITHUB_REPO:-jianonline/msf-lite}"
@@ -11,12 +12,12 @@ ARCH="x86_64"
 BUILD="1"
 
 ROOT_DIR="$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)"
-PKG_NAME="${APP_NAME}-${UNRAID_VERSION}-${ARCH}-${BUILD}"
+PKG_NAME="${RELEASE_NAME}-${UNRAID_VERSION}-${ARCH}-${BUILD}"
 PKG_ROOT="${ROOT_DIR}/${DIST}/unraid/pkgroot"
 OUT_DIR="${ROOT_DIR}/${DIST}/unraid"
 TXZ="${OUT_DIR}/${PKG_NAME}.txz"
-PLG="${OUT_DIR}/${APP_NAME}.plg"
-BIN="${ROOT_DIR}/${DIST}/${APP_NAME}-linux-amd64"
+PLG="${OUT_DIR}/${RELEASE_NAME}.plg"
+BIN="${ROOT_DIR}/${DIST}/${RELEASE_NAME}-linux-amd64"
 CHANGELOG="${ROOT_DIR}/CHANGELOG.md"
 
 if [ ! -x "$BIN" ]; then

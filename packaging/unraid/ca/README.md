@@ -12,7 +12,7 @@
 | `ca/msf.xml` | **CA 插件模板**（根元素 `<Plugin>`：`Name/PluginURL/Icon/Overview/Support/Project/Category/Beta`） |
 | `ca/msf-docker.xml` | **CA Docker 模板**（根元素 `<Container version="2">`，默认 `br0` + `macvlan-tun`） |
 | `../msf.png` | 256×256 列表图标（被 Profile、插件和 Docker 模板引用） |
-> CA 模板的 `<PluginURL>` 与插件清单内部的 `pluginURL` 必须完全一致。两者统一使用 `releases/latest/download/msf.plg`，后续更新始终跟随最新正式 Release，避免被 CA 判定为模板地址不匹配。
+> CA 模板的 `<PluginURL>` 与插件清单内部的 `pluginURL` 必须完全一致。两者统一使用 `releases/latest/download/msf-lite.plg`，后续更新始终跟随最新正式 Release，避免被 CA 判定为模板地址不匹配。
 
 ## 上架前置条件（CA 官方要求）
 
@@ -36,7 +36,7 @@
 
 1. 把本次新增/修改的文件 commit 并 push 到 `main`（包括 `ca_profile.xml`、`packaging/unraid/ca/msf.xml` 和 `packaging/unraid/ca/msf-docker.xml`）。
 2. 确认 raw 链接可公网访问，例如：
-   - `https://github.com/jianonline/msf-lite/releases/latest/download/msf.plg`
+   - `https://github.com/jianonline/msf-lite/releases/latest/download/msf-lite.plg`
    - `https://raw.githubusercontent.com/jianonline/msf-lite/main/packaging/unraid/ca/msf-docker.xml`
    - `https://raw.githubusercontent.com/jianonline/msf-lite/main/packaging/unraid/msf.png`
 3. 打开 **https://ca.unraid.net/submit** → Start Submission，填入仓库地址 `https://github.com/jianonline/msf-lite`。

@@ -1582,25 +1582,31 @@ func friendlyGitHubAPIError(err error) error {
 }
 
 func selfUpdateReleaseAsset(release githubRelease, goos, goarch string) (componentDownloadAsset, error) {
-	expectedName := "msf-" + strings.ToLower(selfUpdateAssetContainsFor(goos, goarch)) + ".tar.gz"
-	for _, asset := range release.Assets {
-		name := strings.ToLower(strings.TrimSpace(asset.Name))
-		if name != expectedName {
-			continue
+	archSuffix := strings.ToLower(selfUpdateAssetContainsFor(goos, goarch)) + ".tar.gz"
+	expectedNames := []string{
+		"msf-lite-" + archSuffix,
+		"msf-" + archSuffix,
+	}
+	for _, expectedName := range expectedNames {
+		for _, asset := range release.Assets {
+			name := strings.ToLower(strings.TrimSpace(asset.Name))
+			if name != expectedName {
+				continue
+			}
+			if !isGitHubDownloadURL(asset.BrowserDownloadURL) {
+				return componentDownloadAsset{}, fmt.Errorf("self-update release asset %q has an untrusted download URL", asset.Name)
+			}
+			digest, err := canonicalSHA256Digest(asset.Digest)
+			if err != nil {
+				return componentDownloadAsset{}, fmt.Errorf("self-update release asset %q has no valid SHA-256 digest: %w", asset.Name, err)
+			}
+			return componentDownloadAsset{
+				URL:                asset.BrowserDownloadURL,
+				Name:               asset.Name,
+				Digest:             digest,
+				VerificationSource: componentVerificationSourceGitHubAssetDigest,
+			}, nil
 		}
-		if !isGitHubDownloadURL(asset.BrowserDownloadURL) {
-			return componentDownloadAsset{}, fmt.Errorf("self-update release asset %q has an untrusted download URL", asset.Name)
-		}
-		digest, err := canonicalSHA256Digest(asset.Digest)
-		if err != nil {
-			return componentDownloadAsset{}, fmt.Errorf("self-update release asset %q has no valid SHA-256 digest: %w", asset.Name, err)
-		}
-		return componentDownloadAsset{
-			URL:                asset.BrowserDownloadURL,
-			Name:               asset.Name,
-			Digest:             digest,
-			VerificationSource: componentVerificationSourceGitHubAssetDigest,
-		}, nil
 	}
 	return componentDownloadAsset{}, fmt.Errorf("no trusted %s release asset found", selfUpdateAssetContainsFor(goos, goarch))
 }

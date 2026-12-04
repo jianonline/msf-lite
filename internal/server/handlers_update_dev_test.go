@@ -46,8 +46,8 @@ func TestVersionDifferentSuppressesDevBuilds(t *testing.T) {
 func TestSelfUpdateReleaseAssetRequiresTrustedURLAndDigest(t *testing.T) {
 	digest := "sha256:" + strings.Repeat("a", 64)
 	release := githubRelease{Assets: []githubAsset{{
-		Name:               "msf-linux-amd64.tar.gz",
-		BrowserDownloadURL: "https://github.com/scoltzero/msf/releases/download/v1/msf-linux-amd64.tar.gz",
+		Name:               "msf-lite-linux-amd64.tar.gz",
+		BrowserDownloadURL: "https://github.com/jianonline/msf-lite/releases/download/v1/msf-lite-linux-amd64.tar.gz",
 		Digest:             digest,
 	}}}
 	asset, err := selfUpdateReleaseAsset(release, "linux", "amd64")
@@ -55,11 +55,11 @@ func TestSelfUpdateReleaseAssetRequiresTrustedURLAndDigest(t *testing.T) {
 		t.Fatalf("trusted self-update asset rejected: asset=%+v err=%v", asset, err)
 	}
 
-	release.Assets[0].BrowserDownloadURL = "https://downloads.attacker.example/msf-linux-amd64.tar.gz"
+	release.Assets[0].BrowserDownloadURL = "https://downloads.attacker.example/msf-lite-linux-amd64.tar.gz"
 	if _, err := selfUpdateReleaseAsset(release, "linux", "amd64"); err == nil {
 		t.Fatal("untrusted self-update URL was accepted")
 	}
-	release.Assets[0].BrowserDownloadURL = "https://github.com/scoltzero/msf/releases/download/v1/msf-linux-amd64.tar.gz"
+	release.Assets[0].BrowserDownloadURL = "https://github.com/jianonline/msf-lite/releases/download/v1/msf-lite-linux-amd64.tar.gz"
 	release.Assets[0].Digest = ""
 	if _, err := selfUpdateReleaseAsset(release, "linux", "amd64"); err == nil {
 		t.Fatal("self-update asset without SHA-256 digest was accepted")

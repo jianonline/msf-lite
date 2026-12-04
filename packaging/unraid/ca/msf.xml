@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <Plugin>
 <Name>msf</Name>
-<PluginURL>https://github.com/jianonline/msf-lite/releases/latest/download/msf.plg</PluginURL>
+<PluginURL>https://github.com/jianonline/msf-lite/releases/latest/download/msf-lite.plg</PluginURL>
 <Icon>https://raw.githubusercontent.com/jianonline/msf-lite/main/packaging/unraid/msf.png</Icon>
 <Overview>
 A free and open-source, user-facing all-in-one management tool for DNS and proxy (mihomo / sing-box), packaged for Unraid.

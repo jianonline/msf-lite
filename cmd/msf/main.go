@@ -526,7 +526,6 @@ func installedDataDirCandidates(serviceName string) []string {
 		os.Getenv("MSF_DATA_DIR"),
 		dataDirFromUnraidConfig(),
 		dataDirFromSystemdService(serviceName),
-		"/Library/Application Support/MSF",
 		"/var/apps/msf/var",
 		"/mnt/user/appdata/msf",
 		"/opt/msf",
@@ -1043,6 +1042,7 @@ type ownedRuntimeSpec struct {
 func ownedRuntimeSpecs(dataDir string) []ownedRuntimeSpec {
 	return []ownedRuntimeSpec{
 		{Name: "mihomo", PIDFile: filepath.Join(dataDir, "data", "mihomo.pid")},
+		{Name: "singbox", PIDFile: filepath.Join(dataDir, "data", "singbox.pid")},
 		{Name: "mosdns", PIDFile: filepath.Join(dataDir, "data", "mosdns.pid")},
 	}
 }
@@ -1083,6 +1083,7 @@ func ownedComponentProcesses(dataDir string) []ownedProcess {
 		Dir  string
 	}{
 		{Name: "mihomo", Dir: filepath.Join(dataDir, "data", "binaries", "mihomo")},
+		{Name: "singbox", Dir: filepath.Join(dataDir, "data", "binaries", "singbox")},
 		{Name: "mosdns", Dir: filepath.Join(dataDir, "data", "binaries", "mosdns")},
 	}
 	var out []ownedProcess
@@ -1390,7 +1391,7 @@ func selfUpdateArchiveName(goos, goarch string) string {
 	if goarch == "" {
 		goarch = "amd64"
 	}
-	return fmt.Sprintf("msf-%s-%s.tar.gz", goos, goarch)
+	return fmt.Sprintf("msf-lite-%s-%s.tar.gz", goos, goarch)
 }
 
 func removeSystemdService(serviceName string) error {

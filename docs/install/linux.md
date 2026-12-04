@@ -1,6 +1,6 @@
 # Linux tarball/systemd 安装
 
-本页面适用于普通 Linux 主机上的 `msf-linux-amd64.tar.gz` / `msf-linux-arm64.tar.gz` 安装包。Linux tarball/systemd 是当前推荐的通用安装方式，也是唯一支持 `msf update` 和 `msf uninstall` 的安装方式。
+本页面适用于普通 Linux 主机上的 `msf-lite-linux-amd64.tar.gz` / `msf-lite-linux-arm64.tar.gz` 安装包。Linux tarball/systemd 是当前推荐的通用安装方式，也是唯一支持 `msf update` 和 `msf uninstall` 的安装方式。
 
 初始化向导支持 nftables 与 TUN，并支持在 Mihomo 与 Sing-Box 代理核心间自由选择。选择 TUN 时，宿主机必须以 root 运行并提供可用的 `/dev/net/tun`。
 
@@ -10,8 +10,8 @@
 
 | 架构 | 下载地址 |
 |---|---|
-| x86_64 / amd64 | `https://github.com/jianonline/msf-lite/releases/latest/download/msf-linux-amd64.tar.gz` |
-| ARM64 / aarch64 | `https://github.com/jianonline/msf-lite/releases/latest/download/msf-linux-arm64.tar.gz` |
+| x86_64 / amd64 | `https://github.com/jianonline/msf-lite/releases/latest/download/msf-lite-linux-amd64.tar.gz` |
+| ARM64 / aarch64 | `https://github.com/jianonline/msf-lite/releases/latest/download/msf-lite-linux-arm64.tar.gz` |
 
 Release 页面：
 
@@ -24,23 +24,23 @@ https://github.com/jianonline/msf-lite/releases/latest
 x86_64 / amd64：
 
 ```bash
-curl -L -o msf-linux-amd64.tar.gz \
-  https://github.com/jianonline/msf-lite/releases/latest/download/msf-linux-amd64.tar.gz
+curl -L -o msf-lite-linux-amd64.tar.gz \
+  https://github.com/jianonline/msf-lite/releases/latest/download/msf-lite-linux-amd64.tar.gz
 
 msf_extract_dir="$(mktemp -d)"
-tar -xzf msf-linux-amd64.tar.gz -C "$msf_extract_dir"
-sudo "$msf_extract_dir"/msf-*-linux-amd64/install.sh
+tar -xzf msf-lite-linux-amd64.tar.gz -C "$msf_extract_dir"
+sudo "$msf_extract_dir"/msf-lite-*-linux-amd64/install.sh
 ```
 
 ARM64 / aarch64：
 
 ```bash
-curl -L -o msf-linux-arm64.tar.gz \
-  https://github.com/jianonline/msf-lite/releases/latest/download/msf-linux-arm64.tar.gz
+curl -L -o msf-lite-linux-arm64.tar.gz \
+  https://github.com/jianonline/msf-lite/releases/latest/download/msf-lite-linux-arm64.tar.gz
 
 msf_extract_dir="$(mktemp -d)"
-tar -xzf msf-linux-arm64.tar.gz -C "$msf_extract_dir"
-sudo "$msf_extract_dir"/msf-*-linux-arm64/install.sh
+tar -xzf msf-lite-linux-arm64.tar.gz -C "$msf_extract_dir"
+sudo "$msf_extract_dir"/msf-lite-*-linux-arm64/install.sh
 ```
 
 安装脚本默认完成这些操作：

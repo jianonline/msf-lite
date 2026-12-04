@@ -121,7 +121,7 @@ sudo msf uninstall
 
 ```bash
 sudo msf update --repo jianonline/msf-lite
-sudo msf update --url https://example.invalid/msf-linux-amd64.tar.gz
+sudo msf update --url https://example.invalid/msf-lite-linux-amd64.tar.gz
 ```
 
 非交互环境默认保留数据。明确删除二进制、服务和数据：

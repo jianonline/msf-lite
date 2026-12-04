@@ -11,7 +11,7 @@ Unraid 版本支持 nftables 与 TUN，并支持 Mihomo 与 Sing-Box 代理核�
 在 Unraid WebGUI 中打开 **Plugins / Install Plugin**，填入插件地址：
 
 ```text
-https://github.com/jianonline/msf-lite/releases/latest/download/msf.plg
+https://github.com/jianonline/msf-lite/releases/latest/download/msf-lite.plg
 ```
 
 安装完成后打开 Unraid 插件控制页，确认服务状态后点击打开 WebUI。完整管理界面运行在独立 WebUI 中，不嵌入 Unraid 设置页面。
@@ -89,8 +89,8 @@ msf uninstall
 
 Unraid 发布资产包括：
 
-- `msf.plg`
-- `msf-*-x86_64-1.txz`
+- `msf-lite.plg`
+- `msf-lite-*-x86_64-1.txz`
 - 对应 `.sha256` 校验文件
 
 Unraid 打包开发说明见 [packaging/unraid/README.md](../../packaging/unraid/README.md)。运行目录和端口说明见 [运行参考](../reference/runtime.md)。

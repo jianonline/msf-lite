@@ -1,6 +1,7 @@
 .PHONY: dev build frontend import-web package package-bin release-package release-package-bin release-assets checksums verify-release-source verify-release-assets unraid unraid-pkg test test-dns-fixture test-e2e-ipv6 audit-compliance clean
 
 APP_NAME := msf
+RELEASE_NAME := msf-lite
 DIST := dist
 WEB_EXPORT ?= msf_html_export.tar.gz
 VERSION ?= 0.1.0-dev
@@ -9,8 +10,8 @@ GITHUB_REPO ?= jianonline/msf-lite
 RELEASE_TAG ?= v$(VERSION)
 GOOS ?= linux
 GOARCH ?= amd64
-BIN := $(DIST)/$(APP_NAME)-$(GOOS)-$(GOARCH)
-PACKAGE_DIR := $(DIST)/$(APP_NAME)-$(VERSION)-$(GOOS)-$(GOARCH)
+BIN := $(DIST)/$(RELEASE_NAME)-$(GOOS)-$(GOARCH)
+PACKAGE_DIR := $(DIST)/$(RELEASE_NAME)-$(VERSION)-$(GOOS)-$(GOARCH)
 
 GIT_COMMIT := $(shell git rev-parse HEAD 2>/dev/null || printf unknown)
 SOURCE_COMMIT ?= $(GIT_COMMIT)
@@ -61,7 +62,7 @@ package-bin:
 	cp LICENSE THIRD_PARTY_NOTICES.md $(PACKAGE_DIR)/
 	chmod 0755 $(PACKAGE_DIR)/$(APP_NAME) $(PACKAGE_DIR)/install.sh $(PACKAGE_DIR)/uninstall.sh
 	cd $(PACKAGE_DIR) && if command -v sha256sum >/dev/null 2>&1; then find . -type f ! -name SHA256SUMS -print | LC_ALL=C sort | xargs sha256sum > SHA256SUMS; else find . -type f ! -name SHA256SUMS -print | LC_ALL=C sort | xargs shasum -a 256 > SHA256SUMS; fi
-	cd $(DIST) && tar -czf $(APP_NAME)-$(GOOS)-$(GOARCH).tar.gz $(notdir $(PACKAGE_DIR))
+	cd $(DIST) && tar -czf $(RELEASE_NAME)-$(GOOS)-$(GOARCH).tar.gz $(notdir $(PACKAGE_DIR))
 
 verify-release-source:
 	@test "$(VERSION)" != "0.1.0-dev" || { echo "VERSION must be set for a release build" >&2; exit 1; }
@@ -84,21 +85,21 @@ release-assets: verify-release-source frontend
 unraid: package unraid-pkg
 
 unraid-pkg:
-	APP_NAME=$(APP_NAME) VERSION=$(VERSION) UNRAID_VERSION=$(UNRAID_VERSION) GITHUB_REPO=$(GITHUB_REPO) RELEASE_TAG=$(RELEASE_TAG) DIST=$(DIST) packaging/unraid/build-unraid.sh
+	APP_NAME=$(APP_NAME) RELEASE_NAME=$(RELEASE_NAME) VERSION=$(VERSION) UNRAID_VERSION=$(UNRAID_VERSION) GITHUB_REPO=$(GITHUB_REPO) RELEASE_TAG=$(RELEASE_TAG) DIST=$(DIST) packaging/unraid/build-unraid.sh
 
 checksums:
 	@if command -v sha256sum >/dev/null 2>&1; then \
 		for file in \
-			$(DIST)/msf-linux-amd64.tar.gz \
-			$(DIST)/msf-linux-arm64.tar.gz \
-			$(DIST)/unraid/msf-$(VERSION)-x86_64-1.txz $(DIST)/unraid/msf.plg; do \
+			$(DIST)/$(RELEASE_NAME)-linux-amd64.tar.gz \
+			$(DIST)/$(RELEASE_NAME)-linux-arm64.tar.gz \
+			$(DIST)/unraid/$(RELEASE_NAME)-$(VERSION)-x86_64-1.txz $(DIST)/unraid/$(RELEASE_NAME).plg; do \
 			sha256sum "$$file" > "$$file.sha256"; \
 		done; \
 	else \
 		for file in \
-			$(DIST)/msf-linux-amd64.tar.gz \
-			$(DIST)/msf-linux-arm64.tar.gz \
-			$(DIST)/unraid/msf-$(VERSION)-x86_64-1.txz $(DIST)/unraid/msf.plg; do \
+			$(DIST)/$(RELEASE_NAME)-linux-amd64.tar.gz \
+			$(DIST)/$(RELEASE_NAME)-linux-arm64.tar.gz \
+			$(DIST)/unraid/$(RELEASE_NAME)-$(VERSION)-x86_64-1.txz $(DIST)/unraid/$(RELEASE_NAME).plg; do \
 			shasum -a 256 "$$file" > "$$file.sha256"; \
 		done; \
 	fi

@@ -2,9 +2,11 @@ package server
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
+	"mime"
 	"net"
 	"net/http"
 	"net/url"
@@ -365,9 +367,12 @@ func mihomoControllerErrorMessage(body []byte) string {
 	return strings.TrimSpace(string(body))
 }
 
+var localControllerHTTPClient = &http.Client{}
+
 func (a *App) mihomoControllerJSONWithTimeout(method, path string, body []byte, timeout time.Duration) (any, bool, error) {
-	client := &http.Client{Timeout: timeout}
-	req, err := http.NewRequest(method, a.mihomoControllerURL(path), bytes.NewReader(body))
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, method, a.mihomoControllerURL(path), bytes.NewReader(body))
 	if err != nil {
 		return nil, false, err
 	}
@@ -377,7 +382,7 @@ func (a *App) mihomoControllerJSONWithTimeout(method, path string, body []byte, 
 	if secret := a.mihomoSecret(); secret != "" {
 		req.Header.Set("Authorization", "Bearer "+secret)
 	}
-	resp, err := client.Do(req)
+	resp, err := localControllerHTTPClient.Do(req)
 	if err != nil {
 		return nil, false, err
 	}
@@ -1875,14 +1880,13 @@ func (a *App) downloadConfigDir(w http.ResponseWriter, rel, filename string) {
 		writeError(w, http.StatusBadRequest, "path_error", err.Error())
 		return
 	}
-	b, err := zipDir(root)
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "zip_failed", err.Error())
+	if _, err := os.Stat(root); err != nil {
+		writeError(w, http.StatusNotFound, "not_found", err.Error())
 		return
 	}
 	w.Header().Set("Content-Type", "application/zip")
-	w.Header().Set("Content-Disposition", "attachment; filename="+filename)
-	_, _ = w.Write(b)
+	w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": filepath.Base(filename)}))
+	_ = streamZipDir(w, root)
 }
 
 func (a *App) uploadConfigZip(w http.ResponseWriter, r *http.Request, destRel string) {
