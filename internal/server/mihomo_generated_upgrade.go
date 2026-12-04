@@ -18,7 +18,6 @@ func (a *App) restoreMihomoGeneratedConfig(cfg *SetupConfig) (bool, error) {
 		return false, nil
 	}
 	cfg.defaults()
-	normalizeSetupInterfaceForRuntime(cfg)
 
 	currentContent, readErr := a.readTextFile(mihomoActiveConfigRelPath)
 	if readErr != nil && !os.IsNotExist(readErr) {

@@ -1,5 +1,15 @@
 # 更新日志
 
+## v0.2.30 - 2026-12-03
+
+### 中文
+
+- 修复移除 macOS 运行时支持时 `internal/server/mihomo_generated_upgrade.go` 残留已删除函数 `normalizeSetupInterfaceForRuntime` 调用导致的编译失败。
+
+### English
+
+- Fix build failure caused by a dangling call to the removed `normalizeSetupInterfaceForRuntime` helper in `internal/server/mihomo_generated_upgrade.go`.
+
 ## v0.2.29 - 2026-12-03
 
 ### 中文
