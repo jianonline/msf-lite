@@ -343,14 +343,24 @@ func (sm *ServiceManager) watchProxyCoreStartupWithConfig(name, peerCore string,
 		maxFailures = proxyCoreStartupMaxFailures
 	}
 	startedAt := time.Now()
-	deadline := startedAt.Add(window)
+	timer := time.NewTimer(window)
+	defer timer.Stop()
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 
 	probeIndex := 0
 	consecutiveFailures := 0
-	for time.Now().Before(deadline) {
-		<-ticker.C
+	for {
+		select {
+		case <-timer.C:
+			if sm.app != nil {
+				sm.app.LogInfo("server/process.go", "代理核心启动看门狗观察期通过", map[string]any{
+					"service": name, "peer": peerCore, "pid": pid, "probes": probeIndex, "window": window.String(),
+				})
+			}
+			return
+		case <-ticker.C:
+		}
 		sm.mu.Lock()
 		shuttingDown := sm.shuttingDown
 		deliberate := sm.deliberateStop[name]
@@ -430,11 +440,6 @@ func (sm *ServiceManager) watchProxyCoreStartupWithConfig(name, peerCore string,
 			sm.rollbackToPeerCore(name, peerCore)
 			return
 		}
-	}
-	if sm.app != nil {
-		sm.app.LogInfo("server/process.go", "代理核心启动看门狗观察期通过", map[string]any{
-			"service": name, "peer": peerCore, "pid": pid, "probes": probeIndex, "window": window.String(),
-		})
 	}
 }
 

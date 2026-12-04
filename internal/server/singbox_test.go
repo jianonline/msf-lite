@@ -1860,13 +1860,23 @@ func TestWatchdogAndEngineSwitchSyncV0235(t *testing.T) {
 	}
 
 	// Watchdog requires maxFailures consecutive failures before attempting rollback:
-	// with maxFailures=3 and a window allowing only 2 probes on a non-existent PID, rollback must NOT trigger.
+	// with maxFailures=3, interval=30ms, and window=75ms (only 2 ticks at 30ms and 60ms),
+	// rollback must NOT trigger.
 	app.Services.mu.Lock()
 	app.Services.stabilizing["singbox"] = true
 	app.Services.mu.Unlock()
-	app.Services.watchProxyCoreStartupWithConfig("singbox", "mihomo", 99999999, 55*time.Millisecond, 25*time.Millisecond, 3)
+	app.Services.watchProxyCoreStartupWithConfig("singbox", "mihomo", 99999999, 75*time.Millisecond, 30*time.Millisecond, 3)
 	if app.setting(serviceDesiredKey("singbox"), "") != "true" || app.activeProxyCore() != "singbox" {
 		t.Fatalf("watchdog rolled back before reaching consecutive failure threshold")
+	}
+
+	// Once consecutive failures reach maxFailures (3 ticks within 140ms at 30ms interval), rollback MUST trigger.
+	app.Services.mu.Lock()
+	app.Services.stabilizing["singbox"] = true
+	app.Services.mu.Unlock()
+	app.Services.watchProxyCoreStartupWithConfig("singbox", "mihomo", 99999999, 140*time.Millisecond, 30*time.Millisecond, 3)
+	if app.setting(serviceDesiredKey("singbox"), "") != "false" {
+		t.Fatalf("expected watchdog to trigger rollback after 3 consecutive failures, desired=%q", app.setting(serviceDesiredKey("singbox"), ""))
 	}
 
 	// 2. Switching Mihomo -> Sing-Box refreshes cached nodes & imports new subscriptions even when Sing-Box store is non-empty.

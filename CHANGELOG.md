@@ -1,5 +1,15 @@
 # 更新日志
 
+## v0.2.36 - 2026-12-04
+
+### 中文
+
+- 修复 `watchProxyCoreStartupWithConfig` 使用 `for time.Now().Before(deadline)` 在窗口截止前仍多等待一次 `ticker.C` 导致探测次数超出观察窗口并触发 `TestWatchdogAndEngineSwitchSyncV0235` 失败的问题，改用 `time.NewTimer(window)` 与 `ticker.C` 联合 `select` 严格收口观察期，并补充连续 3 次失败触发回滚的断言。
+
+### English
+
+- Fix `watchProxyCoreStartupWithConfig` overshooting the stabilization window by one extra `ticker.C` tick under `for time.Now().Before(deadline)` (causing `TestWatchdogAndEngineSwitchSyncV0235` to fail); use `select` over `time.NewTimer(window)` and `ticker.C` to enforce the window boundary strictly and verify both sub-threshold survival and 3-failure rollback.
+
 ## v0.2.35 - 2026-12-04
 
 ### 中文
