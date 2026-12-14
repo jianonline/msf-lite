@@ -290,6 +290,9 @@ func (a *App) authenticateJWT(tokenStr string) (*AuthIdentity, error) {
 	if err != nil {
 		return nil, err
 	}
+	if !u.IsActive {
+		return nil, errors.New("user is inactive")
+	}
 	if claims.AuthVersion != u.AuthVersion {
 		return nil, errors.New("session has been invalidated")
 	}
@@ -305,11 +308,14 @@ func (a *App) authenticateAPIToken(token string) (*AuthIdentity, error) {
 	if err != nil {
 		return nil, err
 	}
-	_, _ = a.DB.Exec(`update api_tokens set last_used_at=? where token_hash=?`, time.Now(), hash)
 	u, err := a.userByID(userID)
 	if err != nil {
 		return nil, err
 	}
+	if !u.IsActive {
+		return nil, errors.New("user is inactive")
+	}
+	_, _ = a.DB.Exec(`update api_tokens set last_used_at=? where token_hash=?`, time.Now(), hash)
 	return &AuthIdentity{User: u, AuthType: "api_token", TokenID: tokenID, TokenScope: normalizeTokenScope(scope)}, nil
 }
 
@@ -489,7 +495,7 @@ func (a *App) canExposeZashboardSecret(r *http.Request) bool {
 		if !strings.EqualFold(strings.TrimSpace(id.User.Role), "admin") {
 			return false
 		}
-		if id.AuthType == "api_token" && normalizeTokenScope(id.TokenScope) == "read" {
+		if id.AuthType == "api_token" && normalizeTokenScope(id.TokenScope) != "admin" {
 			return false
 		}
 		return true
@@ -589,8 +595,8 @@ func (a *App) handleLogout(w http.ResponseWriter, r *http.Request) {
 	}
 	if refresh != "" {
 		_, _ = a.DB.Exec(`update refresh_tokens set revoked=true where token_hash=? and revoked=false`, tokenHash(refresh))
-	} else if u := currentUser(r); u != nil {
-		_, _ = a.DB.Exec(`update refresh_tokens set revoked=true where user_id=? and revoked=false`, u.ID)
+	} else if id := currentIdentity(r); id != nil && id.User != nil && id.AuthType != "api_token" {
+		_, _ = a.DB.Exec(`update refresh_tokens set revoked=true where user_id=? and revoked=false`, id.User.ID)
 	}
 	clearUIAuthCookie(w)
 	writeJSON(w, http.StatusOK, map[string]any{"success": true})
@@ -687,6 +693,10 @@ func (a *App) handleProfileUpdate(w http.ResponseWriter, r *http.Request) {
 
 func (a *App) handleChangePassword(w http.ResponseWriter, r *http.Request) {
 	u := currentUser(r)
+	if u == nil {
+		writeError(w, http.StatusUnauthorized, "unauthorized", "请提供认证令牌")
+		return
+	}
 	var req struct {
 		OldPassword string `json:"old_password"`
 		NewPassword string `json:"new_password"`
@@ -697,13 +707,16 @@ func (a *App) handleChangePassword(w http.ResponseWriter, r *http.Request) {
 	}
 	_, hash, err := a.findUserByUsername(u.Username)
 	if err != nil || !passwordMatches(hash, req.OldPassword) {
+		a.audit(u, "auth.change_password", "auth", u.Username, false, "invalid old password")
 		writeError(w, http.StatusBadRequest, "invalid_password", "旧密码错误")
 		return
 	}
 	if err := a.ResetUserPassword(u.ID, req.NewPassword); err != nil {
+		a.audit(u, "auth.change_password", "auth", u.Username, false, err.Error())
 		writeError(w, http.StatusBadRequest, "update_failed", err.Error())
 		return
 	}
+	a.audit(u, "auth.change_password", "auth", u.Username, true, "")
 	writeJSON(w, http.StatusOK, map[string]any{"success": true})
 }
 

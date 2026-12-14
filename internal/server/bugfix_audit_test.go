@@ -2,6 +2,7 @@ package server
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -203,3 +204,102 @@ func TestServiceManagerStabilizingPIDGuard(t *testing.T) {
 		t.Fatalf("stabilizing PID = %d, want 2002", got)
 	}
 }
+
+func TestZashboardSecretDeniedForOperateAPIToken(t *testing.T) {
+	app := newTestApp(t)
+	opReq := httptest.NewRequest(http.MethodGet, "/ui/", nil)
+	opReq = opReq.WithContext(context.WithValue(opReq.Context(), authIdentityContextKey{}, &AuthIdentity{
+		User:       &User{ID: 1, Username: "admin", Role: "admin", IsActive: true},
+		AuthType:   "api_token",
+		TokenScope: "operate",
+	}))
+	if app.canExposeZashboardSecret(opReq) {
+		t.Fatal("operate-scoped API token must not expose Zashboard controller secret")
+	}
+	adminReq := httptest.NewRequest(http.MethodGet, "/ui/", nil)
+	adminReq = adminReq.WithContext(context.WithValue(adminReq.Context(), authIdentityContextKey{}, &AuthIdentity{
+		User:       &User{ID: 1, Username: "admin", Role: "admin", IsActive: true},
+		AuthType:   "api_token",
+		TokenScope: "admin",
+	}))
+	if !app.canExposeZashboardSecret(adminReq) {
+		t.Fatal("admin-scoped API token should be allowed to expose Zashboard controller secret")
+	}
+}
+
+func TestMihomoSecretIgnoresNestedYAMLSecretKeys(t *testing.T) {
+	app := newTestApp(t)
+	app.setCachedMihomoControllerSecret("top-secret-123")
+
+	cfgWithNestedSecret := "mixed-port: 7892\nexternal-controller: 0.0.0.0:9090\nproxies:\n  - name: demo\n    type: vmess\n    secret: nested-proxy-secret\n"
+	if mihomoConfigHasSecret(cfgWithNestedSecret) {
+		t.Fatal("indented proxy secret must not be treated as top-level controller secret")
+	}
+
+	injected := app.injectMihomoControllerSecret(cfgWithNestedSecret)
+	if !strings.Contains(injected, "external-controller: 0.0.0.0:9090\nsecret: top-secret-123\n") {
+		t.Fatalf("expected top-level secret injected under external-controller, got:\n%s", injected)
+	}
+	if !strings.Contains(injected, "    secret: nested-proxy-secret\n") {
+		t.Fatalf("nested proxy secret was altered:\n%s", injected)
+	}
+
+	replaced := replaceMihomoYAMLSecret(cfgWithNestedSecret, "new-top-secret")
+	if !strings.Contains(replaced, "external-controller: 0.0.0.0:9090\nsecret: new-top-secret\n") {
+		t.Fatalf("expected replaceMihomoYAMLSecret to insert top-level secret, got:\n%s", replaced)
+	}
+	if !strings.Contains(replaced, "    secret: nested-proxy-secret\n") {
+		t.Fatalf("replaceMihomoYAMLSecret overwrote nested proxy secret:\n%s", replaced)
+	}
+}
+
+func TestFactoryResetClearsAuthAndSecretCaches(t *testing.T) {
+	app := newTestApp(t)
+	app.setCachedPasswordlessLANEnabled("true")
+	app.setCachedPasswordlessBypassCIDRs("10.0.0.0/8")
+	app.setCachedMihomoControllerSecret("leaked-secret")
+	app.loginLimiterMu.Lock()
+	app.loginFailures = map[string]*loginAttemptRecord{"ip:127.0.0.1": {Count: 5}}
+	app.loginLimiterMu.Unlock()
+
+	app.clearFactoryResetCaches()
+
+	lanEnabled, cidrs := app.cachedPasswordlessSettings()
+	if lanEnabled || cidrs != "" {
+		t.Fatalf("passwordless cache was not cleared: lan=%v cidrs=%q", lanEnabled, cidrs)
+	}
+	if app.cachedMihomoControllerSecret() != "" {
+		t.Fatalf("mihomoSecretValue cache was not cleared: %q", app.cachedMihomoControllerSecret())
+	}
+	app.loginLimiterMu.Lock()
+	failuresCount := len(app.loginFailures)
+	app.loginLimiterMu.Unlock()
+	if failuresCount != 0 {
+		t.Fatalf("loginFailures cache was not cleared: len=%d", failuresCount)
+	}
+}
+
+func TestMihomoUIAssetBlocksSymlinkEscape(t *testing.T) {
+	app := newTestApp(t)
+	uiDir := filepath.Join(app.DataDir, "configs", "mihomo", "ui")
+	if err := os.MkdirAll(uiDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	outsideFile := filepath.Join(app.DataDir, "outside-secret.txt")
+	if err := os.WriteFile(outsideFile, []byte("top-secret"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	linkPath := filepath.Join(uiDir, "escape.txt")
+	if err := os.Symlink(outsideFile, linkPath); err != nil {
+		t.Skipf("symlink creation unsupported: %v", err)
+	}
+
+	req := httptest.NewRequest(http.MethodGet, "/ui/escape.txt", nil)
+	req.SetPathValue("path", "escape.txt")
+	res := httptest.NewRecorder()
+	app.handleMihomoUIAsset(res, req)
+	if res.Code == http.StatusOK && strings.Contains(res.Body.String(), "top-secret") {
+		t.Fatalf("symlink escape succeeded: status=%d body=%q", res.Code, res.Body.String())
+	}
+}
+

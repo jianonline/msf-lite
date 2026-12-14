@@ -652,4 +652,18 @@ func (a *App) clearFactoryResetCaches() {
 	a.mihomoTrafficTotalsMu.Lock()
 	a.mihomoTrafficTotalsLast = mihomoTrafficTotalsSample{}
 	a.mihomoTrafficTotalsMu.Unlock()
+	a.setCachedPasswordlessLANEnabled("false")
+	a.setCachedPasswordlessBypassCIDRs("")
+	a.mihomoSecretValueMu.Lock()
+	a.mihomoSecretValue = ""
+	a.mihomoSecretValueMu.Unlock()
+	a.gameUdpBypassMu.Lock()
+	a.gameUdpBypassValue = ""
+	a.gameUdpBypassMu.Unlock()
+	a.chinaUdpBypassMu.Lock()
+	a.chinaUdpBypassValue = ""
+	a.chinaUdpBypassMu.Unlock()
+	a.loginLimiterMu.Lock()
+	a.loginFailures = nil
+	a.loginLimiterMu.Unlock()
 }

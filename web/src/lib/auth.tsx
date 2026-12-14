@@ -7,7 +7,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { api, clearSession, getToken, setSession } from "@/lib/api";
+import { api, clearSession, getRefreshToken, getToken, setSession } from "@/lib/api";
 
 export interface CurrentUser {
   id?: number | string;
@@ -125,8 +125,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const logout = useCallback(() => {
+    const token = getToken();
+    const refreshToken = getRefreshToken();
     clearSession();
     setUser(null);
+    if (typeof fetch !== "undefined" && (token || refreshToken)) {
+      const headers: Record<string, string> = { "Content-Type": "application/json" };
+      if (token) headers.Authorization = `Bearer ${token}`;
+      void fetch("/api/v1/auth/logout", {
+        method: "POST",
+        headers,
+        body: JSON.stringify(refreshToken ? { refresh_token: refreshToken } : {}),
+        credentials: "same-origin",
+      }).catch(() => undefined);
+    }
   }, []);
 
   const value = useMemo(

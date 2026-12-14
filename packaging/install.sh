@@ -123,7 +123,9 @@ EOF
   echo "installed $APP_NAME to $BIN_DEST"
   echo "data directory: $DATA_DIR"
   echo "service: $SERVICE_NAME"
-  echo "web UI: http://$(hostname -I 2>/dev/null | awk '{print $1}'):$PORT"
+  WEB_HOST=$(hostname -I 2>/dev/null | awk '{print $1}' || true)
+  [ -n "$WEB_HOST" ] || WEB_HOST="127.0.0.1"
+  echo "web UI: http://$WEB_HOST:$PORT"
 else
   echo "installed $APP_NAME to $BIN_DEST"
   echo "systemd was not detected; start manually:"

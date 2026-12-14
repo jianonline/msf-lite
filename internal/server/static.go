@@ -103,6 +103,14 @@ func (a *App) handleMihomoUIAsset(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "path_error", "invalid ui asset path")
 		return
 	}
+	if realBase, err := filepath.EvalSymlinks(base); err == nil {
+		if realAbs, err := filepath.EvalSymlinks(abs); err == nil {
+			if realAbs != realBase && !strings.HasPrefix(realAbs, realBase+string(filepath.Separator)) {
+				writeError(w, http.StatusBadRequest, "path_error", "invalid ui asset path")
+				return
+			}
+		}
+	}
 	if rel == "registerSW.js" {
 		serveJavaScript(w, zashboardRegisterSWCleanupScript)
 		return

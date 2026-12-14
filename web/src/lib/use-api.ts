@@ -15,26 +15,28 @@ export function useApiQuery<T = any>(
   enabled = true
 ): QueryState<T> {
   const mounted = useRef(true);
+  const requestSeq = useRef(0);
   const [data, setData] = useState<T | null>(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
 
   const reload = useCallback(async () => {
+    const seq = ++requestSeq.current;
     setLoading(true);
     try {
       const next = await loader();
-      if (mounted.current) {
+      if (mounted.current && seq === requestSeq.current) {
         setData(next);
         setError("");
       }
       return next;
     } catch (err) {
-      if (mounted.current) {
+      if (mounted.current && seq === requestSeq.current) {
         setError(err instanceof Error ? err.message : String(err));
       }
       return null;
     } finally {
-      if (mounted.current) setLoading(false);
+      if (mounted.current && seq === requestSeq.current) setLoading(false);
     }
   }, deps);
 

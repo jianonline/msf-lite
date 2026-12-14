@@ -150,11 +150,19 @@ func (a *App) installComponent(component string, emit func(DownloadEvent)) error
 	}
 	url := asset.URL
 	emit(DownloadEvent{Status: "running", Progress: 5, Message: "downloading " + url})
-	tmp := filepath.Join(a.DataDir, "data", component+".download")
-	_ = os.Remove(tmp)
+	dataDir := filepath.Join(a.DataDir, "data")
+	if err := os.MkdirAll(dataDir, 0755); err != nil {
+		return err
+	}
+	tmpFile, err := os.CreateTemp(dataDir, component+"-*.download")
+	if err != nil {
+		return err
+	}
+	tmp := tmpFile.Name()
+	_ = tmpFile.Close()
+	defer os.Remove(tmp)
 	verifiedDigest, err := a.downloadVerifiedFile(url, asset.Digest, tmp, emit)
 	if err != nil {
-		_ = os.Remove(tmp)
 		return err
 	}
 	verifiedEvent := DownloadEvent{
@@ -540,7 +548,13 @@ func (a *App) downloadResolvedRouteContext(ctx context.Context, route githubRout
 	if err != nil {
 		return err
 	}
-	defer out.Close()
+	ok := false
+	defer func() {
+		if !ok {
+			_ = out.Close()
+			_ = os.Remove(dest)
+		}
+	}()
 	var written int64
 	total := resp.ContentLength
 	buf := make([]byte, 128*1024)
@@ -568,6 +582,10 @@ func (a *App) downloadResolvedRouteContext(ctx context.Context, route githubRout
 			return readErr
 		}
 	}
+	if err := out.Close(); err != nil {
+		return err
+	}
+	ok = true
 	return nil
 }
 

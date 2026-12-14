@@ -62,20 +62,20 @@ func (a *App) injectMihomoControllerSecret(content string) string {
 	}
 	lines := strings.Split(content, "\n")
 	for i, line := range lines {
-		if strings.HasPrefix(strings.TrimSpace(line), "external-controller:") {
+		if isTopLevelYAMLKeyLine(line, "external-controller") {
 			updated := make([]string, 0, len(lines)+1)
 			updated = append(updated, lines[:i+1]...)
-			updated = append(updated, "secret: "+secret)
+			updated = append(updated, formatMihomoYAMLSecretLine(secret))
 			updated = append(updated, lines[i+1:]...)
 			return strings.Join(updated, "\n")
 		}
 	}
-	return "secret: " + secret + "\n" + content
+	return formatMihomoYAMLSecretLine(secret) + "\n" + content
 }
 
 func mihomoConfigHasSecret(content string) bool {
 	for _, line := range strings.Split(content, "\n") {
-		if strings.HasPrefix(strings.TrimSpace(line), "secret:") {
+		if isTopLevelYAMLKeyLine(line, "secret") {
 			return true
 		}
 	}

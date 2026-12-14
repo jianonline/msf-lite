@@ -131,14 +131,17 @@ func copyFileForRotation(src, dst string) error {
 		return err
 	}
 	if err := out.Close(); err != nil {
-		os.Remove(tmp)
+		_ = os.Remove(tmp)
 		return err
 	}
-	// Preserve the source timestamp so backup ordering by mtime stays sane.
-	if err := os.Chtimes(tmp, info.ModTime(), info.ModTime()); err != nil {
+	// Preserve the source timestamp on a best-effort basis; NAS/FUSE mounts
+	// can reject chtimes even though the backup copy succeeded.
+	_ = os.Chtimes(tmp, info.ModTime(), info.ModTime())
+	if err := os.Rename(tmp, dst); err != nil {
+		_ = os.Remove(tmp)
 		return err
 	}
-	return os.Rename(tmp, dst)
+	return nil
 }
 
 // startLogRotationLoop runs the hourly size check for the lifetime of the

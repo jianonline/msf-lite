@@ -1680,8 +1680,14 @@ func processZombie(pid int) bool {
 	if err != nil {
 		return false
 	}
-	fields := strings.Fields(string(b))
-	return len(fields) > 2 && fields[2] == "Z"
+	raw := string(b)
+	// comm is wrapped in parentheses and may contain spaces, so parse after the last ')'.
+	closeParen := strings.LastIndexByte(raw, ')')
+	if closeParen < 0 || closeParen+1 >= len(raw) {
+		return false
+	}
+	fields := strings.Fields(raw[closeParen+1:])
+	return len(fields) > 0 && fields[0] == "Z"
 }
 
 func stringTrim(s string) string {

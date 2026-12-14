@@ -152,6 +152,12 @@ func (a *App) installUploadedComponent(component, src, originalName string) erro
 			return err
 		}
 		candidate = findUploadedBinary(tmpDir, component)
+	case strings.HasSuffix(lower, ".gz"):
+		extracted := filepath.Join(tmpDir, component)
+		if err := extractGzipBinary(src, extracted); err != nil {
+			return err
+		}
+		candidate = extracted
 	}
 	if candidate == "" {
 		return fmt.Errorf("no %s binary found in uploaded file", component)

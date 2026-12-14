@@ -181,6 +181,7 @@ func (a *App) handleMosDNSRuleSourcePut(w http.ResponseWriter, r *http.Request) 
 	source, _ := a.findMosDNSRuleSource(current.ID)
 	runtimeSource, err := a.updateMosDNSRuleSourceRuntime(previous, source)
 	if err != nil {
+		_ = a.replaceMosDNSRuleSource(previous)
 		writeError(w, http.StatusConflict, "runtime_sync_failed", err.Error())
 		return
 	}
@@ -221,6 +222,7 @@ func (a *App) handleMosDNSRuleSourceDelete(w http.ResponseWriter, r *http.Reques
 		}
 	}
 	if err := a.deleteMosDNSRuleSourceRuntime(source); err != nil {
+		_ = a.writeMosDNSRuleSourceConfig(source.ConfigPath, items)
 		writeError(w, http.StatusConflict, "runtime_sync_failed", err.Error())
 		return
 	}
@@ -505,10 +507,14 @@ func validateMosDNSSRSArtifact(b []byte) error {
 	if err != nil {
 		return fmt.Errorf("下载的在线分流规则不是有效 SRS 压缩数据：%w", err)
 	}
-	_, copyErr := io.Copy(io.Discard, zr)
+	const maxSRSDecodedBytes = 128 << 20
+	n, copyErr := io.Copy(io.Discard, io.LimitReader(zr, maxSRSDecodedBytes+1))
 	closeErr := zr.Close()
 	if copyErr != nil {
 		return fmt.Errorf("下载的在线分流规则损坏：%w", copyErr)
+	}
+	if n > maxSRSDecodedBytes {
+		return fmt.Errorf("下载的在线分流规则解压体积超过安全上限")
 	}
 	if closeErr != nil {
 		return fmt.Errorf("下载的在线分流规则损坏：%w", closeErr)

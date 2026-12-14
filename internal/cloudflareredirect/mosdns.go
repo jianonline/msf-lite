@@ -265,19 +265,21 @@ func injectDirectCall(content string) (string, error) {
 func removeMarkedBlock(content, begin, end string) string {
 	lines := strings.Split(content, "\n")
 	out := make([]string, 0, len(lines))
-	skipping := false
-	for _, line := range lines {
-		if strings.Contains(line, begin) {
-			skipping = true
-			continue
-		}
-		if skipping {
-			if strings.Contains(line, end) {
-				skipping = false
+	for i := 0; i < len(lines); i++ {
+		if strings.Contains(lines[i], begin) {
+			endIdx := -1
+			for j := i + 1; j < len(lines); j++ {
+				if strings.Contains(lines[j], end) {
+					endIdx = j
+					break
+				}
 			}
-			continue
+			if endIdx >= 0 {
+				i = endIdx
+				continue
+			}
 		}
-		out = append(out, line)
+		out = append(out, lines[i])
 	}
 	return strings.Join(out, "\n")
 }

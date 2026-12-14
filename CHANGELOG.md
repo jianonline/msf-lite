@@ -1,5 +1,48 @@
 # 更新日志
 
+## v0.2.38 - 2026-12-13
+
+### 中文
+
+- **认证、权限边界与静态资源安全加固**：
+  - 修复 `authenticateJWT` 与 `authenticateAPIToken` 未校验用户 `IsActive` 状态的问题，禁用账号无法继续通过 JWT 或 API Token 鉴权，且不再刷新其 `api_tokens.last_used_at`。
+  - 收紧 `canExposeZashboardSecret`：`api_token` 仅 `admin` 作用域可获取 Zashboard `:9090` 明文控制器密码，防止 `operate` Token 越权读取。
+  - 修复 `handleLogout` 允许 API Token 在未传 `refresh_token` 时吊销管理员全部 Web 刷新会话的问题；为 `handleChangePassword` 补充 `u == nil` 防护与成功/失败审计日志。
+  - 修复 `clearFactoryResetCaches` 遗漏清理局域网免密缓存、控制器密码缓存、UDP 直连开关缓存及登录限流记录的问题。
+  - 为 `/ui/{path...}` 静态资源服务（`handleMihomoUIAsset`）补充 `filepath.EvalSymlinks` 边界校验，阻断符号链接越权读取。
+- **Mihomo 密码注入、下载器并发与离线上传修复**：
+  - 修复 `mihomoConfigHasSecret`、`injectMihomoControllerSecret` 与 `replaceMihomoYAMLSecret` 仅按缩进后前缀匹配 `secret:` 导致误识别或误覆盖 `proxies:`/`proxy-providers:` 下嵌套 `secret:` 字段的问题，统一改用顶层 YAML 键判断。
+  - 修复 `installComponent` 使用固定临时文件导致并发下载互相覆盖的问题（改用 `os.CreateTemp` + `defer os.Remove`），并在 `downloadResolvedRouteContext` 中检查 `out.Close()` 错误且失败时清理截断文件。
+  - 为 `installUploadedComponent` 补充 `.gz` 单文件解压分支，支持直接离线上传官方 Linux Mihomo `.gz` 发布包。
+- **DNS 测速、MosDNS 规则源、日志轮转与 CLI 修复**：
+  - 修复 `probeUDPOnce` 对裸 IPv6 地址报错 `too many colons in address` 的问题（改用 `net.SplitHostPort`），并将 `probeCandidate` 平均延迟改为按微秒浮点计算避免毫秒截断。
+  - 修复 `copyFileForRotation` 在 NAS/FUSE 挂载上因 `os.Chtimes` 报错导致轮转失败，以及 `os.Rename` 失败时残留 `.rotating` 临时文件的问题。
+  - 为 `handleMosDNSRuleSourcePut`/`Delete` 在运行时同步失败时补充 JSON 配置回滚，并为 `validateMosDNSSRSArtifact` 的 zlib 解压增加 128 MiB 上限防解压炸弹。
+  - 修复 `cmd/msf/main.go` 中 `processZombie` 未从 `/proc/<pid>/stat` 最后一个 `)` 后解析导致含空格进程名误判的问题；修复 `internal/cloudflareredirect/mosdns.go` 中 `removeMarkedBlock` 在缺少结束标记时截断后续全部配置的问题。
+- **前端会话退出、查询竞态与打包脚本修复**：
+  - 修复前端 `logout()` 未调用 `POST /api/v1/auth/logout` 导致服务端 `refresh_token` 未吊销及 `/ui` HttpOnly Cookie 未清除的问题；为 `useApiQuery` 补充请求序号防乱序覆盖；在 `safeInternalRedirect` 中拦截 `/\` 反斜杠跳转。
+  - 修复 `packaging/uninstall.sh` 在 `DATA_DIR` 为 `/` 或带尾斜杠时路径规范化异常绕过防误删保护的问题；为 `packaging/install.sh` 的 `hostname -I` 补充 `127.0.0.1` 回退。
+
+### English
+
+- **Auth, RBAC, Factory Reset & Static UI Hardening**:
+  - Reject inactive users (`!u.IsActive`) in `authenticateJWT` and `authenticateAPIToken` without updating `api_tokens.last_used_at`.
+  - Restrict `canExposeZashboardSecret` so `api_token` callers require `admin` scope (blocking `operate` tokens from reading plaintext `:9090` controller secrets).
+  - Prevent API tokens from revoking all admin web refresh sessions via `handleLogout`, and add a `u == nil` guard plus audit logging to `handleChangePassword`.
+  - Clear passwordless LAN/CIDR caches, Mihomo secret cache, UDP bypass caches, and `loginFailures` in `clearFactoryResetCaches`.
+  - Enforce `filepath.EvalSymlinks` containment in `handleMihomoUIAsset` to block symlink escapes under `/ui/{path...}`.
+- **Mihomo Secret Injection, Downloader Concurrency & Upload Fixes**:
+  - Match top-level YAML keys (`isTopLevelYAMLKeyLine`) in `mihomoConfigHasSecret`, `injectMihomoControllerSecret`, and `replaceMihomoYAMLSecret` so nested `secret:` entries under `proxies:`/`proxy-providers:` are neither mistaken for nor overwritten as the controller secret.
+  - Use unique `os.CreateTemp` files with cleanup in `installComponent`, check `out.Close()` and remove partial files on failure in `downloadResolvedRouteContext`, and support `.gz` uploads in `installUploadedComponent`.
+- **DNS Benchmark, MosDNS Rule Sources, Log Rotation & CLI Fixes**:
+  - Fix bare IPv6 handling in `probeUDPOnce` via `net.SplitHostPort` and compute sub-millisecond averages in `probeCandidate` using microseconds.
+  - Make `os.Chtimes` best-effort and clean up `.rotating` temp files on rename error in `copyFileForRotation`.
+  - Roll back JSON config on runtime sync failure in `handleMosDNSRuleSourcePut`/`Delete`, and cap zlib decompression at 128 MiB in `validateMosDNSSRSArtifact`.
+  - Parse `/proc/<pid>/stat` after the last `)` in `processZombie`, and verify the end marker exists before stripping lines in `cloudflareredirect.removeMarkedBlock`.
+- **Frontend Session, Query Race & Packaging Script Fixes**:
+  - Call `POST /api/v1/auth/logout` on frontend `logout()` to revoke refresh tokens and clear the `/ui` cookie, guard `useApiQuery` against out-of-order stale responses, and reject `/\` backslash redirects in `safeInternalRedirect`.
+  - Fix root/trailing-slash purge guard bypass in `packaging/uninstall.sh` and fall back to `127.0.0.1` when `hostname -I` is empty in `packaging/install.sh`.
+
 ## v0.2.37 - 2026-12-13
 
 ### 中文

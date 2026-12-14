@@ -866,13 +866,13 @@ func replaceMihomoYAMLSecret(content, secret string) string {
 	newLine := formatMihomoYAMLSecretLine(secret)
 	lines := strings.Split(content, "\n")
 	for i, line := range lines {
-		if strings.HasPrefix(strings.TrimSpace(line), "secret:") {
+		if isTopLevelYAMLKeyLine(line, "secret") {
 			lines[i] = newLine
 			return strings.Join(lines, "\n")
 		}
 	}
 	for i, line := range lines {
-		if strings.HasPrefix(strings.TrimSpace(line), "external-controller:") {
+		if isTopLevelYAMLKeyLine(line, "external-controller") {
 			updated := make([]string, 0, len(lines)+1)
 			updated = append(updated, lines[:i+1]...)
 			updated = append(updated, newLine)

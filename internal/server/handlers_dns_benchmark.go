@@ -242,13 +242,13 @@ func probeCandidate(ctx context.Context, c dnsBenchmarkCandidate) dnsBenchmarkRe
 	result.Successes = successes
 	result.OK = successes == len(dnsProbeDomains)
 	if successes > 0 {
-		result.AvgMs = float64(total.Milliseconds()) / float64(successes)
+		result.AvgMs = float64(total.Microseconds()) / 1000.0 / float64(successes)
 	}
 	return result
 }
 
 func probeUDPOnce(ctx context.Context, addr string, query []byte, id uint16, allowNXDomain, requireAnswer bool) (time.Duration, error) {
-	if !strings.Contains(addr, ":") {
+	if _, _, err := net.SplitHostPort(addr); err != nil {
 		addr = net.JoinHostPort(addr, "53")
 	}
 	started := time.Now()

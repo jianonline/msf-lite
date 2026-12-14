@@ -187,11 +187,20 @@ stop_owned_component_processes
 rm -f "$BIN_DEST"
 
 if [ "$PURGE" = "1" ]; then
-  CLEAN_PARENT=$(cd "$(dirname "$DATA_DIR")" 2>/dev/null && pwd -P || true)
-  if [ -n "$CLEAN_PARENT" ]; then
-    CLEAN_DATA_DIR="$CLEAN_PARENT/$(basename "$DATA_DIR")"
+  if [ -d "$DATA_DIR" ]; then
+    CLEAN_DATA_DIR=$(cd "$DATA_DIR" 2>/dev/null && pwd -P || printf '%s' "$DATA_DIR")
   else
-    CLEAN_DATA_DIR="$DATA_DIR"
+    CLEAN_PARENT=$(cd "$(dirname "$DATA_DIR")" 2>/dev/null && pwd -P || true)
+    BASE_NAME=$(basename "$DATA_DIR")
+    if [ "$BASE_NAME" = "/" ] || [ "$BASE_NAME" = "." ]; then
+      CLEAN_DATA_DIR="$CLEAN_PARENT"
+    elif [ "$CLEAN_PARENT" = "/" ]; then
+      CLEAN_DATA_DIR="/$BASE_NAME"
+    elif [ -n "$CLEAN_PARENT" ]; then
+      CLEAN_DATA_DIR="$CLEAN_PARENT/$BASE_NAME"
+    else
+      CLEAN_DATA_DIR="$DATA_DIR"
+    fi
   fi
   case "$CLEAN_DATA_DIR" in
     ""|"."|"/"|"/opt"|"/usr"|"/usr/local"|"/mnt"|"/mnt/user"|"/mnt/cache")
