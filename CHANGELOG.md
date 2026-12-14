@@ -1,5 +1,31 @@
 # 更新日志
 
+## v0.2.37 - 2026-12-13
+
+### 中文
+
+- **后端安全、并发与稳定性缺陷修复**：
+  - 修复 `writeMihomoProviderGet` 在仅存在运行时 Provider（未在静态配置中声明）时向 `nil` map 写入 `runtime` 导致服务端 panic 的问题。
+  - 修复 `handleSingBoxConfigRollback` 未校验历史记录所属服务与路径合法性导致可能将非 Sing-Box 配置静默覆写至 `configs/singbox/config.json` 的缺陷，同时补充 `validateSingBoxConfigContent` 校验及与 `handleSingBoxConfigSwitch`/`handleSingBoxConfigModeSet` 一致的 `configApplyMu` 并发互斥锁。
+  - 修复 `handleConfigRename` 缺少顶层目录保护（允许移动 `configs`/`logs`/`backups` 或数据根目录）、覆盖已应用 Mihomo 用户配置前未校验且未备份历史、以及重命名后未同步 Mihomo 运行副本的问题；并将 `handleConfigFileDelete`/`handleConfigCopy` 改为直接使用 `createConfigHistory` 返回的 `LastInsertId()`，消除并发 `last_insert_rowid()` 竞态。
+  - 修复 `ServiceManager.stabilizing` 使用布尔标记导致旧看门狗退出时可能误清新建实例稳定期状态的竞态，改为按被监控 PID 校验。
+  - 修复 `handleMosDNSQueryLog` 在 `?stream=true` SSE 模式下反复推送首次查询快照、不刷新最新查询日志的问题。
+  - 修复 `handleSingBoxNodesPut` 在多个订阅同名时生成重复 ID 导致刷新冲突的问题，改为自动追加去重后缀。
+  - 修复 `handleLogsDownload` 未规范化 `Content-Disposition` 响应头（改用 `mime.FormatMediaType`）及 `logStats` 将 `FATAL` 日志误归类为 `info` 的问题。
+  - 修复 `internal/cloudflareredirect/scanner.go` 在扫描遇到瞬时错误时将已保存的 `BestIPv4`/`BestIPv6` 清空的问题，仅在无错误且存在有效结果时更新最优 IP。
+
+### English
+
+- **Backend Security, Concurrency & Reliability Fixes**:
+  - Fix a nil-map panic in `writeMihomoProviderGet` when a provider exists only at runtime and is absent from static configuration.
+  - Harden `handleSingBoxConfigRollback` to reject non-Sing-Box or invalid history paths instead of falling back to `configs/singbox/config.json`, validate content via `validateSingBoxConfigContent`, and serialize `handleSingBoxConfigRollback`, `handleSingBoxConfigSwitch`, and `handleSingBoxConfigModeSet` under `configApplyMu`.
+  - Protect root and top-level directories (`configs`, `logs`, `backups`, `DataDir`) in `handleConfigRename`, validate Mihomo config before overwriting an applied user config, back up overwritten targets to config history, and sync the active Mihomo runtime config after rename; also replace racy `SELECT last_insert_rowid()` in `handleConfigFileDelete` and `handleConfigCopy` with the `int64` returned by `createConfigHistory`.
+  - Track the watched PID (`map[string]int`) in `ServiceManager.stabilizing` so an exiting older watchdog cannot clear the stabilization state of a newer process.
+  - Recompute query log results on each tick in `handleMosDNSQueryLog` SSE streams (`?stream=true`) instead of resending the initial snapshot.
+  - Deduplicate generated subscription IDs (`-2`, `-3`, …) in `handleSingBoxNodesPut` when multiple subscriptions share the same name.
+  - Format `Content-Disposition` headers with `mime.FormatMediaType` in `handleLogsDownload`, and count `FATAL` entries under `error` in `logStats`.
+  - Preserve previously saved `BestIPv4`/`BestIPv6` in `cloudflareredirect.Scan` when a scan encounters transient errors.
+
 ## v0.2.36 - 2026-12-04
 
 ### 中文

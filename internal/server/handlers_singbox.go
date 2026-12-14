@@ -478,6 +478,8 @@ func (a *App) handleSingBoxConfigSwitch(w http.ResponseWriter, r *http.Request) 
 		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
 		return
 	}
+	a.configApplyMu.Lock()
+	defer a.configApplyMu.Unlock()
 	content := req.Content
 	if strings.TrimSpace(content) == "" {
 		targetName := firstNonEmpty(req.Name, req.Config)
@@ -533,14 +535,30 @@ func (a *App) handleSingBoxConfigRollback(w http.ResponseWriter, r *http.Request
 		writeError(w, http.StatusBadRequest, "bad_request", "invalid history id")
 		return
 	}
-	var filePath, content string
-	if err := a.DB.QueryRow(`select file_path, content from config_histories where id=?`, id).Scan(&filePath, &content); err != nil {
+	var service, filePath, content string
+	if err := a.DB.QueryRow(`select service, file_path, content from config_histories where id=?`, id).Scan(&service, &filePath, &content); err != nil {
 		writeError(w, http.StatusNotFound, "not_found", "history entry not found")
+		return
+	}
+	cleanPath := strings.TrimPrefix(filepath.ToSlash(strings.TrimSpace(filePath)), "/")
+	if service != "singbox" && !strings.HasPrefix(cleanPath, "configs/singbox/") {
+		writeError(w, http.StatusBadRequest, "bad_request", "history entry is not a sing-box config")
 		return
 	}
 	rel, err := a.resolveSingBoxConfigRelPath(filePath)
 	if err != nil {
-		rel = singboxActiveConfigRelPath
+		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
+		return
+	}
+	a.configApplyMu.Lock()
+	defer a.configApplyMu.Unlock()
+	if err := a.validateSingBoxConfigContent(r.Context(), content); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{
+			"success": false,
+			"error":   "invalid_singbox_config",
+			"message": err.Error(),
+		})
+		return
 	}
 	author := "system"
 	if user := currentUser(r); user != nil {
@@ -685,6 +703,8 @@ func (a *App) handleSingBoxConfigModeSet(w http.ResponseWriter, r *http.Request)
 		writeError(w, http.StatusBadRequest, "bad_request", "mode must be generated or custom")
 		return
 	}
+	a.configApplyMu.Lock()
+	defer a.configApplyMu.Unlock()
 	a.setSingBoxConfigMode(mode)
 	if mode == "generated" {
 		if err := a.applyManagedSingBoxConfigWithForce(r.Context(), req.Restart, true); err != nil {
@@ -774,6 +794,7 @@ func (a *App) handleSingBoxNodesPut(w http.ResponseWriter, r *http.Request) {
 		byURL[strings.TrimSpace(s.URL)] = s
 	}
 	nextSubs := make([]SingBoxSubscription, 0, len(req.Subscriptions))
+	usedIDs := map[string]bool{}
 	for i, s := range req.Subscriptions {
 		u := strings.TrimSpace(s.URL)
 		if u == "" {
@@ -787,6 +808,11 @@ func (a *App) handleSingBoxNodesPut(w http.ResponseWriter, r *http.Request) {
 		if id == "" {
 			id = fmt.Sprintf("sub-%d", i+1)
 		}
+		baseID := id
+		for suffix := 2; usedIDs[id]; suffix++ {
+			id = fmt.Sprintf("%s-%d", baseID, suffix)
+		}
+		usedIDs[id] = true
 		item := SingBoxSubscription{
 			ID:   id,
 			Name: firstNonEmpty(strings.TrimSpace(s.Name), id),

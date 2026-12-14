@@ -1461,6 +1461,9 @@ func (a *App) writeMihomoProviderGet(w http.ResponseWriter, name, section, runti
 	cfgProviders := normalizeConfigProviders(a.mihomoConfigMap()[section])
 	item, ok := cfgProviders[name]
 	if raw, runtimeOK, _ := a.mihomoControllerJSON(http.MethodGet, runtimePrefix+url.PathEscape(name), nil); runtimeOK {
+		if item == nil {
+			item = map[string]any{"name": name}
+		}
 		item["runtime"] = raw
 		ok = true
 	}

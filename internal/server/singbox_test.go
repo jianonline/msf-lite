@@ -1852,7 +1852,7 @@ func TestWatchdogAndEngineSwitchSyncV0235(t *testing.T) {
 	}
 	app.Services.setDesired("singbox", true)
 	app.Services.mu.Lock()
-	app.Services.stabilizing["singbox"] = true
+	app.Services.stabilizing["singbox"] = os.Getpid()
 	app.Services.mu.Unlock()
 	app.Services.watchProxyCoreStartupWithConfig("singbox", "mihomo", os.Getpid(), 90*time.Millisecond, 25*time.Millisecond, 3)
 	if got := app.activeProxyCore(); got != "singbox" {
@@ -1863,7 +1863,7 @@ func TestWatchdogAndEngineSwitchSyncV0235(t *testing.T) {
 	// with maxFailures=3, interval=30ms, and window=75ms (only 2 ticks at 30ms and 60ms),
 	// rollback must NOT trigger.
 	app.Services.mu.Lock()
-	app.Services.stabilizing["singbox"] = true
+	app.Services.stabilizing["singbox"] = 99999999
 	app.Services.mu.Unlock()
 	app.Services.watchProxyCoreStartupWithConfig("singbox", "mihomo", 99999999, 75*time.Millisecond, 30*time.Millisecond, 3)
 	if app.setting(serviceDesiredKey("singbox"), "") != "true" || app.activeProxyCore() != "singbox" {
@@ -1872,7 +1872,7 @@ func TestWatchdogAndEngineSwitchSyncV0235(t *testing.T) {
 
 	// Once consecutive failures reach maxFailures (3 ticks within 140ms at 30ms interval), rollback MUST trigger.
 	app.Services.mu.Lock()
-	app.Services.stabilizing["singbox"] = true
+	app.Services.stabilizing["singbox"] = 99999999
 	app.Services.mu.Unlock()
 	app.Services.watchProxyCoreStartupWithConfig("singbox", "mihomo", 99999999, 140*time.Millisecond, 30*time.Millisecond, 3)
 	if app.setting(serviceDesiredKey("singbox"), "") != "false" {

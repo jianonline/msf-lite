@@ -1261,13 +1261,18 @@ func (a *App) storeJSONSetting(key string, value any) {
 	a.setSetting(key, string(b))
 }
 
-func (a *App) createConfigHistory(service, path, content, comment, username string) {
+func (a *App) createConfigHistory(service, path, content, comment, username string) int64 {
 	if username == "" {
 		username = "system"
 	}
 	now := nowString()
-	_, _ = a.DB.Exec(`insert into config_histories(service,file_path,content,comment,is_stable,created_by,created_at,updated_at) values(?,?,?,?,?,?,?,?)`,
+	res, err := a.DB.Exec(`insert into config_histories(service,file_path,content,comment,is_stable,created_by,created_at,updated_at) values(?,?,?,?,?,?,?,?)`,
 		service, path, content, comment, false, username, now, now)
+	if err != nil {
+		return 0
+	}
+	id, _ := res.LastInsertId()
+	return id
 }
 
 func currentUsername(r *http.Request) string {

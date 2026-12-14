@@ -1,6 +1,7 @@
 package cloudflareredirect
 
 import (
+	"context"
 	"net/netip"
 	"testing"
 )
@@ -36,5 +37,31 @@ func TestParseCFRayColo(t *testing.T) {
 	}
 	if got := parseCFRayColo("bad"); got != "" {
 		t.Fatalf("parseCFRayColo bad = %q, want empty", got)
+	}
+}
+
+func TestScanPreservesBestIPsOnFailure(t *testing.T) {
+	dataDir := t.TempDir()
+	initial := State{
+		BestIPv4: []ScanResult{{IP: "104.16.0.1", Family: "ipv4", LatencyMS: 25, Colo: "HKG"}},
+	}
+	if err := SaveState(dataDir, initial); err != nil {
+		t.Fatal(err)
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	cfg := defaultConfig()
+	cfg.Scan.IPv4.Enabled = TriTrue
+	cfg.Scan.IPv4.CandidateSource = "https://example.invalid/ips-v4"
+	cfg.Scan.IPv6.Enabled = TriFalse
+
+	st, err := Scan(ctx, dataDir, cfg)
+	if err == nil {
+		t.Fatal("expected Scan error with canceled context, got nil")
+	}
+	if len(st.BestIPv4) != 1 || st.BestIPv4[0].IP != "104.16.0.1" {
+		t.Fatalf("expected existing BestIPv4 to be preserved on scan error, got %+v", st.BestIPv4)
 	}
 }

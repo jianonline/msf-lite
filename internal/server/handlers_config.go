@@ -106,8 +106,7 @@ func (a *App) handleConfigFileDelete(w http.ResponseWriter, r *http.Request) {
 	}
 	historyID := int64(0)
 	if old, err := os.ReadFile(path); err == nil {
-		a.createConfigHistory(serviceFromPath(rel), rel, string(old), "auto backup before delete", currentUsername(r))
-		_ = a.DB.QueryRow(`select last_insert_rowid()`).Scan(&historyID)
+		historyID = a.createConfigHistory(serviceFromPath(rel), rel, string(old), "auto backup before delete", currentUsername(r))
 	}
 	if err := os.RemoveAll(path); err != nil {
 		writeError(w, http.StatusBadRequest, "delete_failed", err.Error())
@@ -178,8 +177,7 @@ func (a *App) handleConfigCopy(w http.ResponseWriter, r *http.Request) {
 	}
 	historyID := int64(0)
 	if old, err := os.ReadFile(dst); err == nil {
-		a.createConfigHistory(serviceFromPath(req.Target), req.Target, string(old), "auto backup before copy overwrite", currentUsername(r))
-		_ = a.DB.QueryRow(`select last_insert_rowid()`).Scan(&historyID)
+		historyID = a.createConfigHistory(serviceFromPath(req.Target), req.Target, string(old), "auto backup before copy overwrite", currentUsername(r))
 	}
 	if a.isAppliedMihomoUserConfigRel(req.Target) {
 		b, err := os.ReadFile(src)
@@ -232,6 +230,13 @@ func (a *App) handleConfigRename(w http.ResponseWriter, r *http.Request) {
 	}
 	req.Source = normalizeConfigRel(req.Source)
 	req.Target = normalizeConfigRel(req.Target)
+	for _, rel := range []string{req.Source, req.Target} {
+		cleanRel := filepath.ToSlash(filepath.Clean(rel))
+		if rel == "" || cleanRel == "." || cleanRel == "/" || cleanRel == "configs" || cleanRel == "logs" || cleanRel == "backups" {
+			writeError(w, http.StatusBadRequest, "path_error", "cannot rename root or top-level directory")
+			return
+		}
+	}
 	if rejectMihomoRuntimeConfigMutation(w, req.Source) || rejectMihomoRuntimeConfigMutation(w, req.Target) {
 		return
 	}
@@ -248,11 +253,42 @@ func (a *App) handleConfigRename(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "path_error", err.Error())
 		return
 	}
+	if filepath.Clean(src) == filepath.Clean(a.DataDir) || filepath.Clean(dst) == filepath.Clean(a.DataDir) {
+		writeError(w, http.StatusBadRequest, "path_error", "cannot rename data directory")
+		return
+	}
+	if a.isAppliedMihomoUserConfigRel(req.Target) {
+		b, err := os.ReadFile(src)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "rename_failed", err.Error())
+			return
+		}
+		validation := a.validateMihomoConfigContent(string(b))
+		if !validation.Valid {
+			writeError(w, http.StatusBadRequest, "rename_failed", validation.Error)
+			return
+		}
+	}
+	historyID := int64(0)
+	if old, err := os.ReadFile(dst); err == nil {
+		historyID = a.createConfigHistory(serviceFromPath(req.Target), req.Target, string(old), "auto backup before rename overwrite", currentUsername(r))
+	}
 	if err := os.Rename(src, dst); err != nil {
 		writeError(w, http.StatusBadRequest, "rename_failed", err.Error())
 		return
 	}
-	result := configWriteResult(req.Target, 0)
+	if a.isAppliedMihomoUserConfigRel(req.Target) {
+		content, err := a.readTextFile(req.Target)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "rename_failed", err.Error())
+			return
+		}
+		if err := a.syncMihomoActiveConfigFromAppliedUserConfig(req.Target, content, currentUsername(r)); err != nil {
+			writeError(w, http.StatusBadRequest, "rename_failed", err.Error())
+			return
+		}
+	}
+	result := configWriteResult(req.Target, historyID)
 	result["success"] = true
 	result["old_path"] = req.Source
 	result["new_path"] = req.Target

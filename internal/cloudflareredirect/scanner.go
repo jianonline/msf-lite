@@ -46,15 +46,17 @@ func Scan(ctx context.Context, dataDir string, cfg Config) (State, error) {
 		results, err := scanFamily(ctx, cfg, cfg.Scan.IPv4, "ipv4", locations)
 		if err != nil {
 			errParts = append(errParts, "ipv4: "+err.Error())
+		} else if len(results) > 0 {
+			st.BestIPv4 = results
 		}
-		st.BestIPv4 = results
 	}
 	if cfg.Scan.IPv6.Enabled.Enabled(autoIPv6Enabled(dataDir)) {
 		results, err := scanFamily(ctx, cfg, cfg.Scan.IPv6, "ipv6", locations)
 		if err != nil {
 			errParts = append(errParts, "ipv6: "+err.Error())
+		} else if len(results) > 0 {
+			st.BestIPv6 = results
 		}
-		st.BestIPv6 = results
 	}
 	st.LastScanAt = time.Now()
 	st.LastError = strings.Join(errParts, "; ")

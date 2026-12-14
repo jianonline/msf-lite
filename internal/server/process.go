@@ -33,7 +33,7 @@ type ServiceManager struct {
 	// so the waiter cannot rely on "desired" alone to tell an accidental
 	// death from an intentional one.
 	deliberateStop map[string]bool
-	stabilizing    map[string]bool
+	stabilizing    map[string]int
 	shuttingDown   bool
 }
 
@@ -93,7 +93,7 @@ func NewServiceManager(app *App) *ServiceManager {
 		startedAt:      map[string]time.Time{},
 		lastBackoff:    map[string]time.Duration{},
 		deliberateStop: map[string]bool{},
-		stabilizing:    map[string]bool{},
+		stabilizing:    map[string]int{},
 	}
 }
 
@@ -256,7 +256,7 @@ func (sm *ServiceManager) Start(ctx context.Context, name string) (ServiceStatus
 		// deaths keep the escalated interval from the previous loop.
 		deliberate := sm.deliberateStop[name]
 		delete(sm.deliberateStop, name)
-		stabilizing := sm.stabilizing[name]
+		stabilizing := cmd.Process.Pid > 0 && sm.stabilizing[name] == cmd.Process.Pid
 		revive := !deliberate && !stabilizing && !sm.shuttingDown && sm.app.setting(serviceDesiredKey(name), "") == "true"
 		if !revive || time.Since(startedAt) >= autoRestartStableUptime {
 			sm.lastBackoff[name] = 0
@@ -292,7 +292,7 @@ func (sm *ServiceManager) Start(ctx context.Context, name string) (ServiceStatus
 		sm.setDesired(name, true)
 		sm.app.afterServiceStart(name)
 		if peerCore != "" {
-			sm.stabilizing[name] = true
+			sm.stabilizing[name] = st.PID
 			go sm.watchProxyCoreStartup(name, peerCore, st.PID, proxyCoreStartupWatchWindow)
 		}
 		return st, nil
@@ -330,7 +330,9 @@ func (sm *ServiceManager) watchProxyCoreStartup(name, peerCore string, pid int, 
 func (sm *ServiceManager) watchProxyCoreStartupWithConfig(name, peerCore string, pid int, window, interval time.Duration, maxFailures int) {
 	defer func() {
 		sm.mu.Lock()
-		delete(sm.stabilizing, name)
+		if sm.stabilizing[name] == pid {
+			delete(sm.stabilizing, name)
+		}
 		sm.mu.Unlock()
 	}()
 	if window <= 0 {

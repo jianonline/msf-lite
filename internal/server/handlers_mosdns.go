@@ -874,42 +874,44 @@ func (a *App) handleMosDNSSwitchesPut(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) handleMosDNSQueryLog(w http.ResponseWriter, r *http.Request) {
-	capacity := a.mosDNSLogCapacity()
-	entries := a.mosDNSQueryDataset(queryInt(r, "lines", capacity))
-	entries = filterMosDNSQueryEntries(entries, r)
-	page := queryInt(r, "page", 1)
-	limit := queryInt(r, "limit", len(entries))
-	if limit <= 0 {
-		limit = 100
-	}
-	total := len(entries)
-	start := (page - 1) * limit
-	if start > total {
-		start = total
-	}
-	end := start + limit
-	if end > total {
-		end = total
-	}
-	pageEntries := entries[start:end]
-	// Single canonical shape: data.logs.  The former items/lines mirrors and
-	// root-level lifts serialized the same entries five times (7MB responses
-	// on a 1s-polled endpoint); the web client only reads `data.logs`.
-	payload := map[string]any{
-		"logs":        pageEntries,
-		"total":       total,
-		"page":        page,
-		"limit":       limit,
-		"total_pages": (total + limit - 1) / limit,
-		"pagination": map[string]any{
-			"page": page, "limit": limit, "page_size": limit, "total": total, "total_pages": (total + limit - 1) / limit,
-		},
+	buildPayload := func() map[string]any {
+		capacity := a.mosDNSLogCapacity()
+		entries := a.mosDNSQueryDataset(queryInt(r, "lines", capacity))
+		entries = filterMosDNSQueryEntries(entries, r)
+		page := queryInt(r, "page", 1)
+		limit := queryInt(r, "limit", len(entries))
+		if limit <= 0 {
+			limit = 100
+		}
+		total := len(entries)
+		start := (page - 1) * limit
+		if start > total {
+			start = total
+		}
+		end := start + limit
+		if end > total {
+			end = total
+		}
+		pageEntries := entries[start:end]
+		// Single canonical shape: data.logs.  The former items/lines mirrors and
+		// root-level lifts serialized the same entries five times (7MB responses
+		// on a 1s-polled endpoint); the web client only reads `data.logs`.
+		return map[string]any{
+			"logs":        pageEntries,
+			"total":       total,
+			"page":        page,
+			"limit":       limit,
+			"total_pages": (total + limit - 1) / limit,
+			"pagination": map[string]any{
+				"page": page, "limit": limit, "page_size": limit, "total": total, "total_pages": (total + limit - 1) / limit,
+			},
+		}
 	}
 	if r.URL.Query().Get("stream") == "true" {
-		a.sseLoop(w, r, 2*time.Second, func() any { return payload })
+		a.sseLoop(w, r, 2*time.Second, func() any { return buildPayload() })
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"success": true, "data": payload})
+	writeJSON(w, http.StatusOK, map[string]any{"success": true, "data": buildPayload()})
 }
 
 func (a *App) handleMosDNSQueryMeta(w http.ResponseWriter, r *http.Request) {

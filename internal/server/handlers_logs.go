@@ -1,7 +1,7 @@
 package server
 
 import (
-	"fmt"
+	"mime"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -80,13 +80,21 @@ func (a *App) handleLogsDownload(w http.ResponseWriter, r *http.Request) {
 			if path == "" {
 				break
 			}
-			w.Header().Set("Content-Disposition", "attachment; filename="+filepath.Base(path))
+			if cd := mime.FormatMediaType("attachment", map[string]string{"filename": filepath.Base(path)}); cd != "" {
+				w.Header().Set("Content-Disposition", cd)
+			} else {
+				w.Header().Set("Content-Disposition", "attachment")
+			}
 			serveLocalFile(w, r, path)
 			return
 		}
 	}
 	w.Header().Set("Content-Type", "application/zip")
-	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%s-logs.zip", service))
+	if cd := mime.FormatMediaType("attachment", map[string]string{"filename": filepath.Base(service) + "-logs.zip"}); cd != "" {
+		w.Header().Set("Content-Disposition", cd)
+	} else {
+		w.Header().Set("Content-Disposition", "attachment")
+	}
 	_ = streamZipFiles(w, files)
 }
 
@@ -136,7 +144,7 @@ func logStats(logs []map[string]any) map[string]any {
 	for _, entry := range logs {
 		level, _ := entry["level"].(string)
 		switch strings.ToUpper(level) {
-		case "ERROR":
+		case "ERROR", "FATAL":
 			stats["error"] = stats["error"].(int) + 1
 		case "WARN", "WARNING":
 			stats["warn"] = stats["warn"].(int) + 1
