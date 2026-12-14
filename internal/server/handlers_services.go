@@ -74,6 +74,10 @@ func (a *App) handleServiceLogs(w http.ResponseWriter, r *http.Request) {
 
 func (a *App) handleServiceConfig(w http.ResponseWriter, r *http.Request) {
 	name := a.resolveServiceName(r.PathValue("name"))
+	if name != "mihomo" && name != "singbox" && name != "mosdns" {
+		writeError(w, http.StatusBadRequest, "bad_request", "unsupported service: "+name)
+		return
+	}
 	var req struct {
 		Content string `json:"content"`
 		Config  string `json:"config"`
@@ -87,10 +91,21 @@ func (a *App) handleServiceConfig(w http.ResponseWriter, r *http.Request) {
 		req.Content = req.Config
 	}
 	rel := defaultServiceConfigRel(name)
+	if name == "singbox" {
+		if err := a.validateSingBoxConfigContent(r.Context(), req.Content); err != nil {
+			writeError(w, http.StatusBadRequest, "invalid_config", err.Error())
+			return
+		}
+		a.configApplyMu.Lock()
+		defer a.configApplyMu.Unlock()
+	}
 	historyID, err := a.saveConfigFileWithHistory(rel, req.Content, firstNonEmpty(req.Comment, "service config update"), currentUsername(r))
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "write_failed", err.Error())
 		return
+	}
+	if name == "singbox" {
+		a.setSingBoxConfigMode("custom")
 	}
 	result := configWriteResult(rel, historyID)
 	result["success"] = true

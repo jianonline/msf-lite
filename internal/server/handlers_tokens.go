@@ -65,6 +65,14 @@ func (a *App) handleCreateAPIToken(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
 		return
 	}
+	if !target.IsActive {
+		writeError(w, http.StatusBadRequest, "bad_request", "cannot create token for inactive user")
+		return
+	}
+	if req.ExpiresIn < 0 {
+		writeError(w, http.StatusBadRequest, "bad_request", "expires_in must be non-negative")
+		return
+	}
 	token := "msf_" + randomHex(32)
 	var expires any
 	if req.ExpiresIn > 0 {

@@ -238,7 +238,7 @@ func (a *App) latestSetupConfigForSettings() (SetupConfig, bool, bool) {
 }
 
 func (a *App) latestSetupConfigForSettingsRaw() (SetupConfig, bool, bool) {
-	row := a.DB.QueryRow(`select username,email,timezone,web_port,amd64v3_enabled,selected_interface,mihomo_core_type,auto_set_dns,dns_on,dns_off,enable_ipv6,fake_ip_range_v4,fake_ip_range_v6,linux_proxy_mode,nft_proxy_policy,proxy_core,mos_dns_enabled,subscription_urls,mihomo_proxies,github_proxy_enabled,github_https_proxy,github_http_proxy,github_socks5_proxy,github_accelerator_enabled,github_accelerator_url,is_initialized from system_setups order by id desc limit 1`)
+	row := a.DB.QueryRow(`select coalesce(username,''),coalesce(email,''),coalesce(timezone,''),coalesce(web_port,''),amd64v3_enabled,coalesce(selected_interface,''),coalesce(mihomo_core_type,''),auto_set_dns,coalesce(dns_on,''),coalesce(dns_off,''),enable_ipv6,coalesce(fake_ip_range_v4,''),coalesce(fake_ip_range_v6,''),coalesce(linux_proxy_mode,''),coalesce(nft_proxy_policy,''),coalesce(proxy_core,''),mos_dns_enabled,coalesce(subscription_urls,''),coalesce(mihomo_proxies,''),github_proxy_enabled,coalesce(github_https_proxy,''),coalesce(github_http_proxy,''),coalesce(github_socks5_proxy,''),github_accelerator_enabled,coalesce(github_accelerator_url,''),is_initialized from system_setups order by id desc limit 1`)
 	var cfg SetupConfig
 	var initialized bool
 	err := row.Scan(&cfg.Username, &cfg.Email, &cfg.Timezone, &cfg.WebPort, &cfg.AMD64v3Enabled, &cfg.SelectedInterface, &cfg.MihomoCoreType, &cfg.AutoSetDNS, &cfg.DNSOn, &cfg.DNSOff, &cfg.EnableIPv6, &cfg.FakeIPRangeV4, &cfg.FakeIPRangeV6, &cfg.LinuxProxyMode, &cfg.NFTProxyPolicy, &cfg.ProxyCore, &cfg.MosDNSEnabled, &cfg.SubscriptionURLs, &cfg.MihomoProxies, &cfg.GitHubProxyEnabled, &cfg.GitHubHTTPSProxy, &cfg.GitHubHTTPProxy, &cfg.GitHubSocks5Proxy, &cfg.GitHubAcceleratorEnabled, &cfg.GitHubAcceleratorURL, &initialized)
@@ -389,6 +389,30 @@ func (a *App) applyStructuredGenericSettings(raw map[string]any) error {
 			return fmt.Errorf("settings key is required")
 		}
 		switch key {
+		case settingGitHubTokenCiphertext, settingGitHubTokenNonce:
+			return fmt.Errorf("encrypted GitHub token fields are managed internally")
+		case "jwt_secret", "macos.menubar.token_hash":
+			return fmt.Errorf("internal auth secrets are managed internally")
+		case settingGitHubToken:
+			token := strings.TrimSpace(fmtAny(value))
+			if token != "" && (len(token) < 16 || len(token) > 255) {
+				return fmt.Errorf("github token length looks invalid")
+			}
+			if err := a.saveGitHubToken(token); err != nil {
+				return fmt.Errorf("save GitHub token: %w", err)
+			}
+		case settingAuthBypassCIDRs:
+			val := fmtAny(value)
+			if err := validateBypassCIDRs(val); err != nil {
+				return err
+			}
+			a.setSetting(key, val)
+		case settingAuthLANBypassEnabled:
+			if isTruthy(fmtAny(value)) {
+				a.setSetting(key, "true")
+			} else {
+				a.setSetting(key, "false")
+			}
 		case "log_level":
 			v := strings.ToLower(strings.TrimSpace(fmtAny(value)))
 			if !oneOf(v, "debug", "info", "warn", "warning", "error") {

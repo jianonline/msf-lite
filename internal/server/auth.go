@@ -721,8 +721,17 @@ func (a *App) handleChangePassword(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) requireAdmin(r *http.Request) bool {
-	u := currentUser(r)
-	return u != nil && u.Role == "admin"
+	id := currentIdentity(r)
+	if id == nil || id.User == nil || !id.User.IsActive {
+		return false
+	}
+	if !strings.EqualFold(strings.TrimSpace(id.User.Role), "admin") {
+		return false
+	}
+	if id.AuthType == "api_token" && normalizeTokenScope(id.TokenScope) != "admin" {
+		return false
+	}
+	return true
 }
 
 func (a *App) authorizeRequest(identity *AuthIdentity, r *http.Request) bool {

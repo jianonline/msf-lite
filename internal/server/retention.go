@@ -28,7 +28,14 @@ const (
 func (a *App) applyRetentionPolicies() {
 	a.pruneConfigHistories()
 	a.pruneAuditLogs()
+	a.pruneRefreshTokens()
 	a.pruneUpdateArtifacts()
+}
+
+func (a *App) pruneRefreshTokens() {
+	if _, err := a.DB.Exec(`delete from refresh_tokens where revoked=true or expires_at < ?`, time.Now()); err != nil {
+		log.Printf("prune refresh_tokens: %v", err)
+	}
 }
 
 func (a *App) pruneConfigHistories() {
@@ -64,13 +71,22 @@ func (a *App) pruneUpdateArtifacts() {
 	if err != nil {
 		return
 	}
-	pruneNamed := func(names []string, isDir bool) {
-		if len(names) <= retentionUpdatesKeep {
+	type artifactEntry struct {
+		name    string
+		modTime time.Time
+	}
+	pruneNamed := func(items []artifactEntry, isDir bool) {
+		if len(items) <= retentionUpdatesKeep {
 			return
 		}
-		sort.Strings(names) // names are timestamp-prefixed; newest sorts last
-		for _, name := range names[:len(names)-retentionUpdatesKeep] {
-			target := filepath.Join(updatesDir, name)
+		sort.Slice(items, func(i, j int) bool {
+			if !items[i].modTime.Equal(items[j].modTime) {
+				return items[i].modTime.Before(items[j].modTime)
+			}
+			return items[i].name < items[j].name
+		})
+		for _, item := range items[:len(items)-retentionUpdatesKeep] {
+			target := filepath.Join(updatesDir, item.name)
 			var removeErr error
 			if isDir {
 				removeErr = os.RemoveAll(target)
@@ -82,11 +98,15 @@ func (a *App) pruneUpdateArtifacts() {
 			}
 		}
 	}
-	var installDirs, archives []string
+	var installDirs, archives []artifactEntry
 	for _, entry := range entries {
 		name := entry.Name()
+		var modTime time.Time
+		if info, infoErr := entry.Info(); infoErr == nil {
+			modTime = info.ModTime()
+		}
 		if strings.HasPrefix(name, "install-") && entry.IsDir() {
-			installDirs = append(installDirs, name)
+			installDirs = append(installDirs, artifactEntry{name: name, modTime: modTime})
 			continue
 		}
 		if entry.IsDir() {
@@ -94,7 +114,7 @@ func (a *App) pruneUpdateArtifacts() {
 		}
 		switch filepath.Ext(name) {
 		case ".gz", ".zip", ".tgz", ".xz", ".bz2":
-			archives = append(archives, name)
+			archives = append(archives, artifactEntry{name: name, modTime: modTime})
 		}
 	}
 	pruneNamed(installDirs, true)

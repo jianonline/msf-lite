@@ -1,5 +1,49 @@
 # 更新日志
 
+## v0.2.39 - 2026-12-13
+
+### 中文
+
+- **认证、结构化设置与运维控制加固**：
+  - 收紧 `requireAdmin` 校验当前完整认证身份（`IsActive`、`Role == "admin"` 且 `api_token` 必须为 `admin` 作用域），阻断 `operate`/`read` 作用域 API Token 越权访问管理员接口。
+  - 加固 `applyStructuredGenericSettings`：禁止覆写受保护内部密钥（`jwt_secret`、`macos.menubar.token_hash`、`github_token_ciphertext`、`github_token_nonce`），`github_token` 统一走加密存储并校验长度，`auth.bypass_cidrs` 走 `validateBypassCIDRs` 严格校验，`auth.lan_bypass_enabled` 规范化；为 `latestSetupConfigForSettingsRaw` 可空文本列补充 `coalesce(..., '')`。
+  - 修复 `operationController.finish` 未调用 `op.cancel(nil)` 导致的子 Context 泄漏；修复 `handleCreateAPIToken` 未校验负值 `expires_in` 及禁用目标用户的问题；为 `handleServiceConfig` 补充服务名白名单校验及 Sing-Box JSON 校验、`configApplyMu` 互斥锁与 `custom` 保护模式切换。
+- **配置管理、历史软删除与 Sing-Box 同步安全修复**：
+  - 为 `handleConfigFilePut` 与 `handleHistoryRollback` 编辑/回滚 `configs/singbox/config.json` 补充 `validateSingBoxConfigContent`、`configApplyMu` 锁及 `setSingBoxConfigMode("custom")`；`handleConfigCopy` 在修改目标前拒绝复制目录；`handleConfigRestore` 纳入 `configApplyMu` 串行保护。
+  - 修复 `handleHistoryGet`、`handleHistoryRollback`、`handleHistoryStar` 与 `historyContentForCompare` 未过滤 `deleted_at is null` 导致已软删除配置历史仍可读取、标星、对比或回滚的问题。
+  - 修复 `syncSingBoxFromMihomo` 直接拼接读取 Mihomo `proxy-providers.*.path` 的路径穿越风险，改用 `mihomoProviderDataRel` + `safePath` 边界校验。
+- **路径边界、数据清理、Gzip 与透明代理端口检测修复**：
+  - 加固 `safePath`：当 `EvalSymlinks` 失败时通过 `os.Lstat` 拦截悬空软链接；将 `writeTextFile` 与 `writeTextFileDirect` 升级为 `writeFileAtomic` 原子落盘。
+  - 在 `retention.go` 新增 `pruneRefreshTokens()` 定期清理已吊销/过期的 `refresh_tokens`，并将 `pruneUpdateArtifacts()` 改为按 `ModTime` 排序（同名兜底）而非字典序。
+  - 修复 `mihomoTransparentPortHealth` 硬编码探测 `7877`/`7896` 端口的问题，改为读取实际配置的自定义 `redir`/`tproxy` 端口；修复 `compressibleContentType` 大小写敏感导致的 Gzip 协商漏匹配。
+- **前端会话竞态、外观设置与更新缓存修复**：
+  - 修复 `apiRequest` 并发 `401` 重复触发 `tryRefreshAccessToken` 的竞态（若 `getToken()` 已轮换为新 Token 则直接重试），并将 `content-type` 小写化后再判定 JSON。
+  - 为 `AuthProvider` 增加 `refreshSeqRef` 序号保护，防止在途过期 `refresh()` 覆盖更新后的登录/登出状态；修正 `reconcileTheme` 在服务端已有非 `system` 主题时不回推 `pushToServer`。
+  - 修复 `SettingsClient` 中「氛围色相」重置按钮闭包陈旧导致未持久化 `""`、自定义 CSS「清空」按钮未同步清除实时预览样式，以及 6 小时缓存窗口内点击「检查更新」误将 `releases` 清空为空数组导致无法查看更新说明或下载更新的问题。
+- **CLI 与解包加固**：
+  - 修复 `cmd/msf/main.go` 中 `startDetached` 在 `cmd.Start()` 成功路径未关闭 `logFile` 导致的句柄泄漏；在 `extractTarGZ` 中剥离压缩包条目的特殊权限位（`setuid`/`setgid`/`sticky`），并补充对应后端回归测试。
+
+### English
+
+- **Auth RBAC, Structured Settings & Operation Controller Hardening**:
+  - Tighten `requireAdmin` to verify the full `currentIdentity(r)` (`IsActive`, `Role == "admin"`, and `admin` scope for `api_token` callers), blocking `operate`/`read` API tokens from admin endpoints.
+  - Harden `applyStructuredGenericSettings` to reject protected internal keys (`jwt_secret`, `macos.menubar.token_hash`, `github_token_ciphertext`, `github_token_nonce`), encrypt `github_token` via `saveGitHubToken` with length checks, validate `auth.bypass_cidrs`, normalize `auth.lan_bypass_enabled`, and apply `coalesce(..., '')` to nullable columns in `latestSetupConfigForSettingsRaw`.
+  - Cancel child contexts via `op.cancel(nil)` in `operationController.finish`, reject negative `expires_in` and inactive target users in `handleCreateAPIToken`, and validate service names plus Sing-Box JSON/locking/`custom` mode in `handleServiceConfig`.
+- **Config Management, Soft-Deleted History & Sing-Box Provider Sync Fixes**:
+  - Add Sing-Box JSON validation, `configApplyMu` locking, and `setSingBoxConfigMode("custom")` to `handleConfigFilePut` and `handleHistoryRollback`, reject directory copies in `handleConfigCopy`, and serialize `handleConfigRestore` under `configApplyMu`.
+  - Enforce `deleted_at is null` in `handleHistoryGet`, `handleHistoryRollback`, `handleHistoryStar`, and `historyContentForCompare` so soft-deleted config histories cannot be read, starred, diffed, or rolled back.
+  - Route Mihomo `proxy-providers.*.path` reads in `syncSingBoxFromMihomo` through `mihomoProviderDataRel` + `safePath` to block path traversal and arbitrary file reads.
+- **Path Containment, Retention, Gzip & Transparent Port Health Fixes**:
+  - Reject dangling symlinks via `os.Lstat` in `safePath`, and switch `writeTextFile` / `writeTextFileDirect` to `writeFileAtomic`.
+  - Add `pruneRefreshTokens()` to clean up revoked/expired `refresh_tokens`, and sort `pruneUpdateArtifacts()` candidates by `ModTime` (tie-breaking by name) instead of lexicographical order.
+  - Inspect configured `ports["redir"]` / `ports["tproxy"]` instead of hardcoded `7877`/`7896` in `mihomoTransparentPortHealth`, and normalize `contentType` case in `compressibleContentType`.
+- **Frontend Auth Races, Appearance & Update Cache Fixes**:
+  - Avoid duplicate `tryRefreshAccessToken()` calls on concurrent 401s in `apiRequest` when a newer token is already stored, and lowercase `content-type` before JSON detection.
+  - Guard `AuthProvider` with `refreshSeqRef` so stale in-flight `refresh()` responses cannot overwrite newer login/logout state, and return `pushToServer: false` in `reconcileTheme` when the server already stores a non-`system` theme.
+  - Fix `SettingsClient` stale-closure bug when resetting atmosphere hue (`commitSkinTint`), clear live `<style id="msf-custom-css">` preview on custom CSS reset, and stop `loadUpdateData` from wiping `releases` to `[]` when clicking "Check updates" within the 6-hour cache TTL.
+- **CLI & Tarball Extraction Hardening**:
+  - Close `logFile` on the success path of `startDetached` in `cmd/msf/main.go`, strip special permission bits (`& 0o777`) in `extractTarGZ`, and add backend regression tests covering the audited fixes.
+
 ## v0.2.38 - 2026-12-13
 
 ### 中文

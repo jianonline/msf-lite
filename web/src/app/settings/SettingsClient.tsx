@@ -2035,8 +2035,9 @@ function AppearanceTab({ showToast }: { showToast: (message: string) => void }) 
     applySkinTint(value.trim() === "" ? null : parseSkinTint(value));
   };
 
-  const commitSkinTint = async () => {
-    const degrees = parseSkinTint(skinTint);
+  const commitSkinTint = async (overrideValue?: string) => {
+    const raw = overrideValue !== undefined ? overrideValue : skinTint;
+    const degrees = parseSkinTint(raw);
     const normalized = degrees === null ? "" : String(degrees);
     setSkinTint(normalized);
     applySkinTint(degrees);
@@ -2232,7 +2233,7 @@ function AppearanceTab({ showToast }: { showToast: (message: string) => void }) 
             type="button"
             onClick={() => {
               previewSkinTint("");
-              void commitSkinTint();
+              void commitSkinTint("");
             }}
             disabled={!skinTint}
             className="shrink-0 rounded-lg border border-border px-3 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50"
@@ -2309,7 +2310,7 @@ function AppearanceTab({ showToast }: { showToast: (message: string) => void }) 
               </button>
               <button
                 type="button"
-                onClick={() => setCustomCssDraft("")}
+                onClick={() => changeCustomCss("")}
                 disabled={customCssSaving || !customCssDraft}
                 className="rounded-lg border border-border px-3 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50"
               >
@@ -2872,7 +2873,7 @@ function UpdateTab({
       failures.push(errorMessage(statusResult.reason));
     }
 
-    if (checkRemote) {
+    if (shouldFetchReleases) {
       if (releasesResult.status === "fulfilled") {
         const list = apiList<ReleaseItem>(releasesResult.value, ["data", "items", "releases"]);
         if (list.length > 0) {

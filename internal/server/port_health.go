@@ -30,11 +30,29 @@ func mihomoTransparentPortHealth(service ServiceStatus, ports map[string]int) ma
 
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
-	listeners := transparentPortListenerCollector(ctx)
-	health["redir"] = listenerOwnedByService(listeners, ports["redir"], "tcp", service)
+	redirPort := ports["redir"]
+	tproxyPort := ports["tproxy"]
+	var listeners []setupPortListener
+	if (redirPort == 0 || redirPort == mihomoRedirectPort) && (tproxyPort == 0 || tproxyPort == mihomoTProxyPort) {
+		listeners = transparentPortListenerCollector(ctx)
+	} else {
+		targetPorts := make([]int, 0, 2)
+		if redirPort > 0 {
+			targetPorts = append(targetPorts, redirPort)
+		}
+		if tproxyPort > 0 && tproxyPort != redirPort {
+			targetPorts = append(targetPorts, tproxyPort)
+		}
+		if out, err := setupCommandOutput(ctx, time.Second, "ss", "-H", "-lntup"); err == nil {
+			listeners = dedupeSetupListeners(parseSSListeners(string(out), "tcp", targetPorts))
+		} else {
+			listeners = collectSetupPortListeners(ctx, targetPorts)
+		}
+	}
+	health["redir"] = listenerOwnedByService(listeners, redirPort, "tcp", service)
 	// TProxy may expose TCP and UDP on the same port. Either listener confirms
 	// that the configured transparent entry point has been bound.
-	health["tproxy"] = listenerOwnedByService(listeners, ports["tproxy"], "", service)
+	health["tproxy"] = listenerOwnedByService(listeners, tproxyPort, "", service)
 	return health
 }
 

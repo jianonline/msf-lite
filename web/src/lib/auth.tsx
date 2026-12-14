@@ -4,6 +4,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
@@ -52,17 +53,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [setupDownloadComponents, setSetupDownloadComponents] = useState<string[]>([]);
   const [proxyCore, setProxyCoreState] = useState<ProxyCore>("mihomo");
   const [user, setUser] = useState<CurrentUser | null>(null);
+  const refreshSeqRef = useRef(0);
 
   const setProxyCore = useCallback((core: ProxyCore) => {
     setProxyCoreState(normalizeProxyCore(core));
   }, []);
 
   const refresh = useCallback(async () => {
+    const seq = ++refreshSeqRef.current;
     setLoading(true);
     setInitialized(null);
     setInitializationError(null);
     try {
       const setup = await api<any>("/api/v1/setup/check", { skipAuth: true });
+      if (seq !== refreshSeqRef.current) return;
       if (typeof setup?.is_initialized !== "boolean") {
         throw new Error("初始化状态响应无效");
       }
@@ -82,8 +86,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       try {
         const hasToken = Boolean(getToken());
         const me = await api<any>("/api/v1/auth/me", { skipAuth: !hasToken });
+        if (seq !== refreshSeqRef.current) return;
         setUser(me.user || me.data || null);
       } catch (error) {
+        if (seq !== refreshSeqRef.current) return;
         // An expired/invalid token or disabled passwordless access means the user must log in.
         if (getToken()) {
           console.warn("Failed to restore authenticated session:", error);
@@ -91,6 +97,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setUser(null);
       }
     } catch (error) {
+      if (seq !== refreshSeqRef.current) return;
       const message = error instanceof Error ? error.message : "无法确认系统初始化状态";
       setInitialized(null);
       setInitializationError(message);
@@ -98,13 +105,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setSetupDownloadComponents([]);
       setUser(null);
     } finally {
-      setLoading(false);
+      if (seq === refreshSeqRef.current) {
+        setLoading(false);
+      }
     }
   }, []);
 
   useEffect(() => {
     void refresh();
-    const onExpired = () => setUser(null);
+    const onExpired = () => {
+      refreshSeqRef.current += 1;
+      setUser(null);
+    };
     window.addEventListener("msf-auth-expired", onExpired);
     return () => window.removeEventListener("msf-auth-expired", onExpired);
   }, [refresh]);
@@ -115,20 +127,24 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       body: JSON.stringify({ username, password }),
       skipAuth: true,
     });
+    refreshSeqRef.current += 1;
     setSession(payload.token, payload.refresh_token);
     const nextUser = payload.user || payload.data?.user || { username };
     setUser(nextUser);
     setInitialized(true);
     setSetupNeedsRecovery(false);
     setSetupDownloadComponents([]);
+    setLoading(false);
     return nextUser;
   }, []);
 
   const logout = useCallback(() => {
+    refreshSeqRef.current += 1;
     const token = getToken();
     const refreshToken = getRefreshToken();
     clearSession();
     setUser(null);
+    setLoading(false);
     if (typeof fetch !== "undefined" && (token || refreshToken)) {
       const headers: Record<string, string> = { "Content-Type": "application/json" };
       if (token) headers.Authorization = `Bearer ${token}`;

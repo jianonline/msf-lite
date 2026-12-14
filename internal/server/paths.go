@@ -44,6 +44,10 @@ func (a *App) safePath(rel string) (string, error) {
 					return "", errors.New("path escapes data dir via symlink")
 				}
 				break
+			} else if info, lerr := os.Lstat(check); lerr == nil && info.Mode()&os.ModeSymlink != 0 {
+				// Reject dangling symlinks inside DataDir so a subsequent write
+				// cannot create or overwrite files outside DataDir.
+				return "", errors.New("path escapes data dir via symlink")
 			}
 			parent := filepath.Dir(check)
 			if parent == check || parent == base {
@@ -76,7 +80,7 @@ func (a *App) writeTextFile(rel, content string) error {
 		_, _ = a.DB.Exec(`insert into config_histories(service,file_path,content,comment,created_by,created_at,updated_at) values(?,?,?,?,?,?,?)`,
 			serviceFromPath(rel), rel, string(old), "auto backup before save", "system", nowString(), nowString())
 	}
-	return os.WriteFile(path, []byte(content), 0644)
+	return writeFileAtomic(path, []byte(content), 0o644)
 }
 
 func (a *App) writeTextFileDirect(rel, content string) error {
@@ -87,7 +91,7 @@ func (a *App) writeTextFileDirect(rel, content string) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
 		return err
 	}
-	return os.WriteFile(path, []byte(content), 0644)
+	return writeFileAtomic(path, []byte(content), 0o644)
 }
 
 func serviceFromPath(path string) string {

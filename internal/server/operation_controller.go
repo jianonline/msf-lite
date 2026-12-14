@@ -66,12 +66,17 @@ func (c *operationController) begin(r *http.Request) (*http.Request, func(), boo
 
 func (c *operationController) finish(id string) {
 	c.mu.Lock()
-	defer c.mu.Unlock()
-	if _, ok := c.operations[id]; !ok {
+	op, ok := c.operations[id]
+	if !ok {
+		c.mu.Unlock()
 		return
 	}
 	delete(c.operations, id)
 	c.signalChangedLocked()
+	c.mu.Unlock()
+	if op.cancel != nil {
+		op.cancel(nil)
+	}
 }
 
 func (c *operationController) requestReset(resetID string) bool {

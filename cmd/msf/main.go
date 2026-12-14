@@ -800,8 +800,8 @@ func startDetached(dataDir, host string, port int) error {
 		_ = logFile.Close()
 		return err
 	}
+	_ = logFile.Close()
 	if err := cmd.Process.Release(); err != nil {
-		_ = logFile.Close()
 		return err
 	}
 	fmt.Printf("started msf in background, log=%s\n", logPath)
@@ -1595,14 +1595,19 @@ func extractTarGZ(archivePath, dest string) error {
 		}
 		switch hdr.Typeflag {
 		case tar.TypeDir:
-			if err := os.MkdirAll(abs, os.FileMode(hdr.Mode)); err != nil {
+			dirMode := (os.FileMode(hdr.Mode) & 0o777) | 0o700
+			if err := os.MkdirAll(abs, dirMode); err != nil {
 				return err
 			}
 		case tar.TypeReg:
 			if err := os.MkdirAll(filepath.Dir(abs), 0755); err != nil {
 				return err
 			}
-			out, err := os.OpenFile(abs, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, os.FileMode(hdr.Mode))
+			fileMode := os.FileMode(hdr.Mode) & 0o777
+			if fileMode == 0 {
+				fileMode = 0o644
+			}
+			out, err := os.OpenFile(abs, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, fileMode)
 			if err != nil {
 				return err
 			}

@@ -68,10 +68,21 @@ func (a *App) handleConfigFilePut(w http.ResponseWriter, r *http.Request) {
 	if rejectMihomoRuntimeConfigMutation(w, req.Path) {
 		return
 	}
+	if req.Path == singboxActiveConfigRelPath {
+		if err := a.validateSingBoxConfigContent(r.Context(), req.Content); err != nil {
+			writeError(w, http.StatusBadRequest, "invalid_config", err.Error())
+			return
+		}
+		a.configApplyMu.Lock()
+		defer a.configApplyMu.Unlock()
+	}
 	historyID, err := a.saveConfigFileWithHistory(req.Path, req.Content, req.Comment, currentUsername(r))
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "write_failed", err.Error())
 		return
+	}
+	if req.Path == singboxActiveConfigRelPath {
+		a.setSingBoxConfigMode("custom")
 	}
 	result := configWriteResult(req.Path, historyID)
 	result["success"] = true
@@ -173,6 +184,10 @@ func (a *App) handleConfigCopy(w http.ResponseWriter, r *http.Request) {
 	info, err := os.Stat(src)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "copy_failed", err.Error())
+		return
+	}
+	if info.IsDir() {
+		writeError(w, http.StatusBadRequest, "copy_failed", "cannot copy a directory")
 		return
 	}
 	historyID := int64(0)
@@ -530,7 +545,7 @@ func (a *App) handleHistoryGet(w http.ResponseWriter, r *http.Request) {
 	var item = map[string]any{}
 	var content, service, path, comment, by, created string
 	var stable bool
-	err := a.DB.QueryRow(`select service,file_path,content,comment,is_stable,created_by,created_at from config_histories where id=?`, id).Scan(&service, &path, &content, &comment, &stable, &by, &created)
+	err := a.DB.QueryRow(`select service,file_path,content,comment,is_stable,created_by,created_at from config_histories where id=? and deleted_at is null`, id).Scan(&service, &path, &content, &comment, &stable, &by, &created)
 	if err != nil {
 		writeError(w, http.StatusNotFound, "not_found", "history not found")
 		return
@@ -549,18 +564,30 @@ func (a *App) handleHistoryGet(w http.ResponseWriter, r *http.Request) {
 func (a *App) handleHistoryRollback(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	var path, content string
-	err := a.DB.QueryRow(`select file_path,content from config_histories where id=?`, id).Scan(&path, &content)
+	err := a.DB.QueryRow(`select file_path,content from config_histories where id=? and deleted_at is null`, id).Scan(&path, &content)
 	if err != nil {
 		writeError(w, http.StatusNotFound, "not_found", "history not found")
 		return
 	}
+	path = normalizeConfigRel(path)
 	if rejectMihomoRuntimeConfigMutation(w, path) {
 		return
+	}
+	if path == singboxActiveConfigRelPath {
+		if err := a.validateSingBoxConfigContent(r.Context(), content); err != nil {
+			writeError(w, http.StatusBadRequest, "invalid_config", err.Error())
+			return
+		}
+		a.configApplyMu.Lock()
+		defer a.configApplyMu.Unlock()
 	}
 	historyID, err := a.saveConfigFileWithHistory(path, content, "auto backup before rollback to history "+id, currentUsername(r))
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "rollback_failed", err.Error())
 		return
+	}
+	if path == singboxActiveConfigRelPath {
+		a.setSingBoxConfigMode("custom")
 	}
 	result := configWriteResult(path, historyID)
 	result["success"] = true
@@ -569,7 +596,7 @@ func (a *App) handleHistoryRollback(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) handleHistoryStar(w http.ResponseWriter, r *http.Request) {
-	_, err := a.DB.Exec(`update config_histories set is_stable = not is_stable where id=?`, r.PathValue("id"))
+	_, err := a.DB.Exec(`update config_histories set is_stable = not is_stable where id=? and deleted_at is null`, r.PathValue("id"))
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "star_failed", err.Error())
 		return
@@ -675,6 +702,8 @@ func (a *App) handleConfigRestore(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "path_error", err.Error())
 		return
 	}
+	a.configApplyMu.Lock()
+	defer a.configApplyMu.Unlock()
 	if err := restoreZipToDir(src, filepath.Join(a.DataDir, "configs")); err != nil {
 		writeError(w, http.StatusBadRequest, "restore_failed", err.Error())
 		return
@@ -891,7 +920,7 @@ func restoreZipToDir(src, dest string) error {
 func (a *App) historyContentForCompare(id, path string) (string, string) {
 	if strings.TrimSpace(id) != "" {
 		var content, filePath string
-		if err := a.DB.QueryRow(`select content,file_path from config_histories where id=?`, id).Scan(&content, &filePath); err == nil {
+		if err := a.DB.QueryRow(`select content,file_path from config_histories where id=? and deleted_at is null`, id).Scan(&content, &filePath); err == nil {
 			return content, "history:" + id + ":" + filePath
 		}
 	}

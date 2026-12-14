@@ -303,3 +303,111 @@ func TestMihomoUIAssetBlocksSymlinkEscape(t *testing.T) {
 	}
 }
 
+func TestRequireAdminRejectsNonAdminAPITokenScope(t *testing.T) {
+	app := newTestApp(t)
+	opReq := httptest.NewRequest(http.MethodPost, "/api/v1/settings", nil)
+	opReq = opReq.WithContext(context.WithValue(opReq.Context(), authIdentityContextKey{}, &AuthIdentity{
+		User:       &User{ID: 1, Username: "admin", Role: "admin", IsActive: true},
+		AuthType:   "api_token",
+		TokenScope: "operate",
+	}))
+	if app.requireAdmin(opReq) {
+		t.Fatal("operate-scoped API token must not satisfy requireAdmin")
+	}
+
+	readReq := httptest.NewRequest(http.MethodPost, "/api/v1/settings", nil)
+	readReq = readReq.WithContext(context.WithValue(readReq.Context(), authIdentityContextKey{}, &AuthIdentity{
+		User:       &User{ID: 1, Username: "admin", Role: "admin", IsActive: true},
+		AuthType:   "api_token",
+		TokenScope: "read",
+	}))
+	if app.requireAdmin(readReq) {
+		t.Fatal("read-scoped API token must not satisfy requireAdmin")
+	}
+
+	adminReq := httptest.NewRequest(http.MethodPost, "/api/v1/settings", nil)
+	adminReq = adminReq.WithContext(context.WithValue(adminReq.Context(), authIdentityContextKey{}, &AuthIdentity{
+		User:       &User{ID: 1, Username: "admin", Role: "admin", IsActive: true},
+		AuthType:   "api_token",
+		TokenScope: "admin",
+	}))
+	if !app.requireAdmin(adminReq) {
+		t.Fatal("admin-scoped API token should satisfy requireAdmin")
+	}
+}
+
+func TestStructuredSettingsRejectsProtectedKeysAndInvalidBypassCIDRs(t *testing.T) {
+	app := newTestApp(t)
+	origSecret := app.setting("jwt_secret", "")
+
+	if err := app.applyStructuredGenericSettings(map[string]any{"jwt_secret": "attacker-secret"}); err == nil {
+		t.Fatal("expected error when attempting to overwrite protected key jwt_secret")
+	}
+	if got := app.setting("jwt_secret", ""); got != origSecret {
+		t.Fatalf("protected key jwt_secret was overwritten: got %q, want %q", got, origSecret)
+	}
+
+	if err := app.applyStructuredGenericSettings(map[string]any{"auth.bypass_cidrs": "0.0.0.0/0"}); err == nil {
+		t.Fatal("expected error when setting wildcard auth.bypass_cidrs=0.0.0.0/0 via structured settings")
+	}
+}
+
+func TestSoftDeletedConfigHistoryRejectedOnGetAndRollback(t *testing.T) {
+	app := newTestApp(t)
+	if err := app.writeTextFile("configs/mihomo/config.yaml", "mixed-port: 7892\n"); err != nil {
+		t.Fatal(err)
+	}
+	id := app.createConfigHistory("mihomo", "configs/mihomo/config.yaml", "mixed-port: 7890\n", "snap", "tester")
+	if id <= 0 {
+		t.Fatalf("expected positive history id, got %d", id)
+	}
+	if _, err := app.DB.Exec(`update config_histories set deleted_at=? where id=?`, nowString(), id); err != nil {
+		t.Fatal(err)
+	}
+
+	reqGet := httptest.NewRequest(http.MethodGet, "/api/v1/config/histories/"+strconv.FormatInt(id, 10), nil)
+	reqGet.SetPathValue("id", strconv.FormatInt(id, 10))
+	resGet := httptest.NewRecorder()
+	app.handleHistoryGet(resGet, reqGet)
+	if resGet.Code != http.StatusNotFound {
+		t.Fatalf("expected 404 for soft-deleted history get, got %d body=%s", resGet.Code, resGet.Body.String())
+	}
+
+	reqRollback := httptest.NewRequest(http.MethodPost, "/api/v1/config/histories/"+strconv.FormatInt(id, 10)+"/rollback", nil)
+	reqRollback.SetPathValue("id", strconv.FormatInt(id, 10))
+	resRollback := httptest.NewRecorder()
+	app.handleHistoryRollback(resRollback, reqRollback)
+	if resRollback.Code != http.StatusNotFound {
+		t.Fatalf("expected 404 for soft-deleted history rollback, got %d body=%s", resRollback.Code, resRollback.Body.String())
+	}
+}
+
+func TestSafePathRejectsDanglingSymlink(t *testing.T) {
+	app := newTestApp(t)
+	cfgDir := filepath.Join(app.DataDir, "configs")
+	if err := os.MkdirAll(cfgDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	dangling := filepath.Join(cfgDir, "dangling-escape.yaml")
+	outside := filepath.Join(t.TempDir(), "nonexistent-outside.yaml")
+	if err := os.Symlink(outside, dangling); err != nil {
+		t.Skipf("symlink creation unsupported: %v", err)
+	}
+	if _, err := app.safePath("configs/dangling-escape.yaml"); err == nil {
+		t.Fatal("expected safePath to reject dangling symlink pointing outside DataDir")
+	}
+}
+
+func TestCompressibleContentTypeCaseInsensitive(t *testing.T) {
+	if !compressibleContentType("Application/JSON; charset=utf-8") {
+		t.Fatal("expected uppercase Application/JSON to be compressible")
+	}
+	if !compressibleContentType("  TEXT/HTML; charset=UTF-8 ") {
+		t.Fatal("expected trimmed/uppercase TEXT/HTML to be compressible")
+	}
+	if compressibleContentType("text/event-stream") {
+		t.Fatal("text/event-stream must not be compressed")
+	}
+}
+
+

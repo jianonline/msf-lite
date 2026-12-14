@@ -41,7 +41,7 @@ export function applyTheme(mode: ThemeMode) {
 export function reconcileTheme(backendValue: unknown, local: ThemeMode): { mode: ThemeMode; pushToServer: boolean } {
   const backend = isThemeMode(backendValue) ? backendValue : "system";
   if (backend !== "system") {
-    return { mode: backend, pushToServer: backend !== local };
+    return { mode: backend, pushToServer: false };
   }
   if (local !== "system") {
     return { mode: local, pushToServer: true };

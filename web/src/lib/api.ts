@@ -158,7 +158,7 @@ async function apiRequest<T = any>(path: string, options: ApiOptions, isRetry: b
     if (timeoutID) clearTimeout(timeoutID);
     detachAbort?.();
   }
-  const contentType = response.headers.get("content-type") || "";
+  const contentType = (response.headers.get("content-type") || "").toLowerCase();
   const payload = contentType.includes("application/json")
     ? await response.json().catch(() => null)
     : await response.text().catch(() => "");
@@ -171,7 +171,11 @@ async function apiRequest<T = any>(path: string, options: ApiOptions, isRetry: b
         !path.startsWith("/api/v1/auth/login") &&
         !path.startsWith("/api/v1/auth/refresh");
       if (canRefresh) {
-        const nextToken = await tryRefreshAccessToken();
+        const latestToken = getToken();
+        const nextToken =
+          token && latestToken && latestToken !== token
+            ? latestToken
+            : await tryRefreshAccessToken();
         if (nextToken) {
           const retryHeaders = new Headers(requestOptions.headers);
           retryHeaders.set("Authorization", `Bearer ${nextToken}`);

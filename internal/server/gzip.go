@@ -22,6 +22,7 @@ var gzipWriterPool = sync.Pool{
 }
 
 func compressibleContentType(contentType string) bool {
+	normalized := strings.ToLower(strings.TrimSpace(contentType))
 	for _, prefix := range []string{
 		"application/json",
 		"text/html",
@@ -32,7 +33,7 @@ func compressibleContentType(contentType string) bool {
 		"image/svg+xml",
 		"text/plain",
 	} {
-		if strings.HasPrefix(contentType, prefix) {
+		if strings.HasPrefix(normalized, prefix) {
 			return true
 		}
 	}

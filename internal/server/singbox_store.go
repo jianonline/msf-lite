@@ -490,11 +490,16 @@ func (a *App) syncSingBoxFromMihomo(ctx context.Context, fetchRemoteSubs bool) (
 					pPath := strings.TrimSpace(fmtAny(pm["path"]))
 					var cachedNodes []map[string]any
 					if pPath != "" {
-						full := pPath
-						if !filepath.IsAbs(full) {
-							full = filepath.Join(a.DataDir, "configs", "mihomo", pPath)
-						}
-						if b, readErr := os.ReadFile(full); readErr == nil {
+						rel, ok := mihomoProviderDataRel(pPath)
+						if !ok {
+							warn := fmt.Sprintf("Mihomo 代理缓存 %s (%s) 路径不合法，已跳过", name, pPath)
+							log.Printf("warning: sing-box sync: %s", warn)
+							report.Warnings = append(report.Warnings, warn)
+						} else if full, pathErr := a.safePath(rel); pathErr != nil {
+							warn := fmt.Sprintf("Mihomo 代理缓存 %s (%s) 路径越界，已跳过", name, pPath)
+							log.Printf("warning: sing-box sync: %s", warn)
+							report.Warnings = append(report.Warnings, warn)
+						} else if b, readErr := os.ReadFile(full); readErr == nil {
 							cachedNodes = parseSingBoxSubscriptionContent(string(b))
 							if len(cachedNodes) == 0 && len(strings.TrimSpace(string(b))) > 0 {
 								warn := fmt.Sprintf("Mihomo 代理缓存 %s (%s) 未解析出支持的代理节点，请检查文件格式", name, pPath)
