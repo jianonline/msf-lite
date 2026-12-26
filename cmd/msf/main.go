@@ -357,7 +357,7 @@ func serve(dataDir, host string, port int) error {
 		return err
 	}
 	app.StartMaintenanceTasks()
-	app.LogInfo("app/app.go:158", "已生成配置文件并落地当前有效 JWT 密钥", map[string]any{"file": filepath.Join(dataDir, "configs/app.yaml")})
+	app.LogInfo("app/app.go:158", "配置与 JWT 密钥已就绪", map[string]any{"file": filepath.Join(dataDir, "configs/app.yaml")})
 	app.LogInfo("app/app.go:173", "JWT配置初始化成功", nil)
 	app.LogInfo("app/app.go:182", "数据库初始化成功", nil)
 	app.LogInfo("supervisor/manager.go:160", "Supervisord配置生成成功", map[string]any{"config": filepath.Join(dataDir, "configs/supervisor/supervisord.conf")})

@@ -55,6 +55,7 @@ func (a *App) managedLogPaths() []string {
 		filepath.Join(a.DataDir, "logs", "mihomo.err.log"),
 		filepath.Join(a.DataDir, "logs", "singbox.out.log"),
 		filepath.Join(a.DataDir, "logs", "singbox.err.log"),
+		filepath.Join(a.DataDir, "logs", "mosdns.log"),
 		filepath.Join(a.DataDir, "logs", "mosdns.out.log"),
 		filepath.Join(a.DataDir, "logs", "mosdns.err.log"),
 		filepath.Join(a.DataDir, "logs", "msf.log"),

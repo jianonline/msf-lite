@@ -134,7 +134,7 @@ func (a *App) enableNetworkRuntimeLocked(ctx context.Context, cfg SetupConfig, d
 		if desired == runtimeStateDirect {
 			mode = "direct"
 		}
-		if err := a.setProxyRuntimeMode(core, mode); err != nil {
+		if err := a.setProxyRuntimeModeWithRetry(ctx, core, mode); err != nil {
 			_ = restorePlatformNetwork(ctx, a, cfg)
 			a.stopNewlyStartedServices(ctx, started)
 			return err
@@ -210,6 +210,66 @@ func (a *App) stopNetworkRuntimeLocked(ctx context.Context, cfg SetupConfig, per
 func (a *App) stopNewlyStartedServices(ctx context.Context, names []string) {
 	for i := len(names) - 1; i >= 0; i-- {
 		_, _ = a.Services.stop(ctx, names[i], false)
+	}
+}
+
+var (
+	proxyModeRetryTimeout  = 10 * time.Second
+	proxyModeRetryInterval = 250 * time.Millisecond
+)
+
+func isPermanentControllerHTTPError(err error) bool {
+	var mhErr *mihomoControllerHTTPError
+	if errors.As(err, &mhErr) {
+		return mhErr.StatusCode >= 400 && mhErr.StatusCode < 500
+	}
+	var sbErr *singboxControllerHTTPError
+	if errors.As(err, &sbErr) {
+		return sbErr.StatusCode >= 400 && sbErr.StatusCode < 500
+	}
+	return false
+}
+
+// setProxyRuntimeModeWithRetry waits for a freshly started Mihomo or Sing-Box
+// controller API to begin accepting connections before failing startup restore
+// or network enable. Client 4xx responses fail immediately because the listener
+// is already up and rejecting the request.
+func (a *App) setProxyRuntimeModeWithRetry(ctx context.Context, core, mode string) error {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	timeout := proxyModeRetryTimeout
+	if timeout <= 0 {
+		return a.setProxyRuntimeMode(core, mode)
+	}
+	interval := proxyModeRetryInterval
+	if interval <= 0 {
+		interval = 250 * time.Millisecond
+	}
+	deadline := time.Now().Add(timeout)
+	for {
+		err := a.setProxyRuntimeMode(core, mode)
+		if err == nil {
+			return nil
+		}
+		if isPermanentControllerHTTPError(err) || time.Now().After(deadline) {
+			return err
+		}
+		remaining := time.Until(deadline)
+		if remaining <= 0 {
+			return err
+		}
+		wait := interval
+		if wait > remaining {
+			wait = remaining
+		}
+		timer := time.NewTimer(wait)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return err
+		case <-timer.C:
+		}
 	}
 }
 

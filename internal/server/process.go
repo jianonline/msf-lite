@@ -136,8 +136,33 @@ func (sm *ServiceManager) Status(name string) ServiceStatus {
 }
 
 func (sm *ServiceManager) Start(ctx context.Context, name string) (ServiceStatus, error) {
+	return sm.start(ctx, name, true)
+}
+
+func (sm *ServiceManager) start(ctx context.Context, name string, watchOnSwitch bool) (ServiceStatus, error) {
 	sm.mu.Lock()
 	defer sm.mu.Unlock()
+	return sm.startLocked(ctx, name, watchOnSwitch)
+}
+
+func (sm *ServiceManager) startIfDesired(ctx context.Context, name string) (bool, error) {
+	sm.mu.Lock()
+	defer sm.mu.Unlock()
+	name = sm.canonicalName(name)
+	if sm.shuttingDown {
+		return false, nil
+	}
+	if sm.app.setting(serviceDesiredKey(name), "") != "true" {
+		return false, nil
+	}
+	if sm.Status(name).Running {
+		return false, nil
+	}
+	_, err := sm.startLocked(ctx, name, true)
+	return true, err
+}
+
+func (sm *ServiceManager) startLocked(ctx context.Context, name string, watchOnSwitch bool) (ServiceStatus, error) {
 	name = sm.canonicalName(name)
 	if sm.shuttingDown {
 		return sm.Status(name), errors.New("service manager is shutting down")
@@ -291,13 +316,19 @@ func (sm *ServiceManager) Start(ctx context.Context, name string) (ServiceStatus
 		delete(sm.deliberateStop, name)
 		sm.setDesired(name, true)
 		sm.app.afterServiceStart(name)
-		if peerCore != "" {
+		if watchOnSwitch && peerCore != "" {
 			sm.stabilizing[name] = st.PID
 			go sm.watchProxyCoreStartup(name, peerCore, st.PID, proxyCoreStartupWatchWindow)
 		}
 		return st, nil
 	}
 	if peerCore != "" {
+		// Mark deliberateStop and clear desired state BEFORE releasing sm.mu so
+		// the exit-waiter goroutine cannot kick off a competing autoRestartLoop
+		// while rollbackToPeerCore restores peerCore.
+		sm.deliberateStop[name] = true
+		delete(sm.stabilizing, name)
+		sm.setDesired(name, false)
 		go sm.rollbackToPeerCore(name, peerCore)
 	}
 	lines := make([]string, 0, 8)
@@ -457,12 +488,25 @@ func (sm *ServiceManager) rollbackToPeerCore(failedCore, peerCore string) {
 	sm.mu.Unlock()
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
-	if _, err := sm.Start(ctx, peerCore); err != nil {
+	if _, err := sm.start(ctx, peerCore, false); err != nil {
 		log.Printf("warning: automatic rollback to %s after %s startup failure failed: %v", peerCore, failedCore, err)
+		if sm.app != nil {
+			sm.app.LogError("server/process.go", "代理核心自动回滚失败", map[string]any{
+				"failed_core": failedCore,
+				"peer_core":   peerCore,
+				"error":       err.Error(),
+			})
+		}
 		return
 	}
 	sm.app.revertSetupProxyCore(peerCore)
 	log.Printf("info: automatically rolled back proxy core to %s after %s startup failure", peerCore, failedCore)
+	if sm.app != nil {
+		sm.app.LogWarn("server/process.go", "已自动回滚代理核心", map[string]any{
+			"failed_core": failedCore,
+			"peer_core":   peerCore,
+		})
+	}
 }
 
 func (a *App) revertSetupProxyCore(core string) {
@@ -470,7 +514,12 @@ func (a *App) revertSetupProxyCore(core string) {
 		return
 	}
 	normalized := normalizeProxyCore(core)
-	_, _ = a.DB.Exec(`update system_setups set proxy_core=?, updated_at=? where id=(select id from system_setups order by id desc limit 1)`, normalized, time.Now())
+	if a.activeProxyCore() == normalized {
+		return
+	}
+	if _, err := a.DB.Exec(`update system_setups set proxy_core=?, updated_at=? where id=(select id from system_setups order by id desc limit 1)`, normalized, time.Now()); err == nil {
+		a.LogInfo("server/process.go", "已同步活跃代理核心到 system_setups", map[string]any{"proxy_core": normalized})
+	}
 }
 
 func (sm *ServiceManager) Stop(ctx context.Context, name string) (ServiceStatus, error) {
@@ -622,19 +671,11 @@ func (sm *ServiceManager) autoRestartLoop(name string) {
 	for {
 		timer := time.NewTimer(backoff)
 		<-timer.C
-		sm.mu.Lock()
-		shuttingDown := sm.shuttingDown
-		sm.mu.Unlock()
-		if shuttingDown {
+		attempted, err := sm.startIfDesired(context.Background(), name)
+		if !attempted {
 			return
 		}
-		if sm.app.setting(serviceDesiredKey(name), "") != "true" {
-			return
-		}
-		if sm.Status(name).Running {
-			return
-		}
-		if _, err := sm.Start(context.Background(), name); err == nil {
+		if err == nil {
 			sm.app.LogInfo("server/process.go", "子服务意外退出后已自动重启", map[string]any{
 				"service": name, "waited": backoff.String(),
 			})

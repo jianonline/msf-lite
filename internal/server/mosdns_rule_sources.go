@@ -817,6 +817,9 @@ func safeRuleFileName(value string) string {
 
 func moveFile(src, dst string) error {
 	if err := os.Rename(src, dst); err == nil {
+		// os.CreateTemp creates files with mode 0600; normalize moved rule
+		// artifacts so permissions stay consistent across the rule directory.
+		_ = os.Chmod(dst, 0644)
 		return nil
 	}
 	in, err := os.Open(src)

@@ -34,6 +34,9 @@ func (a *App) handleServiceStart(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{"success": false, "error": err.Error(), "data": a.enhancedServiceStatus(name), "raw": st})
 		return
 	}
+	if name == "mihomo" || name == "singbox" {
+		a.revertSetupProxyCore(name)
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"success": true, "data": a.enhancedServiceStatus(name), "raw": st})
 }
 
@@ -61,6 +64,9 @@ func (a *App) handleServiceRestart(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		writeJSON(w, http.StatusOK, map[string]any{"success": false, "error": err.Error(), "data": a.enhancedServiceStatus(name), "raw": st})
 		return
+	}
+	if name == "mihomo" || name == "singbox" {
+		a.revertSetupProxyCore(name)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"success": true, "data": a.enhancedServiceStatus(name), "raw": st})
 }

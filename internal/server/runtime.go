@@ -114,7 +114,7 @@ func (a *App) RestoreConfiguredRuntime(ctx context.Context) RuntimeRestoreReport
 			if desired == runtimeStateDirect {
 				mode = "direct"
 			}
-			if err := a.setProxyRuntimeMode(core, mode); err != nil {
+			if err := a.setProxyRuntimeModeWithRetry(ctx, core, mode); err != nil {
 				report.Errors = append(report.Errors, err.Error())
 			}
 		}

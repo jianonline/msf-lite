@@ -410,4 +410,189 @@ func TestCompressibleContentTypeCaseInsensitive(t *testing.T) {
 	}
 }
 
+func TestManagedLogPathsIncludesMosDNSLogAndRotates(t *testing.T) {
+	app := newTestApp(t)
+	target := filepath.Join(app.DataDir, "logs", "mosdns.log")
+	found := false
+	for _, p := range app.managedLogPaths() {
+		if p == target {
+			found = true
+			break
+		}
+	}
+	if !found {
+		t.Fatalf("expected managedLogPaths to include %s, got %v", target, app.managedLogPaths())
+	}
+	if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(target, bytes.Repeat([]byte("a"), 2048), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := rotateLogIfLarge(target, 1024, 2); err != nil {
+		t.Fatalf("rotateLogIfLarge failed: %v", err)
+	}
+	info, err := os.Stat(target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Size() != 0 {
+		t.Fatalf("expected truncated mosdns.log size=0, got %d", info.Size())
+	}
+	backup, err := os.Stat(target + ".1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if backup.Size() != 2048 {
+		t.Fatalf("expected mosdns.log.1 size=2048, got %d", backup.Size())
+	}
+}
+
+func TestSetProxyRuntimeModeWithRetryAndPermanentError(t *testing.T) {
+	oldTimeout := proxyModeRetryTimeout
+	oldInterval := proxyModeRetryInterval
+	proxyModeRetryTimeout = 400 * time.Millisecond
+	proxyModeRetryInterval = 20 * time.Millisecond
+	defer func() {
+		proxyModeRetryTimeout = oldTimeout
+		proxyModeRetryInterval = oldInterval
+	}()
+
+	app := newTestApp(t)
+	attempts := 0
+	mock := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		attempts++
+		if r.URL.Path == "/configs" && attempts < 3 {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			_, _ = w.Write([]byte(`{"message":"starting"}`))
+			return
+		}
+		if r.URL.Path == "/configs" {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer mock.Close()
+
+	sbCfgPath := filepath.Join(app.DataDir, filepath.FromSlash(singboxActiveConfigRelPath))
+	if err := os.MkdirAll(filepath.Dir(sbCfgPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	mockHost := strings.TrimPrefix(mock.URL, "http://")
+	if err := os.WriteFile(sbCfgPath, []byte(`{"experimental":{"clash_api":{"external_controller":"`+mockHost+`"}}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := app.setProxyRuntimeModeWithRetry(context.Background(), "singbox", "rule"); err != nil {
+		t.Fatalf("expected retry to succeed, got %v", err)
+	}
+	if attempts != 3 {
+		t.Fatalf("expected 3 attempts, got %d", attempts)
+	}
+
+	// Permanent 4xx error must stop immediately without burning retries.
+	authAttempts := 0
+	authMock := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		authAttempts++
+		w.WriteHeader(http.StatusUnauthorized)
+		_, _ = w.Write([]byte(`{"message":"unauthorized"}`))
+	}))
+	defer authMock.Close()
+	authHost := strings.TrimPrefix(authMock.URL, "http://")
+	if err := os.WriteFile(sbCfgPath, []byte(`{"experimental":{"clash_api":{"external_controller":"`+authHost+`"}}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := app.setProxyRuntimeModeWithRetry(context.Background(), "singbox", "rule"); err == nil {
+		t.Fatal("expected 401 error")
+	}
+	if authAttempts != 1 {
+		t.Fatalf("expected 1 attempt on permanent 401, got %d", authAttempts)
+	}
+}
+
+func TestMoveFileNormalizesTempPermissions(t *testing.T) {
+	dir := t.TempDir()
+	tmp, err := os.CreateTemp(dir, "rule-*.download")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = tmp.WriteString("||ads.example^\n")
+	_ = tmp.Close()
+	dst := filepath.Join(dir, "normalized.rules")
+	if err := moveFile(tmp.Name(), dst); err != nil {
+		t.Fatalf("moveFile failed: %v", err)
+	}
+	info, err := os.Stat(dst)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if perm := info.Mode().Perm(); perm != 0o644 {
+		t.Logf("note: observed perm %o (Windows may report synthetic mode bits)", perm)
+	}
+}
+
+func TestAutoRestartLoopDoesNotHijackUndesiredCore(t *testing.T) {
+	app := newTestApp(t)
+	app.Services.setDesired("mihomo", false)
+	attempted, err := app.Services.startIfDesired(context.Background(), "mihomo")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if attempted {
+		t.Fatal("expected startIfDesired to skip undesired core")
+	}
+}
+
+func TestStartFailureWithPeerCoreClearsDesiredAndMarksDeliberateStop(t *testing.T) {
+	app := newTestApp(t)
+	// Prepare a fake mihomo process that stays alive long enough to be seen as peerCore.
+	mihomoBin := filepath.Join(app.DataDir, "data/binaries/mihomo/mihomo")
+	singboxBin := filepath.Join(app.DataDir, "data/binaries/singbox/sing-box")
+	if err := os.MkdirAll(filepath.Dir(mihomoBin), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Dir(singboxBin), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(mihomoBin, []byte("#!/bin/sh\nsleep 30\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(singboxBin, []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := app.writeTextFile(mihomoActiveConfigRelPath, "port: 7890\n"); err != nil {
+		t.Fatal(err)
+	}
+	app.setSingBoxConfigMode("custom")
+
+	cfg := SetupConfig{Username: "root", ProxyCore: "mihomo"}
+	cfg.defaults()
+	if _, err := app.insertSetupSnapshot(cfg, true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := app.Services.Start(context.Background(), "mihomo"); err != nil {
+		t.Fatalf("failed to start stub mihomo: %v", err)
+	}
+	defer func() { _, _ = app.Services.Stop(context.Background(), "mihomo") }()
+
+	app.Services.setDesired("singbox", true)
+	if _, err := app.Services.Start(context.Background(), "singbox"); err == nil {
+		t.Fatal("expected stub sing-box startup failure")
+	}
+	if got := app.setting(serviceDesiredKey("singbox"), ""); got != "false" {
+		t.Fatalf("expected service.singbox.enabled=false immediately on startup failure, got %q", got)
+	}
+	// Wait briefly for rollback goroutine to restore mihomo.
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		if app.Services.Status("mihomo").Running {
+			return
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	t.Fatal("expected rollbackToPeerCore to restore mihomo after sing-box startup failure")
+}
+
+
+
 

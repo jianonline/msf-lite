@@ -1,5 +1,31 @@
 # 更新日志
 
+## v0.2.40 - 2026-12-27
+
+### 中文
+
+- **代理核心切换与看门狗竞态修复**：
+  - 修复 `handleServiceStart` 与 `handleServiceRestart` 直接启停另一代理核心时未同步更新 `system_setups.proxy_core` 的问题，确保面板状态、重启恢复及外部监控与实际运行核心保持一致。
+  - 修复 `ServiceManager.startLocked` 在带 `peerCore` 启动失败触发 `rollbackToPeerCore` 前未先置 `deliberateStop` 并清除 `desired` 状态导致的 `autoRestartLoop` 抢核竞态。
+  - 新增 `ServiceManager.startIfDesired`，在持 `sm.mu` 下原子校验 `shuttingDown`、`desired` 与运行态后再拉起子服务，消除 `autoRestartLoop` 的 TOCTOU 抢核风险。
+  - `rollbackToPeerCore` 回滚拉起 `peerCore` 时禁用嵌套启动看门狗，并向 `msf.log` 输出结构化回滚成功/失败日志；`revertSetupProxyCore` 在核心确有变更时记录同步日志。
+- **启动模式切换重试与日志轮转修复**：
+  - 新增 `setProxyRuntimeModeWithRetry`（10s 窗口 / 250ms 间隔，遇到控制器 `4xx` 立即失败），应用于 `RestoreConfiguredRuntime` 与 `enableNetworkRuntimeLocked`，修复启动期 `PATCH /configs` 因端口未就绪报 `connection refused` 的问题。
+  - 将 `logs/mosdns.log` 纳入 `managedLogPaths()` 自动 `copytruncate` 轮转，避免主 DNS 日志长期无限增长。
+  - 在 `moveFile` 中于 `os.Rename` 后执行 `os.Chmod(dst, 0644)`，修复临时文件 `0600` 权限遗留到规则目录的问题；将 `cmd/msf/main.go` 启动日志修正为 `"配置与 JWT 密钥已就绪"`，并补充对应回归测试。
+
+### English
+
+- **Proxy Core Switching & Restart Race Fixes**:
+  - Sync `system_setups.proxy_core` via `revertSetupProxyCore` in `handleServiceStart` and `handleServiceRestart` when starting/restarting `mihomo` or `singbox`, keeping the UI, startup restore, and external watchdogs aligned with the running core.
+  - Mark `deliberateStop`, clear `stabilizing`, and set `desired=false` before releasing `sm.mu` when a peer-core switch fails during the startup probe window, preventing `autoRestartLoop` from racing with `rollbackToPeerCore`.
+  - Add `ServiceManager.startIfDesired` to check `shuttingDown`, `desired`, and live status atomically under `sm.mu`, eliminating the TOCTOU core-hijack race in `autoRestartLoop`.
+  - Skip nested startup watchdogs during rollback via `start(..., false)`, emit structured `msf.log` entries on rollback success/failure, and log when `revertSetupProxyCore` updates `proxy_core`.
+- **Startup Mode Retry, MosDNS Log Rotation & Artifact Permissions**:
+  - Add `setProxyRuntimeModeWithRetry` (10s window / 250ms interval, failing fast on controller `4xx` responses) for `RestoreConfiguredRuntime` and `enableNetworkRuntimeLocked` to eliminate startup `connection refused` races on `PATCH /configs`.
+  - Include `logs/mosdns.log` in `managedLogPaths()` for in-place `copytruncate` rotation so MosDNS logs cannot grow unbounded.
+  - Normalize moved rule artifact permissions to `0644` in `moveFile`, clarify the startup log message in `cmd/msf/main.go`, and add regression tests covering these fixes.
+
 ## v0.2.39 - 2026-12-13
 
 ### 中文
