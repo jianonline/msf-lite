@@ -592,7 +592,3 @@ func TestStartFailureWithPeerCoreClearsDesiredAndMarksDeliberateStop(t *testing.
 	}
 	t.Fatal("expected rollbackToPeerCore to restore mihomo after sing-box startup failure")
 }
-
-
-
-
